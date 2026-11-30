@@ -2,53 +2,62 @@ jobs:
 - job: SetBuildNumber
   displayName: Set build number
   pool:
-    name: Windows-SDL-Agents
-    os: windows
+    name: BuildXL-DevOpsAgents-Selfhost-BuildCache
+    image: ubuntu-22.04-vanilla-PME-GPT
+    os: linux
   steps:
-  - checkout: none
+  # This job doesn't actually need the repo, but checking it out makes the job faster:
+  # 'checkout: self' makes the agent eligible for the auto-managed VHD, which brings along cached pipeline tasks.
+  - checkout: self
 
-  - task: CmdLine@2
+  - task: Bash@3
     name: SetBuildNumber
-    displayName: Set version number 
+    displayName: Set version number
     inputs:
+      targetType: inline
       script: |
-        @echo off
-        if defined Branding_PrereleaseTag (
-          REM Prerelease tag defined at queue-time (e.g, patches)
-          echo Pre-release tag has been defined externally as: '%Branding_PrereleaseTag%'
-          set PrereleaseTag=%Branding_PrereleaseTag%
-        ) else (
-          if defined InferredPreReleaseTag (
-            echo Pre-release tag has been inferred from the branch name as: '%InferredPreReleaseTag%'
-            set PrereleaseTag=%InferredPreReleaseTag%
-          ) else (
-            echo Using ADO build number as prerelease tag
-            set PrereleaseTag=$(Build.BuildNumber)
-          )
-        )
+        set -euo pipefail
 
-        REM Be defensive and remove any semantic version prefix
-        for /F "tokens=1,2 delims=-" %%a in ("%PrereleaseTag%") do (
-            if not "%%b"=="" (
-                echo Inferred Prerelease Tag '%%b'
-                set PrereleaseTag=%%b
-            )
-        )
-        echo Setting 'BuildXLPreReleaseTag' to '%PrereleaseTag%'
-        echo ##vso[task.setvariable variable=BuildXLPreReleaseTag;isOutput=true]%PrereleaseTag%
+        if [[ -n "${BRANDING_PRERELEASETAG:-}" ]]; then
+          # Prerelease tag defined at queue-time (e.g, patches)
+          echo "Pre-release tag has been defined externally as: '${BRANDING_PRERELEASETAG}'"
+          prereleaseTag="${BRANDING_PRERELEASETAG}"
+        elif [[ -n "${INFERREDPRERELEASETAG:-}" ]]; then
+          echo "Pre-release tag has been inferred from the branch name as: '${INFERREDPRERELEASETAG}'"
+          prereleaseTag="${INFERREDPRERELEASETAG}"
+        else
+          echo "Using ADO build number as prerelease tag"
+          prereleaseTag="${BUILD_BUILDNUMBER}"
+        fi
 
-        REM Semantic version
-        if defined Branding_SemanticVersion (
-          echo Setting BuildXLSemanticVersion to manually defined tag: %Branding_SemanticVersion%
-        ) else (
-          set Branding_SemanticVersion=0.1.0
-        )
+        # Be defensive and remove any semantic version prefix: take the second non-empty '-'-delimited token, if any
+        IFS='-' read -ra parts <<< "${prereleaseTag}"
+        tokens=()
+        for part in "${parts[@]}"; do
+          if [[ -n "${part}" ]]; then
+            tokens+=("${part}")
+          fi
+        done
+        if (( ${#tokens[@]} >= 2 )); then
+          echo "Inferred Prerelease Tag '${tokens[1]}'"
+          prereleaseTag="${tokens[1]}"
+        fi
+        echo "Setting 'BuildXLPreReleaseTag' to '${prereleaseTag}'"
+        echo "##vso[task.setvariable variable=BuildXLPreReleaseTag;isOutput=true]${prereleaseTag}"
 
-        REM Set variable for downstream consumers
-        echo Setting 'BuildXLSemanticVersion' to '%Branding_SemanticVersion%'
-        echo ##vso[task.setvariable variable=BuildXLSemanticVersion;isOutput=true]%Branding_SemanticVersion%
+        # Semantic version
+        if [[ -n "${BRANDING_SEMANTICVERSION:-}" ]]; then
+          echo "Setting BuildXLSemanticVersion to manually defined tag: ${BRANDING_SEMANTICVERSION}"
+          semanticVersion="${BRANDING_SEMANTICVERSION}"
+        else
+          semanticVersion="0.1.0"
+        fi
 
-        REM Set the ADO Version number
-        echo ##vso[build.updatebuildnumber]%Branding_SemanticVersion%-%PrereleaseTag%
+        # Set variable for downstream consumers
+        echo "Setting 'BuildXLSemanticVersion' to '${semanticVersion}'"
+        echo "##vso[task.setvariable variable=BuildXLSemanticVersion;isOutput=true]${semanticVersion}"
+
+        # Set the ADO Version number
+        echo "##vso[build.updatebuildnumber]${semanticVersion}-${prereleaseTag}"
 
   

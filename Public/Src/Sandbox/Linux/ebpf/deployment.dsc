@@ -10,9 +10,8 @@ namespace Deployment {
     @@public
     export const natives : SdkDeployment.Definition = Context.getCurrentHost().os === "unix" && {
         contents: [
-            // CODESYNC: .azdo/rolling/jobs/linux.yml
-            // This environment variable may be set by ADO to provide an alternative deployment for the eBPF binaries built on a different host.
-            // This is necessary when building on older kernels that don't support eBPF.
+            // CODESYNC: config.dsc
+            // An override allows deploying eBPF binaries built on a host with a newer kernel.
             Environment.hasVariable("BuildXLEbpfSandboxDeploymentOverridePath")
                 ? f`${Environment.getPathValue("BuildXLEbpfSandboxDeploymentOverridePath")}/${qualifier.configuration}/${qualifier.targetRuntime}/bxl-ebpf-runner`
                 : eBPFSandbox.sandbox

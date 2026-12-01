@@ -82,7 +82,7 @@ extends:
 
     - stage: RCIT
       displayName: RunCheckInTests
-      dependsOn: prepare
+      dependsOn: []
       jobs:
       - template: .azdo/rolling/jobs/run-checkin-tests.yml@self
 

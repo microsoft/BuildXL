@@ -16,7 +16,7 @@ jobs:
     outputs:
     - output: pipelineArtifact
       displayName: '[OnFailure] Upload logs'
-      artifact: buildxl.logs.$(Build.BuildNumber)
+      artifact: buildxl.logs.$(Build.BuildId)
       path: $(Build.StagingDirectory)\Logs\Bootstrap
       sbomEnabled: false
       condition: failed()

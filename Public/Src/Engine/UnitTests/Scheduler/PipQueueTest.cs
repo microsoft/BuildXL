@@ -81,22 +81,18 @@ namespace Test.BuildXL.Scheduler
         }
 
         [Fact]
-        public void NestedChooseWorkerQueuesCanPauseOneWorker()
+        public void NestedDispatcherQueueCanPauseOneWorker()
         {
             using (var pipQueue = new PipQueue(LoggingContext, new ConfigurationImpl()))
-            using (var chooseWorkerQueue = new NestedChooseWorkerQueue(pipQueue, maxParallelDegree: 2, workerCount: 2))
             using (var dispatcherQueue = new NestedDispatcherQueue(pipQueue, maxParallelDegree: 2, workerCount: 2))
             {
-                XAssert.IsTrue(chooseWorkerQueue.AdjustParallelDegreeForWorker(workerId: 1, newParallelDegree: 0));
                 XAssert.IsTrue(dispatcherQueue.AdjustParallelDegreeForWorker(workerId: 1, newParallelDegree: 0));
 
-                XAssert.AreEqual(2, chooseWorkerQueue.GetMaxParallelDegreeForWorker(0));
-                XAssert.AreEqual(0, chooseWorkerQueue.GetMaxParallelDegreeForWorker(1));
                 XAssert.AreEqual(2, dispatcherQueue.GetMaxParallelDegreeForWorker(0));
                 XAssert.AreEqual(0, dispatcherQueue.GetMaxParallelDegreeForWorker(1));
 
-                XAssert.IsTrue(chooseWorkerQueue.AdjustParallelDegreeForWorker(workerId: 1, newParallelDegree: 2));
-                XAssert.AreEqual(2, chooseWorkerQueue.GetMaxParallelDegreeForWorker(1));
+                XAssert.IsTrue(dispatcherQueue.AdjustParallelDegreeForWorker(workerId: 1, newParallelDegree: 2));
+                XAssert.AreEqual(2, dispatcherQueue.GetMaxParallelDegreeForWorker(1));
             }
         }
 

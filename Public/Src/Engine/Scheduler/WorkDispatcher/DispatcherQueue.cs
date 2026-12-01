@@ -125,8 +125,8 @@ namespace BuildXL.Scheduler.WorkDispatcher
         {
             Contract.Requires(!IsDisposed);
 
-            // Acquire the lock. This is needed because other threads (namely the ChooseWorker thread may call this
-            // method).
+            // Acquire the lock so that concurrent callers cannot acquire more slots than allowed
+            // between the capacity check and the slot increment below.
             lock (m_startTasksLock)
             {
                 RunnablePip runnablePip;

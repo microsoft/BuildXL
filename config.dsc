@@ -177,17 +177,17 @@ config({
                 { id: "Azure.Messaging.EventHubs", version: "5.9.0" },
                 // Transitive dependency of Microsoft.Azure.Storage.Common
                 { id: "Microsoft.Azure.KeyVault.Core", version: "2.0.4" },
-                { id: "Microsoft.IdentityModel.Logging", version: "8.14.0" },
-                { id: "Microsoft.IdentityModel.Tokens", version: "8.14.0" },
-                { id: "System.IdentityModel.Tokens.Jwt", version: "8.14.0" },
-                { id: "Microsoft.IdentityModel.JsonWebTokens", version: "8.14.0" },
+                { id: "Microsoft.IdentityModel.Logging", version: "8.23.0" },
+                { id: "Microsoft.IdentityModel.Tokens", version: "8.23.0" },
+                { id: "System.IdentityModel.Tokens.Jwt", version: "8.23.0" },
+                { id: "Microsoft.IdentityModel.JsonWebTokens", version: "8.23.0" },
 
                 // Key Vault
                 { id: "Azure.Security.KeyVault.Secrets", version: "4.5.0" },
                 { id: "Azure.Security.KeyVault.Certificates", version: "4.5.1" },
                 { id: "Azure.Identity", version: "1.17.1" },
                 { id: "Microsoft.Identity.Client", version: "4.78.0" },
-                { id: "Microsoft.IdentityModel.Abstractions", version: "8.14.0" },
+                { id: "Microsoft.IdentityModel.Abstractions", version: "8.23.0" },
                 { id: "Microsoft.Identity.Client.Extensions.Msal", version: "4.78.0" },
                 { id: "Azure.Core", version: "1.50.0" },
                 { id: "Azure.Identity.Broker", version: "1.1.0" },

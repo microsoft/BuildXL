@@ -1509,7 +1509,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "Microsoft.IdentityModel.Abstractions",
-          "Version": "8.14.0"
+          "Version": "8.23.0"
         }
       }
     },
@@ -1518,7 +1518,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "Microsoft.IdentityModel.JsonWebTokens",
-          "Version": "8.14.0"
+          "Version": "8.23.0"
         }
       }
     },
@@ -1527,7 +1527,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "Microsoft.IdentityModel.Logging",
-          "Version": "8.14.0"
+          "Version": "8.23.0"
         }
       }
     },
@@ -1554,7 +1554,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "Microsoft.IdentityModel.Tokens",
-          "Version": "8.14.0"
+          "Version": "8.23.0"
         }
       }
     },
@@ -3210,7 +3210,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "System.IdentityModel.Tokens.Jwt",
-          "Version": "8.14.0"
+          "Version": "8.23.0"
         }
       }
     },

@@ -194,6 +194,33 @@ Every new C# file starts with:
 // Licensed under the MIT License.
 ```
 
+## Keep changes minimal and easy to review
+
+Every changed line costs reviewer time, so change what the task needs and
+nothing else. Minimal does not mean incomplete. Include the tests, `.dsc`
+updates, and documentation that the change needs.
+
+- Do not reformat, reorder, rename, or restyle code that the task does not
+  need to change. Report unrelated cleanups and pre-existing issues to the
+  user instead of fixing them in the same change.
+- Preserve each file's line endings, encoding, and byte order mark. The
+  repository has both CRLF and LF files, and `.gitattributes` turns off
+  line-ending normalization, so converting a file marks every line as changed.
+- Prefer the simplest design that solves the task. Do not add configuration
+  options, abstractions, or extension points that the task does not need.
+- Keep mechanical changes, such as moves, renames, and formatting, in their
+  own commit or PR, separate from behavior changes, so reviewers can skim
+  them. Move code unchanged, then edit it in a later commit.
+- If a task needs a large refactor first, propose it to the user as a
+  separate PR.
+- Remove debugging code, commented-out code, and temporary files. Do not add
+  comments that describe the edit, such as "changed X to Y".
+
+The PR description becomes the squash-merge commit message. State briefly what
+changed, why, and how it was validated. Name every behavior change, including
+any inside a refactor or move. Update the description when the scope changes
+during review.
+
 ## Git
 
 - Name branches `dev/[username]/[short-kebab-case-description]`.

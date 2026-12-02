@@ -1,0 +1,12 @@
+# Loads Agency Review for Agency sessions.
+[plugins]
+default = ["market:agency-review@curated"]
+
+[review.default]
+
+# Use the repository reviewer instead of the built-in general reviewer.
+[review.default.domainReviewers.general]
+enabled = false
+
+[review.default.domainReviewers.buildxl]
+agent = "self:agency-reviewer"

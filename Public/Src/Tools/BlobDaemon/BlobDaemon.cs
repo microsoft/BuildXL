@@ -156,7 +156,8 @@ namespace Tool.BlobDaemon
 
         internal static ContentTypeResolver CreateContentTypeResolver(ConfiguredCommand conf)
         {
-            var contentTypeByExtension = new Dictionary<string, string>();
+            // Keep the configured order: ContentTypeResolver resolves conflicting mappings in favor of the last one listed.
+            var contentTypeByExtension = new List<KeyValuePair<string, string>>();
             foreach (var entry in ContentTypeMapping.GetValues(conf.Config))
             {
                 // Serialized as '<extension>#<contentType>'; split on the first '#' so a '#' in the content-type is preserved.
@@ -167,7 +168,7 @@ namespace Tool.BlobDaemon
                     throw new ArgumentException(I($"Invalid content-type mapping '{entry}'. Expected '<extension>#<contentType>' with non-empty parts."));
                 }
 
-                contentTypeByExtension[entry.Substring(0, separatorIndex)] = entry.Substring(separatorIndex + 1);
+                contentTypeByExtension.Add(new KeyValuePair<string, string>(entry.Substring(0, separatorIndex), entry.Substring(separatorIndex + 1)));
             }
 
             return new ContentTypeResolver(contentTypeByExtension);
@@ -271,8 +272,7 @@ namespace Tool.BlobDaemon
             var configJson = JsonSerializer.Serialize(m_config, new JsonSerializerOptions { WriteIndented = true });
             m_logger.Info($"BlobDaemon config: {configJson}");
 
-            var contentTypeMappingsJson = JsonSerializer.Serialize(m_contentTypeResolver.Mappings, new JsonSerializerOptions { WriteIndented = true });
-            m_logger.Info($"Content-Type mappings: {contentTypeMappingsJson}");
+            m_contentTypeResolver.LogMappings(m_logger);
         }
 
         /// <nodoc/>

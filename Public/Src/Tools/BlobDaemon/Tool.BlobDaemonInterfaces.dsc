@@ -42,6 +42,10 @@ export interface ServiceStartArguments extends ConnectionArguments {
      * Optional map from file extension to the Content-Type to set on matching uploaded blobs.
      * Applies to the whole daemon session. A file is matched by the longest extension suffix of its
      * name (so '.tar.gz' wins over '.gz'); if no entry matches, no Content-Type is set.
+     * Each suffix is matched with its exact casing first and then case-insensitively, on all platforms.
+     * Conflicting mappings are resolved in favor of the last one listed. An extension listed more than
+     * once uses its last mapping. Extensions that differ only by case (e.g. '.ext' and '.EXT') conflict
+     * only for files that match none of them exactly (e.g. 'file.Ext'); those files get the last one listed.
      * Content-Type values are set verbatim (not validated).
      */
     contentTypeMappings?: ContentTypeMapping[];

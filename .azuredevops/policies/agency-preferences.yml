@@ -1,0 +1,17 @@
+# metadata
+name: Agency preferences configuration
+description: Run Agency jobs on the BuildXL Agency pipeline (.azdo/agency/pipeline.yml)
+
+# filters
+resource: repository
+
+# primitive configuration
+configuration:
+    agencyPreferences:
+        # "Agency BuildXL" pipeline: https://dev.azure.com/mseng/Domino/_build?definitionId=23478
+        # Its definition must keep Agency_Context, Agency.Consent.BuildXL.Internal, and
+        # system.connection.accessTokenScope as variables settable at queue time.
+        pipelineConfig:
+            organization: "mseng"
+            projectId: "9ed2c125-1cd5-4a17-886b-9d267f3a5fab" # Domino
+            pipelineId: 23478

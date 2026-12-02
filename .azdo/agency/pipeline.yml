@@ -6,7 +6,8 @@ resources:
   - repository: 1esPipelines
     type: git
     name: 1ESPipelineTemplates/1ESPipelineTemplates
-    ref: refs/tags/release
+    # Agency-Prod-Default's required-template check only accepts the Agency template from this tag.
+    ref: refs/tags/canary
 
 extends:
   template: v1/1ES.Agency.PipelineTemplate.yml@1esPipelines

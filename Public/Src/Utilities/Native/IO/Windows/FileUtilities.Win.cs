@@ -2135,7 +2135,7 @@ namespace BuildXL.Native.IO.Windows
                             builder.AppendFormat("Handle was used by '{0}' with PID '{1}'.", process.ProcessName, pid);
                             if (process.ProcessName.Equals("bxl"))
                             {
-                                builder.AppendFormat(" bxl is holding the handle. Current bxl process PID is {0}.", s_currentBxlPid);
+                                builder.AppendFormat(" " + FileUtilitiesMessages.BxlIsHoldingHandle + " Current bxl process PID is {0}.", s_currentBxlPid);
                             }
                             builder.AppendLine();
                         }

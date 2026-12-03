@@ -383,6 +383,41 @@ namespace Test.BuildXL.Scheduler
                 config: pathTable => GetConfiguration(pathTable, storeOutputsToCache: false));
         }
 
+        [FactIfSupported(requiresWindowsBasedOperatingSystem: true)]
+        public async Task CopyFileFailsWithInfrastructureErrorWhenDestinationIsInUse()
+        {
+            await WithExecutionEnvironment(
+                act: async env =>
+                {
+                    string source = GetFullPath("source");
+                    string destination = GetFullPath("dest");
+                    FileArtifact sourceArtifact = FileArtifact.CreateSourceFile(AbsolutePath.Create(env.Context.PathTable, source));
+                    FileArtifact destinationArtifact = FileArtifact.CreateOutputFile(AbsolutePath.Create(env.Context.PathTable, destination));
+
+                    File.WriteAllText(source, "New contents");
+                    File.WriteAllText(destination, "Old contents");
+
+                    var pip = new CopyFile(sourceArtifact, destinationArtifact, ReadOnlyArray<StringId>.Empty, PipProvenance.CreateDummy(env.Context));
+                    using (new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        await VerifyPipResult(PipResultStatus.Failed, env, pip);
+                    }
+
+                    XAssert.AreEqual("Old contents", File.ReadAllText(destination));
+                },
+                config: pathTable => GetConfiguration(pathTable, storeOutputsToCache: false));
+
+            AssertErrorEventLogged(SchedulerLogEventId.PipCopyFileFailedDestinationInUse);
+            AssertErrorEventLogged(SchedulerLogEventId.PipCopyFileFailed, count: 0);
+
+            string message = EventListener.GetLogMessagesForEventId((int)SchedulerLogEventId.PipCopyFileFailedDestinationInUse).Single();
+            using (var holder = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                XAssert.IsTrue(message.Contains("because another process is holding the destination file open."));
+                XAssert.IsTrue(message.Contains($"Handle was used by '{holder.ProcessName}' with PID '{holder.Id}'."));
+            }
+        }
+
         [Fact]
         public Task ProcessWithoutCache()
         {

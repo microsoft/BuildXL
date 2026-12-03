@@ -195,6 +195,7 @@ namespace BuildXL.Scheduler
 
             using (operationContext.StartOperation(PipExecutorCounter.CopyFileDuration))
             {
+                bool directCopyAttempted = false;
                 try
                 {
                     FileMaterializationInfo sourceMaterializationInfo = environment.State.FileContentManager.GetInputContent(pip.Source);
@@ -308,6 +309,7 @@ namespace BuildXL.Scheduler
                         {
                             if (!shouldStoreOutputToCache)
                             {
+                                directCopyAttempted = true;
                                 result = await CopyAndTrackAsync(operationContext, environment, pip);
 
                                 // Report again to notify the FileContentManager that the file has been materialized.
@@ -356,7 +358,15 @@ namespace BuildXL.Scheduler
                     {
                         message = message + " " + $"Open file handle diagnostic data: {diagnosticInfo}";
                     }
-                    Logger.Log.PipCopyFileFailed(operationContext, pipDescription, source, destination, ex.LogEventErrorCode, message);
+
+                    if (directCopyAttempted && IsCopyDestinationHeldByOtherProcess(ex, destination))
+                    {
+                        Logger.Log.PipCopyFileFailedDestinationInUse(operationContext, pipDescription, source, destination, ex.LogEventErrorCode, message);
+                    }
+                    else
+                    {
+                        Logger.Log.PipCopyFileFailed(operationContext, pipDescription, source, destination, ex.LogEventErrorCode, message);
+                    }
 
                     return PipResult.Create(PipResultStatus.Failed, startTime);
                 }
@@ -523,6 +533,25 @@ namespace BuildXL.Scheduler
             }
 
             return PipResultStatus.Succeeded;
+        }
+
+        /// <summary>
+        /// Returns whether a copy failed because a process other than bxl holds the destination open, which is a machine
+        /// state issue rather than a BuildXL bug.
+        /// </summary>
+        private static bool IsCopyDestinationHeldByOtherProcess(BuildXLException exception, string destination)
+        {
+            int errorCode = exception.LogEventErrorCode;
+            if (!OperatingSystemHelper.IsWindowsOS
+                || (errorCode != NativeIOConstants.ErrorAccessDenied && errorCode != NativeIOConstants.ErrorSharingViolation)
+                || !FileUtilities.TryFindOpenHandlesToFile(destination, out string handleInfo, printCurrentFilePath: false))
+            {
+                return false;
+            }
+
+            // A handle held by bxl itself indicates a BuildXL bug, so keep the failure classified as internal.
+            return !handleInfo.Contains(FileUtilitiesMessages.NoProcessesUsingHandle)
+                && !handleInfo.Contains(FileUtilitiesMessages.BxlIsHoldingHandle);
         }
 
         /// <summary>

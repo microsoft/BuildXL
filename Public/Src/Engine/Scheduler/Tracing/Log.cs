@@ -77,6 +77,22 @@ namespace BuildXL.Scheduler.Tracing
             string message);
 
         [GeneratedEvent(
+            (ushort)LogEventId.PipCopyFileFailedDestinationInUse,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Error,
+            Keywords = (int)(Keywords.UserMessage | Keywords.InfrastructureIssue),
+            EventTask = (ushort)Tasks.PipExecutor,
+            Message = "[{pipDescription}] Copy file '{source}' to '{destination}' failed with error code {errorCode:X8} because another process " +
+                      "is holding the destination file open. Stop the process holding the file and rebuild. {message}")]
+        internal abstract void PipCopyFileFailedDestinationInUse(
+            LoggingContext loggingContext,
+            string pipDescription,
+            string source,
+            string destination,
+            int errorCode,
+            string message);
+
+        [GeneratedEvent(
             (ushort)LogEventId.PipIpcFailed,
             EventGenerators = EventGenerators.LocalOnly,
             EventLevel = Level.Error,

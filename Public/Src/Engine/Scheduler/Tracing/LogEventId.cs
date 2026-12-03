@@ -449,6 +449,7 @@ namespace BuildXL.Scheduler.Tracing
         // Elsewhere = 12201,
 
         PipCopyFileSourceFileDoesNotExist = 12201,
+        PipCopyFileFailedDestinationInUse = 12202,
         AllowSameContentPolicyNotAvailableForStaticallyDeclaredOutputs = 12212,
         SafeSourceRewriteNotAvailableForStaticallyDeclaredSources = 12215,
 

@@ -24,6 +24,9 @@ namespace BuildXL.Native.IO
         public const string NoProcessesUsingHandle = "Did not find any actively running processes using the handle.";
 
         /// <nodoc />
+        public const string BxlIsHoldingHandle = "bxl is holding the handle.";
+
+        /// <nodoc />
         public const string PathMayBePendingDeletion = "Path may be in Windows pending deletion state.";
     }
 }

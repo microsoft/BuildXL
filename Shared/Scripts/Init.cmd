@@ -86,8 +86,15 @@ REM *********************************
 		exit /b 1
 	)
 
-	REM Install latest Azure Artifacts Credentials Provider (https://github.com/microsoft/artifacts-credprovider)
-	powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; iex ""& { $(irm https://aka.ms/install-artifacts-credprovider.ps1) } -AddNetfx"""
+	REM Install the Azure Artifacts Credential Provider (https://github.com/microsoft/artifacts-credprovider) if it is missing.
+	REM The installer never replaces an existing install without -Force, so checking first avoids a download on every build.
+	REM Clear PSModulePath: one inherited from PowerShell 7 (pwsh) makes Windows PowerShell load PS7 modules and miss Get-FileHash.
+	if not exist "%USERPROFILE%\.nuget\plugins\netfx\CredentialProvider.Microsoft\" (
+		SETLOCAL
+		set PSModulePath=
+		powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; iex ""& { $(irm https://aka.ms/install-artifacts-credprovider.ps1) } -AddNetfx"""
+		ENDLOCAL
+	)
 
 	set _BUILDXL_BOOTSTRAP_OUT=%ENLISTMENTROOT%\Out\BootStrap
 

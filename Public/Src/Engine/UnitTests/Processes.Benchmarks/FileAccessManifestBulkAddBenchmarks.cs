@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using BuildXL.Processes;
 using BuildXL.Utilities.Core;
 using Xunit;
@@ -14,11 +15,14 @@ using Xunit;
 namespace Test.BuildXL.Processes.Benchmarks
 {
     /// <summary>
-    /// Measures dictionary-backed bulk path insertion and large-manifest sealing.
+    /// Measures bulk path insertion and manifest construction/sealing across sizes.
     /// </summary>
     /// <remarks>
-    /// The benchmark models a large build with 25,000 projects and 200,000 output paths. It compares
+    /// The insertion benchmark models 25,000 projects and 200,000 output paths, comparing
     /// <see cref="FileAccessManifest.AddPaths"/> with repeated single-path insertion for sorted and shuffled input.
+    /// Lifecycle comparisons also cover empty, small, and medium manifests to expose fixed allocation and
+    /// fragment-block slack. Each row reports per-manifest timing and allocation from the fastest total sample.
+    /// Retained managed memory is estimated separately with full collections and can include unrelated heap noise.
     /// Run it with:
     /// <c>bxl Test.BuildXL.Processes.Benchmarks.dsc /p:[Sdk.BuildXL]runBenchmarks=1 /q:ReleaseNet10 /server-</c>.
     /// </remarks>
@@ -38,14 +42,19 @@ namespace Test.BuildXL.Processes.Benchmarks
 
         private readonly ITestOutputHelper m_output;
 
+        private static readonly Action<FileAccessManifest, ArraySegment<byte>> s_sealManifestTree =
+            (Action<FileAccessManifest, ArraySegment<byte>>)typeof(FileAccessManifest)
+                .GetMethod("SealManifestTree", BindingFlags.Instance | BindingFlags.NonPublic)
+                .CreateDelegate(typeof(Action<FileAccessManifest, ArraySegment<byte>>));
+
         public FileAccessManifestBulkAddBenchmarks(ITestOutputHelper output)
         {
             m_output = output;
         }
 
         /// <summary>
-        /// Compares dictionary-backed bulk insertion against the recursive <see cref="FileAccessManifest.AddPath"/>
-        /// walk, for both sorted and shuffled input at two path depths.
+        /// Compares bulk insertion against repeated <see cref="FileAccessManifest.AddPath"/> calls,
+        /// for both sorted and shuffled input at two path depths.
         /// </summary>
         /// <remarks>
         /// Every arm is warmed up before measurement and reported as the best of <see cref="MeasurementIterations"/>
@@ -78,7 +87,7 @@ namespace Test.BuildXL.Processes.Benchmarks
                         (double bestMilliseconds, double allocatedMiB) = RunInsertionArm(pathTable, paths, useBulkAdd);
 
                         m_output.WriteLine(
-                            $"  {(useBulkAdd ? "bulk (dict)" : "naive recursive"),-16}{order,-10}" +
+                            $"  {(useBulkAdd ? "bulk (dict)" : "single path"),-16}{order,-10}" +
                             $"{bestMilliseconds,12:F1}{allocatedMiB,16:F1}");
 
                         if (order == "sorted")
@@ -96,8 +105,121 @@ namespace Test.BuildXL.Processes.Benchmarks
                 }
 
                 m_output.WriteLine(
-                    $"  sorted speedup from ancestor dictionary: {naiveSortedMilliseconds / bulkSortedMilliseconds:F2}x");
+                    $"  sorted speedup from bulk insertion: {naiveSortedMilliseconds / bulkSortedMilliseconds:F2}x");
             }
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(8)]
+        [InlineData(128)]
+        [InlineData(1024)]
+        [InlineData(ProjectCount * FilesPerProject)]
+        public void CompareManifestBuilderLifecycle(int pathCount)
+        {
+            MeasureLifecycle(false, pathCount);
+        }
+
+        [Fact]
+        public void MeasureUniqueFragmentLifecycle()
+        {
+            MeasureLifecycle(true, ProjectCount * FilesPerProject);
+        }
+
+        private void MeasureLifecycle(bool uniqueFileNames, int pathCount)
+        {
+            // Batch small manifests so timer overhead and GC heap noise do not dominate per-manifest measurements.
+            int manifestCount = Math.Clamp(4096 / Math.Max(pathCount, 1), 1, 256);
+            foreach (int extraDepth in new[] { 0, ExtraDirectoryDepth })
+            {
+                var pathTable = new PathTable();
+                AbsolutePath[] sorted = CreatePaths(
+                    pathTable, extraDepth, (pathCount + FilesPerProject - 1) / FilesPerProject, uniqueFileNames)
+                    .Take(pathCount).ToArray();
+                AbsolutePath[] shuffled = sorted.ToArray();
+                Shuffle(shuffled);
+                foreach (bool useShuffledPaths in new[] { false, true })
+                {
+                    AbsolutePath[] paths = useShuffledPaths ? shuffled : sorted;
+                    double bestBuild = double.MaxValue;
+                    double bestSeal = double.MaxValue;
+                    double bestTotal = double.MaxValue;
+                    long buildAllocated = 0;
+                    long sealAllocated = 0;
+                    int serializedSize = 0;
+                    for (int iteration = -1; iteration < MeasurementIterations; iteration++)
+                    {
+                        ForceCollection();
+                        var manifests = new FileAccessManifest[manifestCount];
+                        long before = GC.GetAllocatedBytesForCurrentThread();
+                        long start = Stopwatch.GetTimestamp();
+                        for (int i = 0; i < manifests.Length; i++)
+                        {
+                            manifests[i] = new FileAccessManifest(pathTable);
+                            manifests[i].AddPaths(paths, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+                        }
+
+                        double buildMilliseconds = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                        long afterBuild = GC.GetAllocatedBytesForCurrentThread();
+                        foreach (FileAccessManifest manifest in manifests)
+                        {
+                            s_sealManifestTree(manifest, default);
+                        }
+
+                        double totalMilliseconds = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                        long afterSeal = GC.GetAllocatedBytesForCurrentThread();
+                        if (iteration >= 0 && totalMilliseconds / manifestCount < bestTotal)
+                        {
+                            bestBuild = buildMilliseconds / manifestCount;
+                            bestSeal = (totalMilliseconds - buildMilliseconds) / manifestCount;
+                            bestTotal = totalMilliseconds / manifestCount;
+                            buildAllocated = (afterBuild - before) / manifestCount;
+                            sealAllocated = (afterSeal - afterBuild) / manifestCount;
+                            serializedSize = manifests[0].GetManifestTreeBytes().Length;
+                        }
+
+                        GC.KeepAlive(manifests);
+                    }
+
+                    (long builderLiveBytes, long sealedLiveBytes) = MeasureRetainedMemory(pathTable, paths, manifestCount);
+                    m_output.WriteLine(
+                        $"paths={pathCount} depth={(pathCount == 0 ? 0 : GetPathDepth(pathTable, paths[0]))} " +
+                        $"batch={manifestCount} uniqueFileNames={uniqueFileNames} " +
+                        $"{(useShuffledPaths ? "shuffled" : "sorted")}: " +
+                        $"build={bestBuild:F4} ms/{buildAllocated} B, " +
+                        $"seal={bestSeal:F4} ms/{sealAllocated} B, " +
+                        $"total={bestTotal:F4} ms, serialized={serializedSize} B, " +
+                        $"builder live={builderLiveBytes} B, sealed live={sealedLiveBytes} B");
+                }
+            }
+        }
+
+        // A separate frame prevents a previous arm's manifest from remaining live at the next baseline collection.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static (long BuilderBytes, long SealedBytes) MeasureRetainedMemory(
+            PathTable pathTable,
+            IReadOnlyList<AbsolutePath> paths,
+            int manifestCount)
+        {
+            var manifests = new FileAccessManifest[manifestCount];
+            ForceCollection();
+            long before = GC.GetTotalMemory(forceFullCollection: true);
+            for (int i = 0; i < manifests.Length; i++)
+            {
+                manifests[i] = new FileAccessManifest(pathTable);
+                manifests[i].AddPaths(paths, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+            }
+
+            long builderBytes = GC.GetTotalMemory(forceFullCollection: true) - before;
+            foreach (FileAccessManifest manifest in manifests)
+            {
+                s_sealManifestTree(manifest, default);
+            }
+
+            long sealedBytes = GC.GetTotalMemory(forceFullCollection: true) - before;
+            GC.KeepAlive(manifests);
+            return (builderBytes / manifestCount, sealedBytes / manifestCount);
         }
 
         [Fact]
@@ -107,16 +229,11 @@ namespace Test.BuildXL.Processes.Benchmarks
             AbsolutePath[] paths = CreatePaths(pathTable);
             var manifest = new FileAccessManifest(pathTable);
             manifest.AddPaths(paths, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
-            MethodInfo sealManifestTree = typeof(FileAccessManifest).GetMethod(
-                "SealManifestTree",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(sealManifestTree);
-
             ForceCollection();
             long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
             var stopwatch = Stopwatch.StartNew();
 
-            sealManifestTree.Invoke(manifest, null);
+            s_sealManifestTree(manifest, default);
 
             stopwatch.Stop();
             long allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
@@ -219,7 +336,7 @@ namespace Test.BuildXL.Processes.Benchmarks
             return CreatePaths(pathTable, extraDirectoryDepth: 0, projectCount: ProjectCount);
         }
 
-        private static AbsolutePath[] CreatePaths(PathTable pathTable, int extraDirectoryDepth, int projectCount)
+        private static AbsolutePath[] CreatePaths(PathTable pathTable, int extraDirectoryDepth, int projectCount, bool uniqueFileNames = false)
         {
             string root = OperatingSystemHelper.IsUnixOS ? "/benchmark" : @"c:\benchmark";
             var nestedSegments = new string[extraDirectoryDepth];
@@ -235,9 +352,10 @@ namespace Test.BuildXL.Processes.Benchmarks
             {
                 for (int file = 0; file < FilesPerProject; file++)
                 {
+                    int fileId = uniqueFileNames ? project * FilesPerProject + file : file;
                     paths[index++] = AbsolutePath.Create(
                         pathTable,
-                        Path.Combine(root, $"project-{project:D5}", "obj", nested, $"file-{file:D2}.obj"));
+                        Path.Combine(root, $"project-{project:D5}", "obj", nested, $"file-{fileId:D2}.obj"));
                 }
             }
 

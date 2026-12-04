@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Native.IO;
@@ -178,9 +179,47 @@ namespace Test.BuildXL.Processes.Detours
         }
 
         [Fact]
+        public void BulkPathAdderCachesAncestorsWithoutRetainingLeaves()
+        {
+            var pathTable = new PathTable();
+            var manifest = new FileAccessManifest(pathTable);
+            var baseline = new FileAccessManifest(pathTable);
+            var paths = Enumerable.Range(0, 100)
+                .Select(i => AbsolutePath.Create(pathTable, $@"C:\repo\out\file{i}"))
+                .ToArray();
+            manifest.AddPaths(paths, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+            foreach (var path in paths)
+            {
+                baseline.AddPath(path, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+            }
+
+            var state = typeof(FileAccessManifest).GetField(
+                "m_compactBuilder",
+                BindingFlags.Instance | BindingFlags.NonPublic).GetValue(manifest);
+            var cachedNodes = (System.Collections.IDictionary)state.GetType()
+                .GetField("m_ancestors", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(state);
+            XAssert.IsTrue(cachedNodes.Contains(paths[0].GetParent(pathTable)));
+            XAssert.IsFalse(paths.Any(path => cachedNodes.Contains(path)));
+
+            // A former leaf can subsequently be used as an ancestor, or receive another policy.
+            var child = paths[0].Combine(pathTable, "child");
+            manifest.AddPaths(new[] { child, paths[0] }, ~FileAccessPolicy.AllowWrite, FileAccessPolicy.AllowRead);
+            baseline.AddPath(child, ~FileAccessPolicy.AllowWrite, FileAccessPolicy.AllowRead);
+            baseline.AddPath(paths[0], ~FileAccessPolicy.AllowWrite, FileAccessPolicy.AllowRead);
+            XAssert.IsTrue(cachedNodes.Contains(paths[0]));
+            XAssert.IsFalse(cachedNodes.Contains(child));
+
+            var root = AbsolutePath.Create(pathTable, @"D:\");
+            manifest.AddPaths(new[] { root, root.Combine(pathTable, "child"), root }, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+            baseline.AddPath(root, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+            baseline.AddPath(root.Combine(pathTable, "child"), FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+            baseline.AddPath(root, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+            XAssert.IsTrue(baseline.GetManifestTreeBytes().SequenceEqual(manifest.GetManifestTreeBytes()));
+        }
+
+        [Fact]
         public void BulkPathAdderStateIsReleasedAtSeal()
         {
-#if NETCOREAPP
             var pathTable = new PathTable();
             var manifest = new FileAccessManifest(pathTable);
             var paths = new[]
@@ -190,7 +229,9 @@ namespace Test.BuildXL.Processes.Detours
                 AbsolutePath.Create(pathTable, @"C:\repo\projectA\three.dll"),
             };
             manifest.AddPaths(paths, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
-            var stateField = typeof(FileAccessManifest).GetField("m_bulkPathAdderState", BindingFlags.Instance | BindingFlags.NonPublic);
+            var stateField = typeof(FileAccessManifest).GetField(
+                "m_compactBuilder",
+                BindingFlags.Instance | BindingFlags.NonPublic);
             XAssert.IsNotNull(stateField);
             XAssert.IsNotNull(stateField.GetValue(manifest));
 
@@ -204,7 +245,97 @@ namespace Test.BuildXL.Processes.Detours
             XAssert.IsTrue(manifest.IsManifestTreeBlockSealed);
             XAssert.IsNull(stateField.GetValue(manifest));
             XAssert.IsTrue(expected.SequenceEqual(manifest.GetManifestTreeBytes()));
-#endif
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(42)]
+        public void MixedInsertionsPreservePoliciesAcrossSealing(int seed)
+        {
+            var pathTable = new PathTable();
+            var compact = new FileAccessManifest(pathTable);
+            var random = new Random(seed);
+            var paths = new AbsolutePath[2048];
+            for (int i = 0; i < paths.Length; i++)
+            {
+                string root = i % 3 == 0 ? @"\\server\share" : i % 3 == 1 ? @"C:\repo" : @"D:\repo";
+                paths[i] = AbsolutePath.Create(pathTable, Path.Combine(root, "source", $"p{i % 17}", "\u0100\u65E5\u672C", $"file{i}.dll"));
+            }
+
+            compact.AddScope(AbsolutePath.Invalid, FileAccessPolicy.MaskAll, FileAccessPolicy.AllowReadIfNonexistent);
+            var directory = AbsolutePath.Create(pathTable, @"C:\repo\source");
+            compact.AddPaths(new[] { directory }, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+            for (int i = 0; i < paths.Length; i++)
+            {
+                int swapIndex = random.Next(i + 1);
+                (paths[i], paths[swapIndex]) = (paths[swapIndex], paths[i]);
+            }
+
+            compact.AddPaths(paths, FileAccessPolicy.MaskNothing, FileAccessPolicy.AllowWrite);
+            for (int i = 0; i < 1024; i++)
+            {
+                AbsolutePath path = paths[random.Next(paths.Length)];
+                AbsolutePath caseVariant = AbsolutePath.Create(pathTable, path.ToString(pathTable).ToUpperInvariant());
+                switch (i % 3)
+                {
+                    case 0:
+                        compact.AddScope(path.GetParent(pathTable), ~FileAccessPolicy.AllowWrite, FileAccessPolicy.AllowRead);
+                        break;
+                    case 1:
+                        compact.AddPath(caseVariant, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess);
+                        break;
+                    default:
+                        compact.AddPaths(new[] { caseVariant, path, directory }, ~FileAccessPolicy.AllowRead, FileAccessPolicy.AllowWrite);
+                        break;
+                }
+            }
+
+            var usnPath = AbsolutePath.Create(pathTable, @"C:\repo\source\usn.dll");
+            compact.AddPath(usnPath, FileAccessPolicy.MaskNothing, FileAccessPolicy.AllowRead, new Usn(1234));
+            compact.AddPath(usnPath, FileAccessPolicy.MaskNothing, FileAccessPolicy.ReportAccess, new Usn(1234));
+            string deepPath = @"C:\deep";
+            for (int i = 0; i < 128; i++)
+            {
+                deepPath = Path.Combine(deepPath, $"d{i}");
+            }
+
+            compact.AddPath(AbsolutePath.Create(pathTable, deepPath), FileAccessPolicy.MaskNothing, FileAccessPolicy.AllowRead);
+
+            byte[] expected = compact.GetManifestTreeBytes();
+            XAssert.AreEqual(expected.Length, compact.MutableManifestSerializedSize);
+            string[] expectedDescription = compact.Describe().ToArray();
+            XAssert.AreEqual(compact.MutableManifestNodeCount, expectedDescription.Length);
+
+            var queries = paths.Take(128).Concat(new[]
+            {
+                usnPath,
+                AbsolutePath.Create(pathTable, @"C:\repo\source\missing.dll"),
+                AbsolutePath.Create(pathTable, @"E:\missing.dll"),
+            }).ToArray();
+            var lookups = queries.Select(query =>
+            {
+                bool found = compact.TryFindManifestPathFor(query, out AbsolutePath path, out FileAccessPolicy policy);
+                return (found, path, policy);
+            }).ToArray();
+            using var compactStream = new MemoryStream();
+            compact.Serialize(compactStream);
+            XAssert.IsTrue(expectedDescription.SequenceEqual(compact.Describe()));
+
+            compactStream.Position = 0;
+            var deserialized = FileAccessManifest.Deserialize(compactStream);
+            XAssert.IsTrue(expected.SequenceEqual(deserialized.GetManifestTreeBytes()));
+            XAssert.IsTrue(expectedDescription.SequenceEqual(deserialized.Describe()));
+            foreach (var manifest in new[] { compact, deserialized })
+            {
+                for (int i = 0; i < queries.Length; i++)
+                {
+                    AbsolutePath query = AbsolutePath.Create(manifest.PathTable, queries[i].ToString(pathTable));
+                    XAssert.AreEqual(lookups[i].found, manifest.TryFindManifestPathFor(query, out AbsolutePath actualPath, out FileAccessPolicy actualPolicy));
+                    XAssert.AreEqual(lookups[i].path, actualPath);
+                    XAssert.AreEqual(lookups[i].policy, actualPolicy);
+                }
+            }
         }
 
         [Fact]
@@ -250,7 +381,7 @@ namespace Test.BuildXL.Processes.Detours
         [InlineData(2)]
         [InlineData(7)]
         [InlineData(128)]
-        public void ExactSizeSerializationMatchesLegacySerialization(int pathCount)
+        public void MutableSizeMatchesSerializedTree(int pathCount)
         {
             var pathTable = new PathTable();
             var manifest = new FileAccessManifest(pathTable);
@@ -271,6 +402,111 @@ namespace Test.BuildXL.Processes.Detours
             byte[] actual = manifest.GetManifestTreeBytes();
             XAssert.AreEqual(expected.Length, actual.Length);
             XAssert.IsTrue(expected.SequenceEqual(actual));
+        }
+
+#if NETCOREAPP
+        [Fact]
+        public void PackedFragmentBlocksAreReleased()
+        {
+            var pathTable = new PathTable();
+            var packed = new FileAccessManifest(pathTable);
+            var paths = Enumerable.Range(0, 2048)
+                .Select(i => AbsolutePath.Create(pathTable, $@"C:\repo\p{i % 7}\{i}-{new string('a', i % 29 + 1)}-" + "\u0100\u65E5\u672C"))
+                .ToList();
+            // Exercise growth boundaries, a full maximum-size block, and an oversized standalone fragment.
+            foreach (int length in new[] { 510, 511, 512, 1023, 16383, 16384, 17000 })
+            {
+                paths.Insert(paths.Count / 2, AbsolutePath.Create(pathTable, @"C:\repo\" + new string('b', length)));
+            }
+
+            packed.AddScope(AbsolutePath.Invalid, FileAccessPolicy.MaskAll, FileAccessPolicy.AllowReadIfNonexistent);
+            packed.AddPaths(paths, FileAccessPolicy.MaskNothing, FileAccessPolicy.AllowRead);
+
+            byte[] expected = packed.GetManifestTreeBytes();
+            XAssert.AreEqual(expected.Length, packed.MutableManifestSerializedSize);
+            WeakReference[] blocks = CaptureFragmentBuffers(packed);
+            XAssert.IsTrue(blocks.Length > 1);
+            XAssert.IsTrue(blocks.Length < packed.NormalizedFragmentCount / 2);
+
+            using var packedStream = new MemoryStream();
+            packed.Serialize(packedStream);
+            XAssert.IsTrue(expected.SequenceEqual(packed.GetManifestTreeBytes()));
+            XAssert.IsFalse(packed.IsNormalizedFragmentCacheAllocated);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            XAssert.IsFalse(blocks.Any(block => block.IsAlive), "Sealing retained a fragment block.");
+            GC.KeepAlive(packed);
+
+            foreach (AbsolutePath path in paths.Where((_, index) => index % 127 == 0))
+            {
+                XAssert.IsTrue(packed.TryFindManifestPathFor(path, out AbsolutePath actualPath, out FileAccessPolicy actualPolicy));
+                XAssert.AreEqual(path, actualPath);
+                XAssert.AreEqual(FileAccessPolicy.AllowReadIfNonexistent | FileAccessPolicy.AllowRead, actualPolicy);
+            }
+
+            packedStream.Position = 0;
+            XAssert.IsTrue(expected.SequenceEqual(FileAccessManifest.Deserialize(packedStream).GetManifestTreeBytes()));
+        }
+
+        // Keep strong references to the backing blocks out of the frame that checks their collection.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static WeakReference[] CaptureFragmentBuffers(FileAccessManifest manifest)
+        {
+            var cache = (System.Collections.IDictionary)typeof(FileAccessManifest)
+                .GetField("m_normalizedFragments", BindingFlags.Instance | BindingFlags.NonPublic)
+                .GetValue(manifest);
+            var blocks = new HashSet<byte[]>();
+            foreach (object fragment in cache.Values)
+            {
+                blocks.Add((byte[])fragment.GetType().GetField("Bytes").GetValue(fragment));
+            }
+
+            return blocks.Select(block => new WeakReference(block)).ToArray();
+        }
+
+#endif
+
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(3, 1)]
+        [InlineData(17, 7)]
+        [InlineData(64, 1024)]
+        public void DirectSerializationPreservesPayloadHeader(int headerLength, int pathCount)
+        {
+            var pathTable = new PathTable();
+            var direct = new FileAccessManifest(pathTable);
+            direct.AddScope(AbsolutePath.Invalid, FileAccessPolicy.MaskAll, FileAccessPolicy.AllowReadIfNonexistent);
+            for (int i = 0; i < pathCount; i++)
+            {
+                string name = new string('a', i % 3 + 1) + $"-{i}-\u0100\u65E5\u672C";
+                direct.AddPath(
+                    AbsolutePath.Create(pathTable, Path.Combine(@"C:\repo", name)),
+                    FileAccessPolicy.MaskNothing,
+                    FileAccessPolicy.AllowRead,
+                    new Usn((ulong)i + 1));
+            }
+
+            byte[] expectedTree = direct.GetManifestTreeBytes();
+            byte[] sourceHeader = Enumerable.Range(0, headerLength + 10).Select(i => unchecked((byte)(i * 17 + 1))).ToArray();
+            var header = new ArraySegment<byte>(sourceHeader, 5, headerLength);
+            var seal = (Action<FileAccessManifest, ArraySegment<byte>>)typeof(FileAccessManifest)
+                .GetMethod("SealManifestTree", BindingFlags.Instance | BindingFlags.NonPublic)
+                .CreateDelegate(typeof(Action<FileAccessManifest, ArraySegment<byte>>));
+            seal(direct, header);
+
+            var treeField = typeof(FileAccessManifest).GetField("m_sealedManifestTreeBlock", BindingFlags.Instance | BindingFlags.NonPublic);
+            var actualBlock = (byte[])treeField.GetValue(direct);
+            XAssert.IsTrue(header.SequenceEqual(actualBlock.Take(headerLength)));
+            XAssert.AreEqual(headerLength + expectedTree.Length, actualBlock.Length);
+            XAssert.IsTrue(expectedTree.SequenceEqual(direct.GetManifestTreeBytes()));
+            XAssert.IsTrue(direct.IsFinalized);
+
+            using var stream = new MemoryStream();
+            direct.Serialize(stream);
+            stream.Position = 0;
+            XAssert.IsTrue(expectedTree.SequenceEqual(FileAccessManifest.Deserialize(stream).GetManifestTreeBytes()));
         }
 
         [Theory]
@@ -319,7 +555,6 @@ namespace Test.BuildXL.Processes.Detours
                 XAssert.IsTrue(manifest.TryFindManifestPathFor(path, out AbsolutePath found, out FileAccessPolicy actualPolicy));
                 XAssert.AreEqual(path, found);
                 XAssert.AreEqual(policy, actualPolicy);
-#if NETCOREAPP
                 XAssert.IsTrue(manifest.TryFindManifestPathForSealedTreeByFragmentForTesting(path, out found, out actualPolicy));
                 XAssert.AreEqual(path, found);
                 XAssert.AreEqual(policy, actualPolicy);
@@ -327,7 +562,6 @@ namespace Test.BuildXL.Processes.Detours
                 XAssert.IsTrue(manifest.TryFindManifestPathForSealedTreeByIndexForTesting(path, out found, out actualPolicy));
                 XAssert.AreEqual(path, found);
                 XAssert.AreEqual(policy, actualPolicy);
-#endif
                 var deserializedPath = AbsolutePath.Create(deserialized.PathTable, path.ToString(pathTable));
                 XAssert.IsTrue(deserialized.TryFindManifestPathFor(deserializedPath, out found, out actualPolicy));
                 XAssert.AreEqual(path, found);
@@ -465,10 +699,8 @@ namespace Test.BuildXL.Processes.Detours
             XAssert.AreEqual(mutablePolicy, sealedPolicy);
             XAssert.AreEqual(path, sealedPath);
             XAssert.AreEqual(FileAccessPolicy.AllowRead | FileAccessPolicy.ReportAccess, sealedPolicy);
-#if NETCOREAPP
             // With a promotion threshold of 1, the sealed lookup above promotes the index immediately.
             XAssert.IsTrue(manifest.IsSealedPathIndexAllocated);
-#endif
         }
 
         [Theory]
@@ -478,6 +710,7 @@ namespace Test.BuildXL.Processes.Detours
         [InlineData("a", 1023)]
         [InlineData("a", 1024)]
         [InlineData("\u0100", 4096)]
+        [InlineData("\u0100", 40000)]
         public void ManifestFragmentNormalizationMatchesStringNormalization(string value, int repetitions)
         {
             string fragment = string.Concat(Enumerable.Repeat(value, repetitions));
@@ -489,11 +722,13 @@ namespace Test.BuildXL.Processes.Detours
             object normalized = normalize.Invoke(manifest, new object[] { fragmentId });
             var normalizedType = normalized.GetType();
             var bytes = (byte[])normalizedType.GetField("Bytes").GetValue(normalized);
+            int offset = (int)normalizedType.GetProperty("Offset").GetValue(normalized);
+            int length = (int)normalizedType.GetProperty("Length").GetValue(normalized);
             int hashCode = (int)normalizedType.GetField("HashCode").GetValue(normalized);
 
             int expectedHashCode = global::BuildXL.Native.Processes.ProcessUtilities.NormalizeAndHashPath(fragment, out byte[] expectedBytes);
             XAssert.AreEqual(expectedHashCode, hashCode);
-            XAssert.IsTrue(expectedBytes.SequenceEqual(bytes));
+            XAssert.IsTrue(expectedBytes.SequenceEqual(bytes.Skip(offset).Take(length)));
         }
 
         [Fact]
@@ -531,7 +766,7 @@ namespace Test.BuildXL.Processes.Detours
         }
 
         [Fact]
-        public void SerializationReleasesMutableStateOnNetCore()
+        public void SerializationReleasesMutableState()
         {
             var pathTable = new PathTable();
             var manifest = new FileAccessManifest(pathTable);
@@ -550,27 +785,19 @@ namespace Test.BuildXL.Processes.Detours
             }
 
             XAssert.IsTrue(manifest.IsManifestTreeBlockSealed);
-#if NETCOREAPP
             XAssert.IsFalse(manifest.IsManifestTreeHydrated);
             XAssert.IsFalse(manifest.IsNormalizedFragmentCacheAllocated);
             XAssert.IsFalse(manifest.IsSealedPathIndexAllocated);
-#else
-            XAssert.IsTrue(manifest.IsManifestTreeHydrated);
-            XAssert.IsTrue(manifest.IsNormalizedFragmentCacheAllocated);
-            XAssert.IsFalse(manifest.IsSealedPathIndexAllocated);
-#endif
 
             AbsolutePath caseVariant = AbsolutePath.Create(pathTable, @"c:\REPO\SOURCE\HOTFILE.CS");
             XAssert.IsTrue(manifest.TryFindManifestPathFor(caseVariant, out AbsolutePath manifestPath, out FileAccessPolicy policy));
             XAssert.AreEqual(path, manifestPath);
             XAssert.AreEqual(FileAccessPolicy.AllowRead | FileAccessPolicy.AllowWrite, policy);
             XAssert.IsTrue(originalTreeBytes.SequenceEqual(manifest.GetManifestTreeBytes()));
-#if NETCOREAPP
             XAssert.IsFalse(manifest.IsManifestTreeHydrated);
             XAssert.IsFalse(manifest.IsNormalizedFragmentCacheAllocated);
             // With a promotion threshold of 1, the lookup above promotes the index immediately.
             XAssert.IsTrue(manifest.IsSealedPathIndexAllocated);
-#endif
         }
 
         [Fact]
@@ -621,17 +848,12 @@ namespace Test.BuildXL.Processes.Detours
                 XAssert.AreEqual(expected[i].policy, policy);
             }
 
-#if NETCOREAPP
             XAssert.IsFalse(manifest.IsManifestTreeHydrated);
-#else
-            XAssert.IsTrue(manifest.IsManifestTreeHydrated);
-#endif
         }
 
         [Fact]
         public void SealedTreeLookupPromotesAfterThreshold()
         {
-#if NETCOREAPP
             var pathTable = new PathTable();
             var manifest = new FileAccessManifest(pathTable);
             AbsolutePath scope = AbsolutePath.Create(pathTable, @"C:\repo\source");
@@ -686,13 +908,11 @@ namespace Test.BuildXL.Processes.Detours
                 SandboxedProcessFactory.Counters.GetCounterValue(
                     SandboxedProcessFactory.SandboxedProcessCounters.FileAccessManifestPathIndexSize16384OrLessCount)
                     >= smallIndexBefore + 1);
-#endif
         }
 
         [Fact]
         public void SealedLookupMilestonesIncludePostPromotionLookups()
         {
-#if NETCOREAPP
             var pathTable = new PathTable();
             var manifest = new FileAccessManifest(pathTable);
             AbsolutePath path = AbsolutePath.Create(pathTable, @"C:\repo\source\project\obj\output.dll");
@@ -732,7 +952,6 @@ namespace Test.BuildXL.Processes.Detours
                 SandboxedProcessFactory.Counters.GetCounterValue(
                     SandboxedProcessFactory.SandboxedProcessCounters.FileAccessManifestSealedLookupReached262144Count)
                     >= reached262144Before + 1);
-#endif
         }
 
         [Theory]
@@ -744,15 +963,12 @@ namespace Test.BuildXL.Processes.Detours
             int pathCount,
             SandboxedProcessFactory.SandboxedProcessCounters expectedCounter)
         {
-#if NETCOREAPP
             XAssert.AreEqual(expectedCounter, FileAccessManifest.GetPathIndexSizeCounter(pathCount));
-#endif
         }
 
         [Fact]
         public void ConcurrentSealedTreeLookupsCreateOneIndex()
         {
-#if NETCOREAPP
             var pathTable = new PathTable();
             var manifest = new FileAccessManifest(pathTable);
             var paths = Enumerable.Range(0, 128)
@@ -793,13 +1009,11 @@ namespace Test.BuildXL.Processes.Detours
             XAssert.IsTrue(
                 SandboxedProcessFactory.Counters.GetCounterValue(
                     SandboxedProcessFactory.SandboxedProcessCounters.FileAccessManifestPathIndexPromotionCount) >= promotedBefore + 1);
-#endif
         }
 
         [Fact]
         public void DeserializedSealedTreeNeverPromotesToThePathIdIndex()
         {
-#if NETCOREAPP
             var originalPathTable = new PathTable();
             var original = new FileAccessManifest(originalPathTable);
             AbsolutePath originalScope = AbsolutePath.Create(originalPathTable, @"C:\repo\source");
@@ -848,7 +1062,6 @@ namespace Test.BuildXL.Processes.Detours
             }
 
             XAssert.IsFalse(deserialized.IsSealedPathIndexAllocated);
-#endif
         }
 
         [Fact(Skip = "This is a benchmark.")]

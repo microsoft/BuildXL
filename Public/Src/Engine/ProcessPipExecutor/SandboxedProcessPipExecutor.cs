@@ -80,6 +80,11 @@ namespace BuildXL.ProcessPipExecutor
         /// </remarks>
         public const uint AzureWatsonExitCode = 0xDEAD;
 
+        private const int SharedOpaqueManifestBatchSize = 4096;
+
+        private static readonly ObjectPool<List<AbsolutePath>> s_sharedOpaqueManifestPathsPool =
+            Pools.CreateListPool<AbsolutePath>(SharedOpaqueManifestBatchSize);
+
         private static readonly string s_appDataLocalMicrosoftClrPrefix =
             Path.Combine(SpecialFolderUtilities.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "CLR");
 
@@ -2824,7 +2829,7 @@ namespace BuildXL.ProcessPipExecutor
                                     allInputPathsUnderSharedOpaques,
                                     untrackedPaths,
                                     untrackedScopesChecker,
-                                    includedScopesFilter: sharedOpaqueOutputDirectories);
+                                    includedScopesFilter: isWithinSharedOpaqueOutput ? null : sharedOpaqueOutputDirectories);
                             }
 
                             // With no overlapping output, the input scope below normalizes all input timestamps
@@ -3011,11 +3016,27 @@ namespace BuildXL.ProcessPipExecutor
             AbsolutePathAncestorChecker includedScopesFilter = null)
         {
             var content = m_directoryArtifactContext.ListSharedOpaqueDirectoryContents(directory, out var temporaryMemberIndexes);
-            using var inputFilesWrapper = Pools.GetAbsolutePathList();
-            using var inputDirectoriesWrapper = Pools.GetAbsolutePathList();
+            using var inputFilesWrapper = s_sharedOpaqueManifestPathsPool.GetInstance();
+            using var inputDirectoriesWrapper = s_sharedOpaqueManifestPathsPool.GetInstance();
             var inputFiles = inputFilesWrapper.Instance;
             var inputDirectories = inputDirectoriesWrapper.Instance;
-            inputFiles.Capacity = Math.Max(inputFiles.Capacity, content.Length);
+
+            void FlushInputFiles()
+            {
+                if (inputFiles.Count == 0)
+                {
+                    return;
+                }
+
+                // Allow reads, but fake times, since these are inputs to the pip. Report accesses because these dependencies
+                // are dynamic and need to be cross checked. Explicitly block the write access inherited from the shared opaque
+                // unless double writes are allowed, in which case the write must be observed to enforce the double-write policy.
+                m_fileAccessManifest.AddPaths(
+                    inputFiles,
+                    values: FileAccessPolicy.AllowRead | FileAccessPolicy.AllowReadIfNonexistent | FileAccessPolicy.ReportAccess,
+                    mask: DefaultMask & (m_pip.RewritePolicy.ImpliesDoubleWriteAllowed() ? FileAccessPolicy.MaskNothing : ~FileAccessPolicy.AllowWrite));
+                inputFiles.Clear();
+            }
 
             int temporaryMemberIndex = 0;
             for (int contentIndex = 0; contentIndex < content.Length; contentIndex++)
@@ -3041,6 +3062,10 @@ namespace BuildXL.ProcessPipExecutor
                 {
                     inputFiles.Add(fileArtifact.Path);
                     allInputPathsUnderSharedOpaques.Add(fileArtifact.Path);
+                    if (inputFiles.Count == SharedOpaqueManifestBatchSize)
+                    {
+                        FlushInputFiles();
+                    }
 
                     // The containing directories up to the shared opaque root need timestamp faking as well.
                     CollectDirectoryAncestorsForManifest(
@@ -3051,19 +3076,7 @@ namespace BuildXL.ProcessPipExecutor
                 }
             }
 
-            if (inputFiles.Count == 0)
-            {
-                return;
-            }
-
-            // Allow reads, but fake times, since these are inputs to the pip. Report accesses because these dependencies
-            // are dynamic and need to be cross checked. Explicitly block the write access inherited from the shared opaque
-            // unless double writes are allowed, in which case the write must be observed to enforce the double-write policy.
-            m_fileAccessManifest.AddPaths(
-                inputFiles,
-                values: FileAccessPolicy.AllowRead | FileAccessPolicy.AllowReadIfNonexistent | FileAccessPolicy.ReportAccess,
-                mask: DefaultMask & (m_pip.RewritePolicy.ImpliesDoubleWriteAllowed() ? FileAccessPolicy.MaskNothing : ~FileAccessPolicy.AllowWrite));
-
+            FlushInputFiles();
             m_fileAccessManifest.AddPaths(
                 inputDirectories,
                 values: FileAccessPolicy.AllowRead | FileAccessPolicy.AllowReadIfNonexistent,
@@ -3086,10 +3099,17 @@ namespace BuildXL.ProcessPipExecutor
                 return;
             }
 
-            while (currentPath.IsValid && !allInputPathsUnderSharedOpaques.Contains(currentPath))
+            while (currentPath.IsValid && allInputPathsUnderSharedOpaques.Add(currentPath))
             {
                 inputDirectories.Add(currentPath);
-                allInputPathsUnderSharedOpaques.Add(currentPath);
+                if (inputDirectories.Count == SharedOpaqueManifestBatchSize)
+                {
+                    m_fileAccessManifest.AddPaths(
+                        inputDirectories,
+                        values: FileAccessPolicy.AllowRead | FileAccessPolicy.AllowReadIfNonexistent,
+                        mask: DefaultMask);
+                    inputDirectories.Clear();
+                }
 
                 if (currentPath == sharedOpaqueRoot)
                 {

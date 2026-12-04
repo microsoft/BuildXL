@@ -998,10 +998,36 @@ namespace Test.BuildXL.Processes.Detours
         public Task ProcessFileAccessesUnderNestedSharedOpaqueInput(bool experimentalSharedOpaqueTracking) =>
             RunProcessFileAccessesUnderSharedOpaqueTest(experimentalSharedOpaqueTracking, hasOverlappingOutput: true, nestedInput: true);
 
+        [Theory]
+        [InlineData(false, 8191, false)]
+        [InlineData(true, 8191, false)]
+        [InlineData(false, 8192, false)]
+        [InlineData(true, 8192, false)]
+        [InlineData(true, 8192, true)]
+        public Task ProcessFileAccessesAfterMultipleSharedOpaqueManifestBatches(bool experimentalSharedOpaqueTracking, int additionalMembers, bool nestedOutput) =>
+            RunProcessFileAccessesUnderSharedOpaqueTest(
+                experimentalSharedOpaqueTracking,
+                hasOverlappingOutput: true,
+                additionalMembers: additionalMembers,
+                nestedOutput: nestedOutput);
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public Task ProcessFileAccessesOutsideNestedSharedOpaqueOutput(bool experimentalSharedOpaqueTracking) =>
+            RunProcessFileAccessesUnderSharedOpaqueTest(
+                experimentalSharedOpaqueTracking,
+                hasOverlappingOutput: true,
+                nestedOutput: true,
+                readOutsideOutput: true);
+
         private async Task RunProcessFileAccessesUnderSharedOpaqueTest(
             bool experimentalSharedOpaqueTracking,
             bool hasOverlappingOutput,
-            bool nestedInput = false)
+            bool nestedInput = false,
+            int additionalMembers = 0,
+            bool nestedOutput = false,
+            bool readOutsideOutput = false)
         {
             var context = BuildXLContext.CreateInstanceForTesting();
             var symbolTable = context.SymbolTable;
@@ -1016,16 +1042,18 @@ namespace Test.BuildXL.Processes.Detours
 
                 AbsolutePath workingDirectoryAbsolutePath = AbsolutePath.Create(context.PathTable, sharedOpaqueRoot);
 
-                // The input either shares the output root or is nested inside it.
                 var sharedOpaqueInput = new DirectoryArtifact(
                     AbsolutePath.Create(context.PathTable, nestedInput ? Path.Combine(sharedOpaqueRoot, "input") : sharedOpaqueRoot),
                     1, isSharedOpaque: true);
-                var sharedOpaqueOutput = new DirectoryArtifact(AbsolutePath.Create(context.PathTable, sharedOpaqueRoot), 2, isSharedOpaque: true);
+                var sharedOpaqueOutput = new DirectoryArtifact(
+                    AbsolutePath.Create(context.PathTable, nestedOutput ? Path.Combine(sharedOpaqueRoot, "input") : sharedOpaqueRoot),
+                    2, isSharedOpaque: true);
 
-                // The shared opaque input contains input/in.txt
-                var inputUndersharedOpaqueRoot = Path.Combine(sharedOpaqueRoot, "input", "in.txt");
+                string inputRelativePath = readOutsideOutput ? @"outside\in.txt" : @"input\in.txt";
+                var inputUndersharedOpaqueRoot = Path.Combine(sharedOpaqueRoot, inputRelativePath);
                 Directory.CreateDirectory(sharedOpaqueRoot);
                 Directory.CreateDirectory(Path.Combine(sharedOpaqueRoot, "input"));
+                Directory.CreateDirectory(Path.GetDirectoryName(inputUndersharedOpaqueRoot));
                 File.WriteAllText(inputUndersharedOpaqueRoot, "Foo");
 
                 var arguments = new PipDataBuilder(context.PathTable.StringTable);
@@ -1033,21 +1061,19 @@ namespace Test.BuildXL.Processes.Detours
                 arguments.Add("/c");
                 using (arguments.StartFragment(PipDataFragmentEscaping.CRuntimeArgumentRules, " "))
                 {
-                    // Read 'input/in.txt' under the shared opaque input.
                     arguments.Add("type");
-                    arguments.Add(@"input\in.txt");
+                    arguments.Add(inputRelativePath);
 
                     if (hasOverlappingOutput)
                     {
-                        // In the nested-input case, create the output alongside the existing input.
                         arguments.Add("&&");
                         arguments.Add("mkdir");
-                        arguments.Add("nested");
+                        arguments.Add(nestedOutput ? @"input\nested" : "nested");
                         arguments.Add("&&");
                         arguments.Add("echo");
                         arguments.Add("foo");
                         arguments.Add(">");
-                        arguments.Add(nestedInput ? @"input\out.txt" : @"nested\out.txt");
+                        arguments.Add(nestedInput || nestedOutput ? @"input\out.txt" : @"nested\out.txt");
                     }
                 }
 
@@ -1095,6 +1121,12 @@ namespace Test.BuildXL.Processes.Detours
                 };
                 sandboxConfiguration.ExperimentalSharedOpaqueTracking = experimentalSharedOpaqueTracking;
 
+                var inputContent = Enumerable.Range(0, additionalMembers)
+                    .Select(i => FileArtifact.CreateOutputFile(
+                        sharedOpaqueInput.Path.Combine(context.PathTable, RelativePath.Create(context.StringTable, $@"member{i}\unused.txt"))))
+                    .ToList();
+                inputContent.Add(FileArtifact.CreateOutputFile(AbsolutePath.Create(context.PathTable, inputUndersharedOpaqueRoot)));
+
                 SandboxedProcessPipExecutionResult result = await RunProcess(
                     context,
                     sandboxConfiguration,
@@ -1104,17 +1136,17 @@ namespace Test.BuildXL.Processes.Detours
                     SemanticPathExpander.Default,
                     new TestDirectoryArtifactContext(
                             SealDirectoryKind.SharedOpaque,
-                            new FileArtifact[] { FileArtifact.CreateOutputFile(AbsolutePath.Create(context.PathTable, inputUndersharedOpaqueRoot)) }));
+                            inputContent));
 
                 XAssert.AreEqual(SandboxedProcessPipExecutionStatus.Succeeded, result.Status);
 
-                // There should be a single reported file access that is not related to creating directories: the attempt to read 'input/in.txt'.
+                // Only the input read should be reported here, apart from directory creation.
                 // Accesses related to writing the file should not be reported here.
                 ObservedFileAccess access = result.ObservedFileAccesses.Single(fa => !fa.Accesses.All(a => a.IsDirectoryCreationOrRemoval()));
                 var inputPath = AbsolutePath.Create(context.PathTable, inputUndersharedOpaqueRoot);
                 XAssert.AreEqual(inputPath, access.Path);
 
-                var expectedManifestPath = experimentalSharedOpaqueTracking && !hasOverlappingOutput
+                var expectedManifestPath = experimentalSharedOpaqueTracking && (!hasOverlappingOutput || readOutsideOutput)
                     ? sharedOpaqueInput.Path
                     : inputPath;
                 XAssert.IsTrue(

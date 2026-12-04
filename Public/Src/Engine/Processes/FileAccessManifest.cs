@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.ContractsLight;
@@ -23,13 +24,22 @@ namespace BuildXL.Processes
     /// Describes the set of files that a process may access, and the kind of operations that are permitted
     /// for each file.
     /// </summary>
-    public sealed class FileAccessManifest
+    /// <remarks>
+    /// <para>
+    /// A newly constructed manifest accumulates path/scope rules, then seals them into the native tree format.
+    /// Compact indexed records are written directly into the final buffer on all target frameworks.
+    /// </para>
+    /// <para>
+    /// Construction and sealing must finish before concurrent report processing starts. Sealing
+    /// releases mutable construction storage and lookups read the owned serialized buffer, optionally using a
+    /// lazily created path index. Deserialized manifests start with a sealed buffer and need no compact builder.
+    /// </para>
+    /// </remarks>
+    public sealed partial class FileAccessManifest
     {
         private const uint ManifestHashTableLoadFactorNumerator = 7;
         private const uint ManifestHashTableLoadFactorDenominator = 10;
-        private const int MaxStackAllocatedChildOffsetCount = 64;
 
-#if NETCOREAPP
         // Promote on the first post-seal lookup. The stress benchmark measures an approximately 9,600 lookup
         // single-thread break-even for a 1.3 MiB index, which would argue for a much larger threshold, but that
         // bound is calibrated against manifest sizes we have observed rather than ones we have not. Promoting at 1
@@ -41,7 +51,6 @@ namespace BuildXL.Processes
         private const int SealedPathIndexCreationNotStarted = 0;
         private const int SealedPathIndexCreationInProgress = 1;
         private const int SealedPathIndexCreationCompleted = 2;
-#endif
 
         // CODESYNC: DataTypes.h
         [Flags]
@@ -52,17 +61,10 @@ namespace BuildXL.Processes
             ChainMask = ChainStart | ChainContinuation,
         }
 
-        private Dictionary<StringId, NormalizedPathString>? m_normalizedFragments = new();
-        private BulkPathAdderState? m_bulkPathAdderState;
+        private Dictionary<StringId, NormalizedPathString>? m_normalizedFragments;
+        private CompactManifestBuilder? m_compactBuilder;
         private int m_mutableManifestNodeCount;
         private int m_mutableManifestSerializedSize;
-
-        private readonly IEqualityComparer<StringId> m_childComparer;
-
-        /// <summary>
-        /// Represents the invalid scope.
-        /// </summary>
-        private Node m_rootNode;
 
         /// <summary>
         /// File access manifest flags.
@@ -92,7 +94,6 @@ namespace BuildXL.Processes
         // Initialized before publishing the buffer and never changed afterward. Tree offsets remain relative to this origin.
         private int m_sealedManifestTreeOffset;
         private int[]? m_sealedPathIndex;
-#if NETCOREAPP
         private int m_sealedPathCount = -1;
         private int m_sealedPathIndexCreationState;
         private int m_sealedPathLookupCount;
@@ -108,7 +109,6 @@ namespace BuildXL.Processes
         /// because it is keyed on path ids.
         /// </remarks>
         private bool m_sealedTreePathIdsMatchPathTable = true;
-#endif
 
         /// <summary>
         /// Creates an empty instance.
@@ -119,10 +119,8 @@ namespace BuildXL.Processes
             IReadOnlyCollection<BreakawayChildProcess>? childProcessesToBreakawayFromSandbox = null)
         {
             PathTable = pathTable;
-            m_childComparer = new NormalizedStringIdEqualityComparer(this);
-            m_rootNode = Node.CreateRootNode();
             m_mutableManifestNodeCount = 1;
-            m_mutableManifestSerializedSize = Node.GetSerializedNodeSize(default(NormalizedPathString), bucketCount: 0);
+            m_mutableManifestSerializedSize = GetSerializedNodeSize(default);
             DirectoryTranslator = translateDirectories;
             ChildProcessesToBreakawayFromSandbox = childProcessesToBreakawayFromSandbox;
 
@@ -217,7 +215,7 @@ namespace BuildXL.Processes
         /// <remarks>
         /// Serialization and deserialization normally leave only the compact byte representation of the node tree.
         /// </remarks>
-        public bool IsManifestTreeHydrated => !IsManifestTreeBlockSealed || m_rootNode.Children is not null;
+        public bool IsManifestTreeHydrated => !IsManifestTreeBlockSealed;
 
         /// <summary>
         /// If true, then the detoured file access functions will write diagnostic messages
@@ -753,14 +751,7 @@ namespace BuildXL.Processes
         {
             Contract.Requires(!IsManifestTreeBlockSealed);
 
-            if (!path.IsValid)
-            {
-                // Note that AbsolutePath.Invalid is allowable (representing the root scope).
-                m_rootNode.ApplyRootScope(new FileAccessScope(mask, values));
-                return;
-            }
-
-            m_rootNode.AddConeWithScope(this, path, new FileAccessScope(mask, values));
+            Builder.AddScope(path, new FileAccessScope(mask, values));
         }
 
         /// <summary>
@@ -771,7 +762,7 @@ namespace BuildXL.Processes
             Contract.Requires(!IsManifestTreeBlockSealed);
             Contract.Requires(path != AbsolutePath.Invalid);
 
-            m_rootNode.AddNodeWithScope(this, path, new FileAccessScope(mask, values), expectedUsn ?? ReportedFileAccess.NoUsn);
+            Builder.AddPath(path, new FileAccessScope(mask, values), expectedUsn ?? ReportedFileAccess.NoUsn);
         }
 
         /// <summary>
@@ -779,7 +770,7 @@ namespace BuildXL.Processes
         /// </summary>
         /// <remarks>
         /// This is more efficient than repeated <see cref="AddPath"/> calls for paths with common ancestors because
-        /// each path node located or created by this operation is reused for subsequent paths.
+        /// parent nodes located or created by this operation are reused for subsequent paths.
         /// </remarks>
         public void AddPaths(IReadOnlyList<AbsolutePath> paths, FileAccessPolicy mask, FileAccessPolicy values)
         {
@@ -791,35 +782,16 @@ namespace BuildXL.Processes
                 return;
             }
 
-            var state = m_bulkPathAdderState ??= new BulkPathAdderState();
-            state.EnsureCapacity(state.NodesByPath.Count + paths.Count);
-            m_rootNode.AddNodesWithScope(
-                this,
-                paths,
-                new FileAccessScope(mask, values),
-                state.NodesByPath,
-                state.MissingPaths);
+            Builder.AddPaths(paths, new FileAccessScope(mask, values));
         }
 
-        private sealed class BulkPathAdderState
-        {
-            public Dictionary<AbsolutePath, Node> NodesByPath { get; } = new();
-
-            public Stack<AbsolutePath> MissingPaths { get; } = new();
-
-            public void EnsureCapacity(int capacity)
-            {
-#if NETCOREAPP
-                NodesByPath.EnsureCapacity(capacity);
-#endif
-            }
-        }
+        private CompactManifestBuilder Builder => m_compactBuilder ??= new CompactManifestBuilder(this);
 
         /// <summary> 
         /// Looking up a policy for a path is not allowed before this property becomes true
         /// (which happens once the FAM is serialized)
         /// </summary>
-        public bool IsFinalized => m_rootNode.IsPolicyFinalized;
+        public bool IsFinalized { get; private set; }
 
         /// <summary>
         /// Finds the manifest path (the 'closest' configured path policy) for a given path. 
@@ -829,10 +801,8 @@ namespace BuildXL.Processes
         /// The node policy is always set (and will contain the policy of the root node if no explicit 
         /// manifest path is found)
         /// 
-        /// CAUTION
-        ///       When the manifest is obtained from a deserialization, it will have a new empty path table.
-        ///       This method only works if the given path is obtained from the same path table that the original
-        ///       file access manifest holds before being serialized.
+        /// Supply a query from this manifest's <see cref="PathTable"/>. After deserialization, matching uses
+        /// normalized fragments because the returned manifest path ID belongs to the original path table.
         /// </remarks>
         public bool TryFindManifestPathFor(AbsolutePath path, out AbsolutePath manifestPath, out FileAccessPolicy nodePolicy)
         {
@@ -841,7 +811,6 @@ namespace BuildXL.Processes
             byte[]? sealedTree = Volatile.Read(ref m_sealedManifestTreeBlock);
             if (sealedTree is not null)
             {
-#if NETCOREAPP
                 ReadOnlySpan<byte> tree = sealedTree.AsSpan(m_sealedManifestTreeOffset);
                 int sealedPathLookupCount = Interlocked.Increment(ref m_sealedPathLookupCount);
                 RecordSealedPathLookupMilestone(sealedPathLookupCount);
@@ -874,29 +843,19 @@ namespace BuildXL.Processes
                 SandboxedProcessFactory.Counters.IncrementCounter(
                     SandboxedProcessFactory.SandboxedProcessCounters.FileAccessManifestPathIndexFallbackLookupCount);
                 return TryFindManifestPathForSealedTreeByFragment(tree, path, out manifestPath, out nodePolicy);
-#else
-                HydrateTreeNodeIfNeeded();
-#endif
             }
 
-            Contract.Assert(m_rootNode.IsPolicyFinalized);
-
-            var resultNode = m_rootNode.FindNodeFor(this, path);
-            nodePolicy = resultNode.NodePolicy;
-
-            if (resultNode == m_rootNode)
+            Contract.Assert(IsFinalized);
+            if (m_compactBuilder is null)
             {
                 manifestPath = AbsolutePath.Invalid;
+                nodePolicy = FileAccessPolicy.Deny;
                 return false;
             }
 
-            manifestPath = resultNode.PathId;
-
-            Contract.Assert(manifestPath.IsValid);
-            return true;
+            return m_compactBuilder.TryFindManifestPathFor(path, out manifestPath, out nodePolicy);
         }
 
-#if NETCOREAPP
         private bool TryFindManifestPathForSealedTree(
             ReadOnlySpan<byte> tree,
             int[] pathIndex,
@@ -930,19 +889,24 @@ namespace BuildXL.Processes
             ReadSealedNode(tree, nodeOffset, out nodePolicy, out manifestPath, out uint bucketCount, out int bucketsOffset);
 
             int pathComponentCount = 0;
+#if NETCOREAPP
             int maximumFragmentLength = 0;
+#endif
             for (AbsolutePath current = path; current.IsValid; current = current.GetParent(PathTable))
             {
                 pathComponentCount++;
+#if NETCOREAPP
                 maximumFragmentLength = Math.Max(
                     maximumFragmentLength,
                     PathTable.StringTable.GetLength(current.GetName(PathTable).StringId));
+#endif
             }
 
             const int maximumStackBufferSize = 1024;
+#if NETCOREAPP
+            AbsolutePath[]? rentedPathBuffer = null;
             byte[]? rentedBuffer = null;
             char[]? rentedCharBuffer = null;
-            AbsolutePath[]? rentedPathBuffer = null;
             int maximumNormalizedFragmentLength = checked((maximumFragmentLength * 4) + 2);
 
             try
@@ -953,9 +917,14 @@ namespace BuildXL.Processes
                 Span<char> fragmentBuffer = maximumFragmentLength + 1 <= maximumStackBufferSize
                     ? stackalloc char[maximumFragmentLength + 1]
                     : (rentedCharBuffer = System.Buffers.ArrayPool<char>.Shared.Rent(maximumFragmentLength + 1));
+#endif
                 Span<AbsolutePath> pathComponents = pathComponentCount <= maximumStackBufferSize
                     ? stackalloc AbsolutePath[pathComponentCount]
+#if NETCOREAPP
                     : (rentedPathBuffer = System.Buffers.ArrayPool<AbsolutePath>.Shared.Rent(pathComponentCount));
+#else
+                    : new AbsolutePath[pathComponentCount];
+#endif
 
                 int pathComponentIndex = pathComponentCount;
                 for (AbsolutePath current = path; current.IsValid; current = current.GetParent(PathTable))
@@ -967,6 +936,7 @@ namespace BuildXL.Processes
                 {
                     AbsolutePath current = pathComponents[i];
                     StringId fragment = current.GetName(PathTable).StringId;
+#if NETCOREAPP
                     BinaryStringSegment source = PathTable.StringTable.GetBinaryString(fragment);
                     StringTable.CopyString(source, fragmentBuffer);
                     int fragmentLength = source.Length;
@@ -977,6 +947,9 @@ namespace BuildXL.Processes
                         fragmentBuffer,
                         fragmentLength,
                         normalizedFragment);
+#else
+                    int normalizedHash = ProcessUtilities.NormalizeAndHashPath(PathTable.StringTable.GetString(fragment), out byte[] normalizedFragment);
+#endif
                     if (!TryFindSealedChild(tree, nodeOffset, bucketsOffset, bucketCount, normalizedHash, normalizedFragment, out int childOffset))
                     {
                         break;
@@ -985,6 +958,7 @@ namespace BuildXL.Processes
                     nodeOffset = childOffset;
                     ReadSealedNode(tree, nodeOffset, out nodePolicy, out manifestPath, out bucketCount, out bucketsOffset);
                 }
+#if NETCOREAPP
             }
             finally
             {
@@ -997,12 +971,12 @@ namespace BuildXL.Processes
                 {
                     System.Buffers.ArrayPool<char>.Shared.Return(rentedCharBuffer);
                 }
-
                 if (rentedPathBuffer is not null)
                 {
                     System.Buffers.ArrayPool<AbsolutePath>.Shared.Return(rentedPathBuffer);
                 }
             }
+#endif
 
             if (!manifestPath.IsValid)
             {
@@ -1050,11 +1024,11 @@ namespace BuildXL.Processes
         {
             int pathIdOffset = nodeOffset;
 #if DEBUG
-            Contract.Assert(BitConverter.ToUInt32(tree.Slice(pathIdOffset)) == 0xF00DCAFE);
+            Contract.Assert(BinaryPrimitives.ReadUInt32LittleEndian(tree.Slice(pathIdOffset)) == 0xF00DCAFE);
             pathIdOffset += sizeof(uint);
 #endif
             pathIdOffset += 3 * sizeof(uint);
-            return BitConverter.ToInt32(tree.Slice(pathIdOffset));
+            return BinaryPrimitives.ReadInt32LittleEndian(tree.Slice(pathIdOffset));
         }
 
         private static bool TryFindSealedChild(
@@ -1068,7 +1042,7 @@ namespace BuildXL.Processes
         {
             // CODESYNC: DataTypes.h and PolicySearch.cpp::ManifestRecord::FindChild.
             uint index = unchecked((uint)normalizedHash) % bucketCount;
-            uint childEntry = BitConverter.ToUInt32(tree.Slice(checked(bucketsOffset + ((int)index * sizeof(uint)))));
+            uint childEntry = BinaryPrimitives.ReadUInt32LittleEndian(tree.Slice(checked(bucketsOffset + ((int)index * sizeof(uint)))));
             if (childEntry == 0)
             {
                 childOffset = 0;
@@ -1094,7 +1068,7 @@ namespace BuildXL.Processes
             do
             {
                 index = (index + 1) % bucketCount;
-                childEntry = BitConverter.ToUInt32(tree.Slice(checked(bucketsOffset + ((int)index * sizeof(uint)))));
+                childEntry = BinaryPrimitives.ReadUInt32LittleEndian(tree.Slice(checked(bucketsOffset + ((int)index * sizeof(uint)))));
                 Contract.Assert(childEntry != 0);
                 childOffset = checked(parentOffset + (int)(childEntry & ~(uint)FileAccessBucketOffsetFlag.ChainMask));
                 if (SealedNodeFragmentMatches(
@@ -1122,14 +1096,14 @@ namespace BuildXL.Processes
 #if DEBUG
             offset += sizeof(uint);
 #endif
-            int hashCode = BitConverter.ToInt32(tree.Slice(offset));
+            int hashCode = BinaryPrimitives.ReadInt32LittleEndian(tree.Slice(offset));
             if (hashCode != normalizedHash)
             {
                 return false;
             }
 
             offset += (4 * sizeof(uint)) + sizeof(ulong);
-            uint bucketCount = BitConverter.ToUInt32(tree.Slice(offset));
+            uint bucketCount = BinaryPrimitives.ReadUInt32LittleEndian(tree.Slice(offset));
             offset += sizeof(uint) + checked((int)bucketCount * sizeof(uint));
 
             if (offset + normalizedFragment.Length > tree.Length)
@@ -1149,18 +1123,17 @@ namespace BuildXL.Processes
         {
             int offset = nodeOffset;
 #if DEBUG
-            Contract.Assert(BitConverter.ToUInt32(tree.Slice(offset)) == 0xF00DCAFE);
+            Contract.Assert(BinaryPrimitives.ReadUInt32LittleEndian(tree.Slice(offset)) == 0xF00DCAFE);
             offset += sizeof(uint);
 #endif
             offset += 2 * sizeof(uint); // Hash and cone policy.
-            nodePolicy = (FileAccessPolicy)BitConverter.ToUInt32(tree.Slice(offset));
+            nodePolicy = (FileAccessPolicy)BinaryPrimitives.ReadUInt32LittleEndian(tree.Slice(offset));
             offset += sizeof(uint);
-            path = new AbsolutePath(BitConverter.ToInt32(tree.Slice(offset)));
+            path = new AbsolutePath(BinaryPrimitives.ReadInt32LittleEndian(tree.Slice(offset)));
             offset += sizeof(uint) + sizeof(ulong);
-            bucketCount = BitConverter.ToUInt32(tree.Slice(offset));
+            bucketCount = BinaryPrimitives.ReadUInt32LittleEndian(tree.Slice(offset));
             bucketsOffset = offset + sizeof(uint);
         }
-#endif
 
         // See unmanaged decoder at DetoursHelpers.cpp :: CreateStringFromWriteChars()
         private static void WriteChars(BinaryWriter writer, string? str)
@@ -1536,14 +1509,8 @@ namespace BuildXL.Processes
         private void WriteManifestTreeBlock(BinaryWriter writer)
         {
             byte[]? sealedTree = Volatile.Read(ref m_sealedManifestTreeBlock);
-            if (sealedTree is not null)
-            {
-                writer.Write(sealedTree, m_sealedManifestTreeOffset, sealedTree.Length - m_sealedManifestTreeOffset);
-            }
-            else
-            {
-                m_rootNode.InternalSerialize(this, default(NormalizedPathString), writer);
-            }
+            Contract.Assert(sealedTree is not null);
+            writer.Write(sealedTree, m_sealedManifestTreeOffset, sealedTree.Length - m_sealedManifestTreeOffset);
         }
 
         /// <summary>
@@ -1594,30 +1561,14 @@ namespace BuildXL.Processes
             }
         }
 
-#if NETCOREAPP
-        private void ReleaseMutableTree()
-        {
-            var workList = new Stack<Node>();
-            workList.Push(m_rootNode);
-            while (workList.Count > 0)
-            {
-                var node = workList.Pop();
-                if (node is null)
-                {
-                    continue;
-                }
-                if (node.Children is not null)
-                {
-                    foreach (var child in node.Children)
-                    {
-                        workList.Push(child);
-                    }
-                }
-                node.ReleaseChildren();
-            }
-        }
-#endif
-
+        /// <summary>
+        /// Materializes the immutable native tree in an owned buffer, optionally following a copied startup header.
+        /// Then releases the mutable tree, ancestor cache, and normalized-fragment storage.
+        /// </summary>
+        /// <remarks>
+        /// Node insertion maintains the exact serialized size, avoiding a separate sizing traversal here.
+        /// Node-relative offsets exclude the payload header. This transition requires exclusive access.
+        /// </remarks>
         private void SealManifestTree(ArraySegment<byte> payloadHeader = default)
         {
             if (Volatile.Read(ref m_sealedManifestTreeBlock) is not null)
@@ -1625,7 +1576,6 @@ namespace BuildXL.Processes
                 return;
             }
 
-            int nodeCount = m_mutableManifestNodeCount;
             int serializedSize = m_mutableManifestSerializedSize;
             var sealedManifestTreeBlock = new byte[checked(payloadHeader.Count + serializedSize)];
             if (payloadHeader.Count > 0)
@@ -1633,32 +1583,22 @@ namespace BuildXL.Processes
                 Array.Copy(payloadHeader.Array!, payloadHeader.Offset, sealedManifestTreeBlock, 0, payloadHeader.Count);
             }
 
-            using var stream = new MemoryStream(sealedManifestTreeBlock, payloadHeader.Count, serializedSize, writable: true);
-            using (var writer = new BinaryWriter(stream, Encoding.Unicode, leaveOpen: true))
-            {
-                m_rootNode.InternalSerialize(this, default(NormalizedPathString), writer);
-            }
-
-            Contract.Assert(stream.Position == serializedSize);
+            SerializeMutableTree(sealedManifestTreeBlock.AsSpan(payloadHeader.Count, serializedSize));
 
             // Process startup completes payload generation before report processing starts, so no managed tree
             // readers can overlap this transition.
-#if NETCOREAPP
-            m_sealedPathCount = nodeCount - 1;
-#endif
+            m_sealedPathCount = m_mutableManifestNodeCount - 1;
 
             m_sealedManifestTreeOffset = payloadHeader.Count;
             Volatile.Write(ref m_sealedManifestTreeBlock, sealedManifestTreeBlock);
-#if NETCOREAPP
             SandboxedProcessFactory.Counters.IncrementCounter(
                 SandboxedProcessFactory.SandboxedProcessCounters.FileAccessManifestSealedCount);
-            ReleaseNormalizedFragments();
-            ReleaseBulkPathAdderState();
-            ReleaseMutableTree();
-#endif
+            // Cached slices retain earlier fragment blocks, while the builder retains the current block.
+            // Release both owners after copying their contents into the sealed buffer.
+            m_normalizedFragments = null;
+            m_compactBuilder = null;
         }
 
-#if NETCOREAPP
         private static void RecordSealedPathLookupMilestone(int lookupCount)
         {
             SandboxedProcessFactory.SandboxedProcessCounters? counter = lookupCount switch
@@ -1777,7 +1717,7 @@ namespace BuildXL.Processes
 
                 for (int i = 0; i < childBucketCount; i++)
                 {
-                    uint childEntry = BitConverter.ToUInt32(tree.Slice(checked(childrenOffset + (i * sizeof(uint)))));
+                    uint childEntry = BinaryPrimitives.ReadUInt32LittleEndian(tree.Slice(checked(childrenOffset + (i * sizeof(uint)))));
                     if (childEntry != 0)
                     {
                         pendingNodes.Push(checked(nodeOffset + (int)(childEntry & ~(uint)FileAccessBucketOffsetFlag.ChainMask)));
@@ -1837,7 +1777,7 @@ namespace BuildXL.Processes
 
                 for (int i = 0; i < childBucketCount; i++)
                 {
-                    uint childEntry = BitConverter.ToUInt32(tree.Slice(checked(childrenOffset + (i * sizeof(uint)))));
+                    uint childEntry = BinaryPrimitives.ReadUInt32LittleEndian(tree.Slice(checked(childrenOffset + (i * sizeof(uint)))));
                     if (childEntry != 0)
                     {
                         pendingNodes.Push(checked(nodeOffset + (int)(childEntry & ~(uint)FileAccessBucketOffsetFlag.ChainMask)));
@@ -1847,7 +1787,6 @@ namespace BuildXL.Processes
 
             return indexedPathCount == pathCount ? pathIndex : null;
         }
-#endif
 
         /// <summary>
         /// Serializes this manifest and freezes its tree into a compact, immutable representation.
@@ -1878,8 +1817,7 @@ namespace BuildXL.Processes
         /// Deserialize an instance of <see cref="FileAccessManifest"/> from stream.
         /// </summary>
         /// <remarks>
-        /// This method does not perform a full fidelity deserialization, since the node tree is left as a byte array, available
-        /// via <see cref="GetManifestTreeBytes"/>. To get the full fidelity manifest back, call HydrateTreeNode.
+        /// The tree stays in its native format; its path IDs belong to the original path table.
         /// </remarks>
         public static FileAccessManifest Deserialize(Stream stream)
         {
@@ -1902,6 +1840,7 @@ namespace BuildXL.Processes
                 sealedManifestTreeBlock = ms.ToArray();
             }
 
+            // The incoming bytes already contain the tree; allocating mutable compact storage would be wasted.
             var manifest = new FileAccessManifest(new PathTable(), directoryTranslator, childProcessesToBreakAwayFromSandbox)
             {
                 InternalDetoursErrorNotificationFile = internalDetoursErrorNotificationFile,
@@ -1913,34 +1852,14 @@ namespace BuildXL.Processes
                 m_messageSentCountSemaphoreName = messageSentCountSemaphoreName,
             };
 
-#if NETCOREAPP
             // The serialized tree embeds path ids minted by the path table of the process that serialized it, and the
             // manifest above was given a brand new path table, so those ids cannot be compared against ids from this
             // process. Lookups fall back to matching normalized path fragments instead.
             manifest.m_sealedTreePathIdsMatchPathTable = false;
-#endif
-#if NETCOREAPP
             SandboxedProcessFactory.Counters.IncrementCounter(
                 SandboxedProcessFactory.SandboxedProcessCounters.FileAccessManifestSealedCount);
-#endif
 
             return manifest;
-        }
-
-        private void HydrateTreeNodeIfNeeded()
-        {
-            if (IsManifestTreeHydrated)
-            {
-                return;
-            }
-            
-            byte[]? sealedTree = Volatile.Read(ref m_sealedManifestTreeBlock);
-            Contract.Assert(sealedTree is not null);
-            using (var stream = new MemoryStream(sealedTree, m_sealedManifestTreeOffset, sealedTree.Length - m_sealedManifestTreeOffset, writable: false))
-            using (var reader = new BinaryReader(stream, Encoding.Unicode, leaveOpen: true))
-            {
-                (m_rootNode, _) = Node.InternalDeserialize(reader);
-            }
         }
 
         /// <summary>
@@ -1960,38 +1879,30 @@ namespace BuildXL.Processes
                     : m_sealedManifestTreeBlock.AsSpan(m_sealedManifestTreeOffset).ToArray();
             }
 
-            // start with 4 KB of memory (one page), which will expand as necessary
-            // stream will be disposed by the BinaryWriter when it goes out of scope
-            using var stream = new MemoryStream(4096);
-            using var writer = new BinaryWriter(stream, Encoding.Unicode, true);
-            m_rootNode.Serialize(this, writer);
-            var bytes = stream.ToArray();
+            var bytes = new byte[m_mutableManifestSerializedSize];
+            SerializeMutableTree(bytes);
             return bytes;
         }
 
-        /// <summary>
-        /// Get an enumeration of lines representing the manifest tree.
-        /// </summary>
-        /// <returns>The line-by-line string representation of the manifest (formatted as a pre-order tree).</returns>
-        public IEnumerable<string> Describe()
+        private void SerializeMutableTree(Span<byte> destination)
         {
-            return m_rootNode.Describe(this);
+            CompactManifestBuilder.Serialize(m_compactBuilder, destination);
+            IsFinalized = true;
         }
 
+        /// <summary>
+        /// Returns the fragment in the encoding and case normalization expected by the native sandbox.
+        /// </summary>
         private NormalizedPathString GetNormalizedFragment(StringId fragment)
         {
-            var normalizedFragments = Volatile.Read(ref m_normalizedFragments);
-            if (normalizedFragments is null)
-            {
-                var newNormalizedFragments = new Dictionary<StringId, NormalizedPathString>();
-                normalizedFragments = Interlocked.CompareExchange(ref m_normalizedFragments, newNormalizedFragments, null) ?? newNormalizedFragments;
-            }
+            var normalizedFragments = m_normalizedFragments ??= new();
 
             if (!normalizedFragments.TryGetValue(fragment, out var normalizedFragment))
             {
 #if NETCOREAPP
-                normalizedFragment = new NormalizedPathString(PathTable.StringTable, fragment);
+                normalizedFragment = new NormalizedPathString(PathTable.StringTable, fragment, Builder);
 #else
+                // The framework native API returns an owned byte array; repacking would just copy it.
                 normalizedFragment = new NormalizedPathString(PathTable.StringTable.GetString(fragment));
 #endif
                 normalizedFragments.Add(fragment, normalizedFragment);
@@ -1999,18 +1910,6 @@ namespace BuildXL.Processes
 
             return normalizedFragment;
         }
-
-#if NETCOREAPP
-        private void ReleaseNormalizedFragments()
-        {
-            Interlocked.Exchange(ref m_normalizedFragments, null);
-        }
-
-        private void ReleaseBulkPathAdderState()
-        {
-            m_bulkPathAdderState = null;
-        }
-#endif
 
         internal int NormalizedFragmentCount => Volatile.Read(ref m_normalizedFragments)?.Count ?? 0;
 
@@ -2022,17 +1921,28 @@ namespace BuildXL.Processes
 
         internal bool IsSealedPathIndexAllocated => Volatile.Read(ref m_sealedPathIndex) is not null;
 
+        // Account for both the new leaf and growth of its parent's bucket table.
         private void RecordNodeCreated(StringId fragment, uint previousParentBucketCount, uint currentParentBucketCount)
         {
             Contract.Assert(currentParentBucketCount >= previousParentBucketCount);
 
             m_mutableManifestNodeCount = checked(m_mutableManifestNodeCount + 1);
-            int childSize = Node.GetSerializedNodeSize(GetNormalizedFragment(fragment), bucketCount: 0);
+            int childSize = GetSerializedNodeSize(GetNormalizedFragment(fragment));
             int parentBucketGrowth = checked((int)(currentParentBucketCount - previousParentBucketCount) * sizeof(uint));
             m_mutableManifestSerializedSize = checked(m_mutableManifestSerializedSize + childSize + parentBucketGrowth);
         }
 
-#if NETCOREAPP
+        private static int GetSerializedNodeSize(NormalizedPathString fragment)
+        {
+            // Header (hash, policies, path ID, USN, bucket count) followed by the four-byte-aligned fragment.
+            // The parent's child buckets are accounted for separately in RecordNodeCreated.
+            return checked(
+#if DEBUG
+                sizeof(uint) +
+#endif
+                5 * sizeof(uint) + sizeof(ulong) + (fragment.IsValid ? (fragment.Length + 3) & ~3 : sizeof(uint)));
+        }
+
         internal int SealedPathLookupCount => Volatile.Read(ref m_sealedPathLookupCount);
 
         internal void CreateSealedPathIndexForTesting()
@@ -2063,7 +1973,6 @@ namespace BuildXL.Processes
             Contract.Assert(sealedPathIndex is not null);
             return TryFindManifestPathForSealedTree(sealedTree.AsSpan(m_sealedManifestTreeOffset), sealedPathIndex, path, out manifestPath, out nodePolicy);
         }
-#endif
 
         // CODESYNC: DataTypes.h
         [Flags]
@@ -2167,18 +2076,35 @@ namespace BuildXL.Processes
             }
         }
 
+        /// <summary>
+        /// Cached native-normalized fragment and hash. Storage is either a whole array or a slice of a compact
+        /// builder's shared block; equality and serialization must use only that slice, not the backing array.
+        /// </summary>
         private readonly struct NormalizedPathString : IEquatable<NormalizedPathString>
         {
-            public readonly byte[] Bytes; // UTF16-encoded, includes terminating null character
+            public readonly byte[] Bytes; // Native-encoded fragment storage, including a terminating null.
             public readonly int HashCode;
+#if NETCOREAPP
+            private const int SliceLengthBits = sizeof(ushort) * 8;
+            // Blocks are at most 32 KiB, so offset and length fit in two 16-bit halves. The descriptor uses
+            // otherwise unused struct padding on 64-bit runtimes. Zero denotes a whole array, including oversized
+            // fragments whose lengths need not fit in 16 bits; callers must not decode zero as an empty slice.
+            private readonly uint m_slice;
+            public int Offset => (int)(m_slice >> SliceLengthBits);
+            public int Length => m_slice == 0 ? Bytes.Length : (int)(m_slice & ushort.MaxValue);
+#else
+            public int Offset => 0;
+            public int Length => Bytes.Length;
+#endif
+            public ReadOnlySpan<byte> Span => Bytes.AsSpan(Offset, Length);
 
+#if !NETCOREAPP
             public NormalizedPathString(string path)
             {
                 HashCode = ProcessUtilities.NormalizeAndHashPath(path, out Bytes);
             }
-
-#if NETCOREAPP
-            public NormalizedPathString(StringTable stringTable, StringId fragment)
+#else
+            public NormalizedPathString(StringTable stringTable, StringId fragment, CompactManifestBuilder builder)
             {
                 BinaryStringSegment source = stringTable.GetBinaryString(fragment);
                 int bufferLength = checked(source.Length + 1);
@@ -2191,8 +2117,13 @@ namespace BuildXL.Processes
                         : (rentedBuffer = System.Buffers.ArrayPool<char>.Shared.Rent(bufferLength));
                     StringTable.CopyString(source, fragmentBuffer);
                     fragmentBuffer[source.Length] = '\0';
-                    Bytes = new byte[ProcessUtilities.GetNormalizedPathByteCount(fragmentBuffer, source.Length)];
-                    HashCode = ProcessUtilities.NormalizeAndHashPath(fragmentBuffer, source.Length, Bytes);
+                    int length = ProcessUtilities.GetNormalizedPathByteCount(fragmentBuffer, source.Length);
+                    ArraySegment<byte> storage = builder.AllocateFragment(length);
+                    Bytes = storage.Array!;
+                    m_slice = storage.Offset == 0 && storage.Count == Bytes.Length
+                        ? 0
+                        : ((uint)checked((ushort)storage.Offset) << SliceLengthBits) | checked((ushort)storage.Count);
+                    HashCode = ProcessUtilities.NormalizeAndHashPath(fragmentBuffer, source.Length, storage.AsSpan());
                 }
                 finally
                 {
@@ -2203,12 +2134,6 @@ namespace BuildXL.Processes
                 }
             }
 #endif
-
-            public NormalizedPathString(byte[] utf16EncodedBytes, int hashCode)
-            {
-                Bytes = utf16EncodedBytes;
-                HashCode = hashCode;
-            }
 
             public bool IsValid => Bytes is not null;
 
@@ -2221,56 +2146,11 @@ namespace BuildXL.Processes
             {
                 return
                     HashCode == other.HashCode &&
+#if NETCOREAPP
+                    Span.SequenceEqual(other.Span);
+#else
                     ProcessUtilities.AreBuffersEqual(Bytes, other.Bytes);
-            }
-
-            public void Serialize(BinaryWriter writer)
-            {
-                writer.Write(Bytes, 0, Bytes.Length);
-
-                // padding, so that we are always 4-byte aligned
-                var mod = Bytes.Length & 0x3; // Bytes.Length % 4
-                if (mod != 0)
-                {
-                    while (mod++ < 4)
-                    {
-                        writer.Write((byte)0);
-                    }
-                }
-            }
-
-            public static byte[] DeserializeBytes(BinaryReader reader)
-            {
-                // This is a UTF16-byte encoded array, terminating with a null character
-                // That means two consecutive 0-bytes representing null
-                var bytes = new List<byte>();
-                
-                bytes.Add(reader.ReadByte());
-                bytes.Add(reader.ReadByte());
-
-                bool fourByteAligned = false;
-
-                while (bytes[bytes.Count - 1] != 0 || bytes[bytes.Count - 2] != 0)
-                {
-                    bytes.Add(reader.ReadByte());
-                    bytes.Add(reader.ReadByte());
-                    fourByteAligned = !fourByteAligned;
-                }
-
-                // The encoded byte array is 4-byte aligned, and padding is there if needed
-                if (!fourByteAligned)
-                {
-                    var pad = reader.ReadUInt16();
-                    Contract.Assert(pad == 0);
-                }
-
-                return bytes.ToArray();
-            }
-
-
-            public override string ToString()
-            {
-                return IsValid ? Encoding.Unicode.GetString(Bytes, 0, Bytes.Length - sizeof(char)) : "<invalid>";
+#endif
             }
 
             public override bool Equals(object? obj)
@@ -2289,712 +2169,150 @@ namespace BuildXL.Processes
             }
         }
 
-        /// <summary>
-        /// Uses the manifest's normalized-fragment cache to preserve the original child lookup semantics while
-        /// storing compact <see cref="StringId"/> keys in each node.
-        /// </summary>
-        private sealed class NormalizedStringIdEqualityComparer : IEqualityComparer<StringId>
+        private static string ReadNativeFragment(BinaryReader reader, List<byte> buffer)
         {
-            private readonly FileAccessManifest m_owner;
-
-            public NormalizedStringIdEqualityComparer(FileAccessManifest owner)
+            buffer.Clear();
+            if (OperatingSystemHelper.IsUnixOS)
             {
-                m_owner = owner;
+                byte next;
+                while ((next = reader.ReadByte()) != 0)
+                {
+                    buffer.Add(next);
+                }
+
+                return Encoding.UTF8.GetString(buffer.ToArray());
             }
 
-            public bool Equals(StringId x, StringId y) =>
-                x == y || m_owner.GetNormalizedFragment(x).Equals(m_owner.GetNormalizedFragment(y));
+            while (true)
+            {
+                var b1 = reader.ReadByte();
+                var b2 = reader.ReadByte();
+                if ((b1 | b2) == 0)
+                {
+                    return Encoding.Unicode.GetString(buffer.ToArray());
+                }
 
-            public int GetHashCode(StringId obj) => m_owner.GetNormalizedFragment(obj).HashCode;
+                buffer.Add(b1);
+                buffer.Add(b2);
+            }
+        }
+
+        private static Stack<T> CreateStack<T>(T initialValue)
+        {
+            var q = new Stack<T>();
+            q.Push(initialValue);
+            return q;
         }
 
         /// <summary>
-        /// A node for a partial path and associated policy.
+        /// Describes the manifest in pre-order, reading the sealed bytes or taking a snapshot without sealing.
         /// </summary>
-        private sealed class Node
+        [SuppressMessage("Microsoft.Usage", "CA2202:Do not dispose objects multiple times")]
+        public IEnumerable<string> Describe()
         {
-            // These child representations are mutually exclusive. Live manifests use m_children, while hydrated
-            // deserialized manifests use m_deserializedChildren because their serialized fragments have no StringIds.
-
-            /// <summary>
-            /// Holds the children of this Node.
-            /// </summary>
-            private Dictionary<StringId, Node>? m_children;
-
-            private Dictionary<NormalizedPathString, Node>? m_deserializedChildren;
-
-            /// <summary>
-            /// Policy for the cone defined by this node
-            /// </summary>
-            private FileAccessPolicy m_conePolicy;
-
-            /// <summary>
-            /// Policy for the specific node, with no implications to the scope that this node defines
-            /// </summary>
-            private FileAccessPolicy m_nodePolicy;
-
-            private bool m_isPolicyFinalized;
-
-            private readonly AbsolutePath m_pathId;
-
-            /// <summary>
-            /// The scope policy for the current cone (rooted at this node), to be converted into a policy when the
-            /// tree is finalized.
-            /// </summary>
-            internal FileAccessScope ConeScope { get; private set; }
-
-            /// <summary>
-            /// The scope policy for the current node in particular, which gets combined into the node local policy
-            /// when the tree is finalized.
-            /// </summary>
-            internal FileAccessScope NodeScope { get; private set; }
-
-            /// <summary>
-            /// Returns children nodes.
-            /// </summary>
-            internal IEnumerable<Node>? Children => m_children is not null ? m_children.Values : m_deserializedChildren?.Values;
-
-            /// <summary>
-            /// Releases all children nodes, allowing all that memory to be reclaimed by the garbage collector.
-            /// </summary>
-            internal void ReleaseChildren()
+            byte[]? sealedTree = Volatile.Read(ref m_sealedManifestTreeBlock);
+            using (var stream = sealedTree is not null
+                ? new MemoryStream(sealedTree, m_sealedManifestTreeOffset, sealedTree.Length - m_sealedManifestTreeOffset, writable: false)
+                : new MemoryStream(GetManifestTreeBytes(), writable: false))
             {
-                m_children = null;
-                m_deserializedChildren = null;
-            }
-
-            /// <summary>
-            /// The path ID as understood by the owning path table.
-            /// </summary>
-            public AbsolutePath PathId => m_pathId;
-
-            /// <summary>
-            /// If not <code>NoUsn</code>, check that when file is successfully opened, its initial USN is the expected USN.
-            /// </summary>
-            public Usn ExpectedUsn { get; private set; }
-
-            /// <summary>
-            /// The policy for the cone defined by the current node.
-            /// </summary>
-            public FileAccessPolicy ConePolicy => m_conePolicy;
-
-            private void FinalizeConePolicy(FileAccessPolicy conePolicy)
-            {
-                m_conePolicy = conePolicy;
-                m_isPolicyFinalized = true;
-            }
-
-            /// <summary>
-            /// The final policy for the current node
-            /// </summary>
-            public FileAccessPolicy NodePolicy => m_nodePolicy;
-
-            private void FinalizeNodePolicy(FileAccessPolicy nodePolicy)
-            {
-                m_nodePolicy = nodePolicy;
-                m_isPolicyFinalized = true;
-            }
-
-            /// <summary>
-            /// Use this to determine whether the policy has been finalized. All Nodes should have
-            /// their policies finalized before serialization.
-            /// </summary>
-            internal bool IsPolicyFinalized => m_isPolicyFinalized;
-
-            /// <summary>
-            /// Construct a default Node. The value of the default node will be updated adding a scope for {Invalid}.
-            /// </summary>
-            public Node(AbsolutePath path)
-            {
-                ConeScope = new FileAccessScope(FileAccessPolicy.MaskNothing, FileAccessPolicy.Deny);
-                NodeScope = new FileAccessScope(FileAccessPolicy.MaskNothing, FileAccessPolicy.Deny);
-                ExpectedUsn = ReportedFileAccess.NoUsn;
-                m_pathId = path;
-            }
-
-            /// <summary>
-            /// Return a default instance of a Node with the default scope policy active.
-            /// </summary>
-            /// <returns>A default-scope root node instance.</returns>
-            public static Node CreateRootNode()
-            {
-                var root = new Node(AbsolutePath.Invalid);
-                return root;
-            }
-
-            /// <summary>
-            /// A special case for adding the root scope for {Invalid} paths.
-            /// </summary>
-            /// <param name="scope">The root scope policy.</param>
-            internal void ApplyRootScope(FileAccessScope scope)
-            {
-                Contract.Requires(!PathId.IsValid);
-                ApplyConeFileAccess(scope);
-            }
-
-            /// <summary>
-            /// Adds a cone to the tree with the given FileAccessScope.
-            /// </summary>
-            /// <param name="owner">The owning manifest.</param>
-            /// <param name="coneRoot">The root of the cone, to be processed recursively.</param>
-            /// <param name="scope">The scope policy for the Node represented by the path.</param>
-            public void AddConeWithScope(FileAccessManifest owner, AbsolutePath coneRoot, FileAccessScope scope)
-            {
-                Contract.Requires(coneRoot.IsValid);
-
-                Node leaf = AddPath(owner, coneRoot);
-                leaf.ApplyConeFileAccess(scope);
-            }
-
-            /// <summary>
-            /// Add a file path to the tree with the given FileAccessPolicy.
-            /// </summary>
-            /// <param name="owner">The owning manifest.</param>
-            /// <param name="path">The absolute path to the file, to be processed non-recursively.</param>
-            /// <param name="scope">The policy for the file represented by the path.</param>
-            /// <param name="expectedUsn">If not <code>NoUsn</code>, check that when is successfully opened, its initial USN is the expected USN.</param>
-            public void AddNodeWithScope(FileAccessManifest owner, AbsolutePath path, FileAccessScope scope, Usn expectedUsn)
-            {
-                Contract.Requires(path.IsValid);
-
-                Node leaf = AddPath(owner, path);
-                leaf.ApplyNodeFileAccess(scope, expectedUsn);
-            }
-
-            /// <summary>
-            /// Adds multiple file paths to the tree with the same file access policy.
-            /// </summary>
-            public void AddNodesWithScope(
-                FileAccessManifest owner,
-                IReadOnlyList<AbsolutePath> paths,
-                FileAccessScope scope,
-                Dictionary<AbsolutePath, Node> nodesByPath,
-                Stack<AbsolutePath> missingPaths)
-            {
-                for (int i = 0; i < paths.Count; i++)
+                using (var reader = new BinaryReader(stream, Encoding.Unicode, true))
                 {
-                    AbsolutePath path = paths[i];
-                    Contract.Requires(path.IsValid);
-
-                    Node leaf = AddPath(owner, path, nodesByPath, missingPaths);
-                    leaf.ApplyNodeFileAccess(scope, ReportedFileAccess.NoUsn);
-                }
-            }
-
-            /// <summary>
-            /// Returns the lowest node in the node tree that contains the given path
-            /// </summary>
-            public Node FindNodeFor(FileAccessManifest owner, AbsolutePath pathToLookUp)
-            {
-                Contract.Requires(pathToLookUp.IsValid);
-
-                if (PathId == pathToLookUp)
-                {
-                    return this;
-                }
-
-                var container = pathToLookUp.GetParent(owner.PathTable);
-                var node = container.IsValid ? 
-                    FindNodeFor(owner, container) : 
-                    this;
-
-                if (node.TryGetChild(owner, pathToLookUp, out var result))
-                {
-                    return result;
-                }
-
-                return node;
-            }
-
-            private Node GetOrCreateChild(FileAccessManifest owner, AbsolutePath path)
-            {
-                if (TryGetChild(owner, path, out Node? child))
-                {
-                    return child;
-                }
-
-                m_children ??= new Dictionary<StringId, Node>(owner.m_childComparer);
-
-                StringId fragment = path.GetName(owner.PathTable).StringId;
-                uint previousBucketCount = GetBucketCount();
-                child = new Node(path);
-                m_children.Add(fragment, child);
-                owner.RecordNodeCreated(fragment, previousBucketCount, GetBucketCount());
-
-                return child;
-            }
-
-            private bool TryGetChild(FileAccessManifest owner, AbsolutePath path, [NotNullWhen(true)] out Node? node)
-            {
-                Contract.Requires(path.IsValid);
-
-                StringId fragment = path.GetName(owner.PathTable).StringId;
-
-                node = null;
-                if (m_children?.TryGetValue(fragment, out node) == true)
-                {
-                    return true;
-                }
-
-                NormalizedPathString normalizedFragment = owner.GetNormalizedFragment(fragment);
-
-                // A deserialized manifest has no StringIds that correspond to its serialized fragments. This path
-                // is uncommon, but preserves managed lookups after hydration without changing the wire format.
-                return m_deserializedChildren?.TryGetValue(normalizedFragment, out node) == true;
-            }
-
-            private uint GetBucketCount()
-            {
-                uint childCount = (uint)(m_children?.Count ?? 0);
-
-                // The serialized child table targets a 70% load factor. Integer division deliberately rounds down
-                // to preserve the existing wire format. Incremental size accounting and InternalSerialize both use
-                // this helper, so the tracked table size exactly matches the table that is written.
-                uint bucketCount = childCount == 0
-                    ? 0
-                    : checked((uint)(((ulong)childCount * ManifestHashTableLoadFactorDenominator) / ManifestHashTableLoadFactorNumerator));
-                Contract.Assert((bucketCount == 0) == (childCount == 0));
-                return bucketCount;
-            }
-
-            internal static int GetSerializedNodeSize(NormalizedPathString normalizedFragment, uint bucketCount)
-            {
-                // Fixed node header: optional debug marker, normalized-fragment hash, cone policy, node policy,
-                // path ID, expected USN, and child-bucket count.
-                int size =
-#if DEBUG
-                    sizeof(uint) +
-#endif
-                    (5 * sizeof(uint)) + sizeof(ulong);
-
-                // Each serialized hash-table bucket is one uint containing a child offset and chain flags.
-                size = checked(size + ((int)bucketCount * sizeof(uint)));
-
-                // Normalized fragments include their null terminator and are padded to a four-byte boundary because
-                // the low two bits of child offsets store FileAccessBucketOffsetFlag values. The root has no fragment
-                // and writes one zero uint instead.
-                size = checked(size + (normalizedFragment.IsValid
-                    ? (normalizedFragment.Bytes.Length + 3) & ~3
-                    : sizeof(uint)));
-
-                return size;
-            }
-
-            /// <summary>
-            /// Add a path to the tree.
-            /// </summary>
-            /// <remarks>
-            /// For each section of a path (directory for internal nodes, and files for leaves), if a node
-            /// doesn't already exist, create a node using the scope of the directory above. These scopes
-            /// will be applied when determining the final policy, so we rely on the fact that applying a scope
-            /// is an idempotent operation. See lemma, below.
-            /// If the comparison reaches the end of this Node's path, move to the children and try to find a match.
-            /// If part of this Node's path (in terms of path atoms) is matched, but part diverges, we should split the node at the
-            /// point that it diverges, and create a child node for the old path's policy, and for the new path's policy, rooted at
-            /// a new node which represents everything in common since the divergence.
-            /// </remarks>
-            /// <param name="owner">The owning manifest.</param>
-            /// <param name="path">The path to add to the tree.</param>
-            /// <returns>The Node corresponding to the "leaf" of the path (which may or may not be a leaf of this tree).</returns>
-            private Node AddPath(FileAccessManifest owner, AbsolutePath path)
-            {
-                Contract.Requires(path.IsValid);
-
-                var container = path.GetParent(owner.PathTable);
-                var node = container.IsValid ? AddPath(owner, container) : this;
-                return node.GetOrCreateChild(owner, path);
-            }
-
-            /// <summary>
-            /// Adds a path iteratively, reusing nodes already found for previous paths in the same manifest.
-            /// </summary>
-            /// <remarks>
-            /// Newly resolved nodes are added to <paramref name="nodesByPath"/> so subsequent paths can reuse
-            /// their common prefixes. <paramref name="missingPaths"/> is scratch storage and must be empty on entry.
-            /// </remarks>
-            /// <param name="owner">The owning manifest.</param>
-            /// <param name="path">The path to add to the tree.</param>
-            /// <param name="nodesByPath">A cache mapping previously resolved paths to nodes in this manifest.</param>
-            /// <param name="missingPaths">A stack used to reverse the missing ancestor chain before creating nodes.</param>
-            /// <returns>The node corresponding to <paramref name="path"/>.</returns>
-            private Node AddPath(
-                FileAccessManifest owner,
-                AbsolutePath path,
-                Dictionary<AbsolutePath, Node> nodesByPath,
-                Stack<AbsolutePath> missingPaths)
-            {
-                Contract.Requires(path.IsValid);
-                Contract.Assert(missingPaths.Count == 0);
-
-                AbsolutePath currentPath = path;
-                Node node = this;
-                while (currentPath.IsValid)
-                {
-                    if (nodesByPath.TryGetValue(currentPath, out var cachedNode))
+                    var stack = CreateStack(new { Start = 0L, Level = 0, Path = string.Empty });
+                    var buffer = new List<byte>();
+                    using var wrapper = Pools.GetStringBuilder();
+                    var str = wrapper.Instance;
+                    while (stack.Count > 0)
                     {
-                        node = cachedNode;
-                        break;
-                    }
+                        var item = stack.Pop();
+                        reader.BaseStream.Seek(item.Start, SeekOrigin.Begin);
 
-                    missingPaths.Push(currentPath);
-                    currentPath = currentPath.GetParent(owner.PathTable);
-                }
-
-                while (missingPaths.Count != 0)
-                {
-                    currentPath = missingPaths.Pop();
-                    node = node.GetOrCreateChild(owner, currentPath);
-                    nodesByPath.Add(currentPath, node);
-                }
-
-                return node;
-            }
-
-            private void ApplyConeFileAccess(FileAccessScope apply)
-            {
-                ConeScope = new FileAccessScope(mask: apply.Mask & ConeScope.Mask, values: apply.Values | ConeScope.Values);
-            }
-
-            private void ApplyNodeFileAccess(FileAccessScope apply, Usn expectedUsn)
-            {
-                Contract.Assume(ExpectedUsn == ReportedFileAccess.NoUsn || expectedUsn == ExpectedUsn, "Conflicting USNs set");
-
-                NodeScope = new FileAccessScope(mask: apply.Mask & NodeScope.Mask, values: apply.Values | NodeScope.Values);
-                ExpectedUsn = expectedUsn;
-            }
-
-            /// <nodoc/>
-            public static (Node, NormalizedPathString) InternalDeserialize(BinaryReader reader)
-            {
-#if DEBUG
-                uint foodCafe = reader.ReadUInt32(); // "food cafe"
-                Contract.Assert((uint)0xF00DCAFE == foodCafe);
-#endif
-                uint normalizedFragmentHash = reader.ReadUInt32();
-                uint conePolicy = reader.ReadUInt32();
-                uint nodePolicy = reader.ReadUInt32();
-                uint pathIdValue = reader.ReadUInt32();
-                ulong expectedUsnValue = reader.ReadUInt64();
-                uint bucketCount = reader.ReadUInt32();
-
-                int childrenCount = 0;
-                for (int i = 0; i < bucketCount; i++)
-                {
-                    uint offset = reader.ReadUInt32();
-                    // An offset with 0 means no child was stored there
-                    if (offset != 0)
-                    {
-                        childrenCount++;
-                    }
-                }
-
-                unchecked
-                {
-                    var normalizedPathString = new NormalizedPathString(NormalizedPathString.DeserializeBytes(reader), (int)normalizedFragmentHash);
-
-                    var node = new Node(new AbsolutePath((int)pathIdValue));
-                    node.m_conePolicy = (FileAccessPolicy)conePolicy;
-                    node.m_nodePolicy = (FileAccessPolicy)nodePolicy;
-                    node.ExpectedUsn = new Usn(expectedUsnValue);
-                    node.m_isPolicyFinalized = true;
-
-                    if (childrenCount > 0)
-                    {
-                        node.m_deserializedChildren = new Dictionary<NormalizedPathString, Node>(childrenCount);
-                    }
-
-                    for (int i = 0; i < childrenCount; i++)
-                    {
-                        (Node child, NormalizedPathString childNormalizedPathString) = InternalDeserialize(reader);
-                        node.m_deserializedChildren![childNormalizedPathString] = child;
-                    }
-
-                    return (node, normalizedPathString);
-                }
-            }
-
-            /// <summary>
-            /// Serializes this node and its descendants, finalizing policies as they are visited.
-            /// </summary>
-            /// <param name="owner">The owning manifest.</param>
-            /// <param name="normalizedFragment">The normalized path fragment for this node.</param>
-            /// <param name="writer">The writer receiving the serialized tree.</param>
-            /// <param name="parentPolicy">
-            /// The finalized policy from a parent.
-            /// The default value is FileAccessPolicy.Deny because we need to start with nothing to get
-            /// accurate results.
-            /// </param>
-            public void InternalSerialize(
-                FileAccessManifest owner,
-                NormalizedPathString normalizedFragment,
-                BinaryWriter writer,
-                FileAccessPolicy parentPolicy = FileAccessPolicy.Deny)
-            {
-                // Deserialized manifests replay their original serialized tree.
-                // Hydrated children support managed lookups only and must not reach this path.
-                Contract.Assert(!owner.IsManifestTreeBlockSealed);
-                Contract.Assert(m_deserializedChildren is null);
-
-                // always finalize when serializing -- note that this prevents adding additional scopes as before
-                if (!IsPolicyFinalized)
-                {
-                    FinalizeConePolicy((parentPolicy & ConeScope.Mask) | ConeScope.Values);
-                    FinalizeNodePolicy((ConePolicy & NodeScope.Mask) | NodeScope.Values);
-                }
-
-                unchecked
-                {
-                    long start = writer.BaseStream.Position;
-#if DEBUG
-                    writer.Write((uint)0xF00DCAFE); // "food cafe"
-#endif
-                    writer.Write((uint)normalizedFragment.HashCode);
-                    writer.Write((uint)ConePolicy);
-                    writer.Write((uint)NodePolicy);
-                    writer.Write((uint)PathId.Value.Value);
-                    writer.Write((ulong)ExpectedUsn.Value);
-
-                    uint bucketCount = GetBucketCount();
-                    writer.Write(bucketCount);
-
-                    long offsetsStart = 0;
-                    if (m_children is not null)
-                    {
-                        offsetsStart = writer.BaseStream.Position;
-                        for (var i = 0; i < bucketCount; i++)
+                        str.Clear();
+                        for (int i = 0; i < item.Level; i++)
                         {
-                            // to be patched up later
-                            writer.Write(0U);
+                            str.Append("  ");
                         }
-                    }
-
-                    if (normalizedFragment.IsValid)
-                    {
-                        normalizedFragment.Serialize(writer);
-                    }
-                    else
-                    {
-                        writer.Write(0U);
-                    }
-
-                    if (m_children is not null)
-                    {
-#if NETCOREAPP
-                        uint[]? rentedOffsets = null;
-#endif
-                        try
-                        {
-                            int offsetCount = checked((int)bucketCount);
-                            Span<uint> offsets = offsetCount <= MaxStackAllocatedChildOffsetCount
-                                ? stackalloc uint[offsetCount]
-#if NETCOREAPP
-                                : (rentedOffsets = System.Buffers.ArrayPool<uint>.Shared.Rent(offsetCount)).AsSpan(0, offsetCount);
-#else
-                                : new uint[offsetCount];
-#endif
-                            offsets.Clear();
-
-                            // We are now building a simple hash-table with linear chaining for collisions.
-                            // The lowest two bits of each record may encode whether a collision chain starts or continues.
-                            foreach (var child in m_children)
-                            {
-                                var childNormalizedFragment = owner.GetNormalizedFragment(child.Key);
-                                var hash = unchecked((uint)childNormalizedFragment.HashCode);
-                                var index = checked((int)(hash % bucketCount));
-
-                                // collision?
-                                if (offsets[index] != 0)
-                                {
-                                    offsets[index] |= (uint)FileAccessBucketOffsetFlag.ChainStart;
-                                    index = (index + 1) % offsetCount;
-
-                                    // collision?
-                                    while (offsets[index] != 0)
-                                    {
-                                        offsets[index] |= (uint)FileAccessBucketOffsetFlag.ChainContinuation;
-                                        index = (index + 1) % offsetCount;
-                                    }
-                                }
-
-                                var offset = checked((uint)(writer.BaseStream.Position - start));
-                                Contract.Assume((offset & (uint)FileAccessBucketOffsetFlag.ChainMask) == 0);
-                                offsets[index] = offset;
-                                child.Value.InternalSerialize(owner, childNormalizedFragment, writer, ConePolicy);
-                            }
-
-                            long endPosition = writer.BaseStream.Position;
-                            writer.BaseStream.Seek(offsetsStart, SeekOrigin.Begin);
-                            for (var i = 0; i < offsets.Length; i++)
-                            {
-                                writer.Write(offsets[i]);
-                            }
-
-                            writer.BaseStream.Seek(endPosition, SeekOrigin.Begin);
-                        }
-                        finally
-                        {
-#if NETCOREAPP
-                            if (rentedOffsets is not null)
-                            {
-                                System.Buffers.ArrayPool<uint>.Shared.Return(rentedOffsets);
-                            }
-#endif
-                        }
-                    }
-                }
-            }
-
-            public void Serialize(FileAccessManifest owner, BinaryWriter writer)
-            {
-                InternalSerialize(owner, default(NormalizedPathString), writer);
-            }
-
-            private static string ReadUnicodeString(BinaryReader reader, List<byte> buffer)
-            {
-                buffer.Clear();
-                while (true)
-                {
-                    var b1 = reader.ReadByte();
-                    var b2 = reader.ReadByte();
-                    if ((b1 | b2) == 0)
-                    {
-                        return Encoding.Unicode.GetString(buffer.ToArray());
-                    }
-
-                    buffer.Add(b1);
-                    buffer.Add(b2);
-                }
-            }
-
-            private static Stack<T> CreateStack<T>(T initialValue)
-            {
-                var q = new Stack<T>();
-                q.Push(initialValue);
-                return q;
-            }
-
-            /// <summary>
-            /// Describe the content of this node, and all nested nodes.
-            /// </summary>
-            /// <remarks>
-            /// The description is derived by re-parsed a generated binary blob,
-            /// as that faithfully represents the information that is actually used by the monitored process.
-            /// </remarks>
-            [SuppressMessage("Microsoft.Usage", "CA2202:Do not dispose objects multiple times")]
-            public IEnumerable<string> Describe(FileAccessManifest owner)
-            {
-                byte[]? sealedTree = Volatile.Read(ref owner.m_sealedManifestTreeBlock);
-                using (var stream = sealedTree is not null
-                    ? new MemoryStream(sealedTree, owner.m_sealedManifestTreeOffset, sealedTree.Length - owner.m_sealedManifestTreeOffset, writable: false)
-                    : new MemoryStream(4096))
-                {
-                    if (!owner.IsManifestTreeBlockSealed)
-                    {
-                        using (var writer = new BinaryWriter(stream, Encoding.Unicode, true))
-                        {
-                            Serialize(owner, writer);
-                        }
-                    }
-
-                    using (var reader = new BinaryReader(stream, Encoding.Unicode, true))
-                    {
-                        var stack = CreateStack(new { Start = 0L, Level = 0, Path = string.Empty });
-                        var buffer = new List<byte>();
-                        using var wrapper = Pools.GetStringBuilder();
-                        var str = wrapper.Instance;
-                        while (stack.Count > 0)
-                        {
-                            var item = stack.Pop();
-                            reader.BaseStream.Seek(item.Start, SeekOrigin.Begin);
-
-                            str.Clear();
-                            for (int i = 0; i < item.Level; i++)
-                            {
-                                str.Append("  ");
-                            }
 
 #if DEBUG
-                            var tag = unchecked((uint)reader.ReadInt32());
-                            Contract.Assume(tag == 0xF00DCAFE);
+                        var tag = unchecked((uint)reader.ReadInt32());
+                        Contract.Assume(tag == 0xF00DCAFE);
 #endif
 
-                            var hash = reader.ReadUInt32();
-                            var conePolicy = (short)reader.ReadUInt32();
-                            var nodePolicy = (short)reader.ReadUInt32();
+                        var hash = reader.ReadUInt32();
+                        var conePolicy = (short)reader.ReadUInt32();
+                        var nodePolicy = (short)reader.ReadUInt32();
 
-                            var pathId = reader.ReadUInt32();
-                            var expectedUsn = new Usn(reader.ReadUInt64());
+                        var pathId = reader.ReadUInt32();
+                        var expectedUsn = new Usn(reader.ReadUInt64());
 
-                            int hashtableCount = reader.ReadInt32();
-                            var absoluteChildStarts = new List<long>();
-                            for (int i = 0; i < hashtableCount; i++)
+                        int hashtableCount = reader.ReadInt32();
+                        var absoluteChildStarts = new List<long>();
+                        for (int i = 0; i < hashtableCount; i++)
+                        {
+                            uint childOffset = reader.ReadUInt32();
+                            if (childOffset != 0)
                             {
-                                uint childOffset = reader.ReadUInt32();
-                                if (childOffset != 0)
-                                {
-                                    absoluteChildStarts.Add(item.Start + (childOffset & ~0x3));
-                                }
+                                absoluteChildStarts.Add(item.Start + (childOffset & ~0x3));
                             }
+                        }
 
-                            string partialPath = ReadUnicodeString(reader, buffer);
-                            string fullPath = Path.Combine(item.Path, partialPath);
+                        string partialPath = ReadNativeFragment(reader, buffer);
+                        string fullPath = Path.Combine(item.Path, partialPath);
 
+                        if (hashtableCount != 0)
+                        {
+                            // this is a directory
+                            fullPath += Path.DirectorySeparatorChar;
+                        }
+
+                        str.Append('[').Append(partialPath).Append(']');
+
+                        if (pathId != 0)
+                        {
                             if (hashtableCount != 0)
                             {
-                                // this is a directory
-                                fullPath += Path.DirectorySeparatorChar;
+                                str.Append(" <Scope>");
                             }
-
-                            str.Append('[').Append(partialPath).Append(']');
-
-                            if (pathId != 0)
+                            else if (!partialPath.Contains('.'))
                             {
-                                if (hashtableCount != 0)
-                                {
-                                    str.Append(" <Scope>");
-                                }
-                                else if (!partialPath.Contains('.'))
-                                {
-                                    str.Append(" <Scope>");
-                                }
-                                else
-                                {
-                                    str.Append(" <Path>");
-                                }
-
-                                str.Append(" PathID:").AppendFormat(CultureInfo.InvariantCulture, "0x{0:X8}", pathId);
-                            }
-
-                            str.Append(" Cone Policy:").Append(conePolicy);
-                            str.Append(" (");
-                            FileAccessPolicyFormatter.Append(str, conePolicy);
-                            str.Append(')');
-
-                            str.Append(" Node Policy:").Append(nodePolicy);
-                            str.Append(" (");
-                            FileAccessPolicyFormatter.Append(str, nodePolicy);
-                            str.Append(')');
-
-                            if (expectedUsn != ReportedFileAccess.NoUsn)
-                            {
-                                str.AppendFormat(" ExpectedUsn:{0}", expectedUsn);
-                            }
-
-                            if (partialPath.Length > 0)
-                            {
-                                str.Append(" {Root Scope}");
+                                str.Append(" <Scope>");
                             }
                             else
                             {
-                                str.Append(" '").Append(fullPath).Append('\'');
+                                str.Append(" <Path>");
                             }
 
-                            yield return str.ToString();
+                            str.Append(" PathID:").AppendFormat(CultureInfo.InvariantCulture, "0x{0:X8}", pathId);
+                        }
 
-                            for (int i = absoluteChildStarts.Count - 1; i >= 0; i--)
-                            {
-                                stack.Push(new { Start = absoluteChildStarts[i], Level = item.Level + 1, Path = fullPath });
-                            }
+                        str.Append(" Cone Policy:").Append(conePolicy);
+                        str.Append(" (");
+                        FileAccessPolicyFormatter.Append(str, conePolicy);
+                        str.Append(')');
+
+                        str.Append(" Node Policy:").Append(nodePolicy);
+                        str.Append(" (");
+                        FileAccessPolicyFormatter.Append(str, nodePolicy);
+                        str.Append(')');
+
+                        if (expectedUsn != ReportedFileAccess.NoUsn)
+                        {
+                            str.AppendFormat(" ExpectedUsn:{0}", expectedUsn);
+                        }
+
+                        if (partialPath.Length > 0)
+                        {
+                            str.Append(" {Root Scope}");
+                        }
+                        else
+                        {
+                            str.Append(" '").Append(fullPath).Append('\'');
+                        }
+
+                        yield return str.ToString();
+
+                        for (int i = absoluteChildStarts.Count - 1; i >= 0; i--)
+                        {
+                            stack.Push(new { Start = absoluteChildStarts[i], Level = item.Level + 1, Path = fullPath });
                         }
                     }
                 }

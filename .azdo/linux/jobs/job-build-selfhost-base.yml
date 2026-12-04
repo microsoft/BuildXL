@@ -137,6 +137,6 @@ jobs:
         displayName: Publish Test Results
         inputs:
           testResultsFormat: XUnit
-          testResultsFiles: 'Out/Objects/**/xunit-logs/**/xunit*.xml'
+          testResultsFiles: 'Out/Objects/**/xunit-logs*/**/xunit*.xml'
         condition: always()
         continueOnError: true

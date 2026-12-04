@@ -490,7 +490,8 @@ namespace BuildXL.Engine.Distribution
             m_cancellationOnExit.Cancel();
             var reportSuccess = !failure.HasValue;
 
-            m_notificationManager?.Exit(isClean: reportSuccess && !isUnexpected);
+            // An abandoned orchestrator cannot receive outstanding pip results, even when the worker exits successfully.
+            m_notificationManager?.Exit(isClean: reportSuccess && !isUnexpected && !OrchestratorAbandoned);
 
             if (OrchestratorAbandoned)
             {

@@ -30,7 +30,7 @@ namespace Test.BuildXL.Distribution
         public bool Exited => ExitCalls > 0;
         public int ExitCalls;
 
-        public volatile bool CleanExit; 
+        public volatile bool CleanExit = true;
 
         public bool Cancelled => CancelCalls > 0;
         public int CancelCalls;

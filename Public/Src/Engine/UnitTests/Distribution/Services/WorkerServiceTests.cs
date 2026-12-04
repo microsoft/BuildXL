@@ -51,6 +51,7 @@ namespace Test.BuildXL.Distribution
             await testRun.EndRunAsync();
             
             Assert.True(testRun.NotificationManager.Started);
+            Assert.True(testRun.NotificationManager.CleanExit);
             AssertCorrectShutdown(testRun);
         }
 
@@ -168,8 +169,8 @@ namespace Test.BuildXL.Distribution
 
         /// <summary>
         /// An explicit signal byte on the orchestrator-termination pipe (written by the runner when its
-        /// monitor observes the orchestrator job Failed/Canceled) must drive a clean worker exit through
-        /// the same path used by an orchestrator exit RPC.
+        /// monitor observes the orchestrator job in a terminal state) must allow a successful worker exit
+        /// without requiring all notification queues to have drained.
         /// </summary>
         [Fact]
         public async Task OrchestratorTerminationPipeByteSignalExitsWorker()
@@ -188,6 +189,35 @@ namespace Test.BuildXL.Distribution
                 // failure is empty -> a successful (early-released) exit.
                 Assert.True(await exitTask);
                 Assert.True(testRun.WorkerService.OrchestratorAbandoned);
+                Assert.True(testRun.NotificationManager.Exited);
+                Assert.False(testRun.NotificationManager.CleanExit);
+            }
+
+            AssertInformationalEventLogged(LogEventId.DistributionWorkerExternalTerminationSignalReceived);
+        }
+
+        [Fact]
+        public async Task OrchestratorTerminationPipeAfterAttachmentAbandonsNotificationsWithoutFailingWorker()
+        {
+            var testRun = CreateTestRunWithTerminationPipe(out var pipeServer);
+            using (pipeServer)
+            {
+                var startTask = testRun.StartServiceAsync();
+                testRun.AttachOrchestrator();
+                await startTask;
+
+                pipeServer.WriteByte(0x01);
+                await pipeServer.FlushAsync();
+
+                var exitTask = testRun.WorkerService.ExitCompletion;
+                var winner = await Task.WhenAny(exitTask, Task.Delay(TimeSpan.FromSeconds(30)));
+                Assert.True(winner == exitTask, "Worker did not exit after receiving the pipe signal byte.");
+                Assert.True(await exitTask);
+                await testRun.EndRunAsync(expectSuccess: true);
+
+                Assert.True(testRun.WorkerService.OrchestratorAbandoned);
+                Assert.False(testRun.NotificationManager.CleanExit);
+                AssertCorrectShutdown(testRun);
             }
 
             AssertInformationalEventLogged(LogEventId.DistributionWorkerExternalTerminationSignalReceived);

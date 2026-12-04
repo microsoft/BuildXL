@@ -1,0 +1,34 @@
+trigger: none  # Triggered by PR policy
+
+resources:
+  repositories:
+  - repository: 1esPipelines
+    type: git
+    name: 1ESPipelineTemplates/1ESPipelineTemplates
+    ref: refs/tags/release
+
+variables:
+- template: /.azdo/common/component-detection-exclusions.yml
+- name: NugetCredentialProviderPath
+  value: $(UserProfile)\.nuget\plugins\netfx\CredentialProvider.Microsoft\
+
+extends:
+  template: v1/1ES.Unofficial.PipelineTemplate.yml@1esPipelines
+  parameters:
+    pool:
+      name: BuildXL-DevOpsAgents-Selfhost-BuildCache
+      os: windows
+      image: Windows-SDL-Image-Vanilla-Win2025
+    sdl:
+      sourceAnalysisPool:
+        name: Windows-SDL-Agents
+        os: windows
+      codeql:
+        compiled:
+          enabled: false
+          justificationForDisabling: 'CodeQL is run in a separate dedicated pipeline.'
+    stages:
+    - stage: RCIT
+      displayName: RunCheckInTests
+      jobs:
+      - template: .azdo/rolling/jobs/run-checkin-tests.yml@self

@@ -42,6 +42,7 @@ namespace Ide {
     @@public
     export const deployed = BuildXLSdk.DeploymentHelpers.deploy({
         definition: deployment,
+        omitFromDrop: qualifier.configuration === "debug",
         targetLocation: r`${qualifier.configuration}/ide`,
     });
 }

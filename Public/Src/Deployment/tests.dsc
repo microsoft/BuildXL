@@ -17,6 +17,7 @@ namespace Tests {
     @@public
     export const deployed = (qualifier.targetFramework === "net10.0" && qualifier.targetRuntime === "win-x64") && BuildXLSdk.DeploymentHelpers.deploy({
         definition: deployment, 
+        omitFromDrop: qualifier.configuration === "debug",
         targetLocation: r`tests/${qualifier.configuration}`
     });
 }

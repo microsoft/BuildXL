@@ -24,6 +24,7 @@ namespace npmPackages {
                 {   configuration: qualifier.configuration, 
                     targetRuntime: "win-x64"
                 }).getPackageDeployment().deployedDefinition,
+            omitFromDrop: qualifier.configuration === "debug",
             targetLocation: r`${qualifier.configuration}/npm/win-x64`})
         : undefined;
 
@@ -34,6 +35,7 @@ namespace npmPackages {
                     {   configuration: qualifier.configuration, 
                         targetRuntime: "linux-x64"
                     }).getPackageDeployment().deployedDefinition,
+                omitFromDrop: qualifier.configuration === "debug",
                 targetLocation: r`${qualifier.configuration}/npm/linux-x64`})
             : undefined;
     

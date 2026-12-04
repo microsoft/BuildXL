@@ -33,6 +33,7 @@ namespace Tools {
 
         const deployed = BuildXLSdk.DeploymentHelpers.deploy({
             definition: deployment,
+            omitFromDrop: qualifier.configuration === "debug",
             targetLocation: Helpers.getTargetLocation("AdoBuildRunner"),
         });
     }

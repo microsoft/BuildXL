@@ -318,7 +318,7 @@ namespace Flags {
     export const enableGuardian = Environment.hasVariable("TOOLPATH_GUARDIAN") && isMicrosoftInternal;
 
     /**
-     * Enable ESRP Signing
+     * Enable ESRP Signing. Only release binaries are ESRP signed; debug binaries are not shipped.
      */
     @@public
     export const enableESRP = Environment.getFlag("ENABLE_ESRP");
@@ -332,6 +332,9 @@ namespace Flags {
     @@public
     export const isExperimentalDeployment = Environment.getFlag(envVarNamePrefix + "experimentalDeployment");
 }
+
+/** Whether binaries for the current qualifier are ESRP signed. */
+const esrpSigningEnabled = Flags.enableESRP && qualifier.configuration === "release";
 
 @@public
 export const devKey = f`BuildXL.DevKey.snk`;
@@ -352,7 +355,7 @@ export const dotNetFramework = isDotNetCoreOrStandard
 export function library(args: Arguments): Managed.Assembly {
     args = processArguments(args, "library");
     let result = Managed.library(args);
-    return Flags.enableESRP ? Signing.esrpSignAssembly(result) : result;
+    return esrpSigningEnabled ? Signing.esrpSignAssembly(result) : result;
 }
 
 /**
@@ -433,7 +436,7 @@ export function executable(args: Arguments): Managed.Assembly {
 
     let result = Managed.executable(args);
 
-    return Flags.enableESRP ? Signing.esrpSignAssembly(result) : result;
+    return esrpSigningEnabled ? Signing.esrpSignAssembly(result) : result;
 }
 
 @@public
@@ -975,7 +978,7 @@ function processArguments(args: Arguments, targetType: Csc.TargetType) : Argumen
     }
 
     // Add esrp arguments
-    if (Flags.enableESRP) {
+    if (esrpSigningEnabled) {
         args = args.merge({
             esrpSignConfiguration: Signing.createEsrpConfiguration()
         });
@@ -1118,7 +1121,7 @@ namespace Native {
         
         let result = NativeSdk.Dll.build(args);
 
-        if (Flags.enableESRP) {
+        if (Flags.enableESRP && qualifier.configuration === "release") {
             return result.override<NativeSdk.Dll.NativeDllImage>({
                 binaryFile : Signing.esrpSignFile(result.binaryFile)
             });
@@ -1137,7 +1140,7 @@ namespace Native {
         
         let result = NativeSdk.Exe.build(args);
 
-        if (Flags.enableESRP) {
+        if (Flags.enableESRP && qualifier.configuration === "release") {
             return result.override<NativeSdk.Exe.NativeExeImage>({
                 binaryFile : Signing.esrpSignFile(result.binaryFile)
             });

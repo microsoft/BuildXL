@@ -2,10 +2,12 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics.ContractsLight;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Engine.Cache.Artifacts;
 using BuildXL.Native.IO;
@@ -55,6 +57,11 @@ namespace BuildXL.Scheduler.FileSystem
 
         private readonly bool m_inferNonExistenceBasedOnParentPathInRealFileSystem;
 
+        private readonly ConcurrentDictionary<AbsolutePath, Lazy<Possible<PathExistence, NativeFailure>>> m_inFlightUncachedRealFileSystemProbes =
+            new ConcurrentDictionary<AbsolutePath, Lazy<Possible<PathExistence, NativeFailure>>>();
+
+        internal Func<AbsolutePath, Possible<PathExistence, NativeFailure>> UncachedRealFileSystemProbe { get; set; }
+
         /// <summary>
         /// Creates a new file system view
         /// </summary>
@@ -69,6 +76,7 @@ namespace BuildXL.Scheduler.FileSystem
             LocalDiskFileSystem = localDiskContentStore;
             PathExistenceCache = new ConcurrentBigMap<AbsolutePath, FileSystemEntry>();
             m_inferNonExistenceBasedOnParentPathInRealFileSystem = inferNonExistenceBasedOnParentPathInRealFileSystem;
+            UncachedRealFileSystemProbe = path => FileUtilities.TryProbePathExistence(path.Expand(PathTable).ExpandedPath, followSymlink: false);
         }
 
         /// <summary>
@@ -257,8 +265,26 @@ namespace BuildXL.Scheduler.FileSystem
                     return ComputeAndAddCacheRealFileSystemExistence(path, mode, isReadOnly);
                 }
 
-                var possibleExistence = FileUtilities.TryProbePathExistence(path.Expand(PathTable).ExpandedPath, followSymlink: false);
-                return possibleExistence.Succeeded ? new Possible<PathExistence>(possibleExistence.Result) : new Possible<PathExistence>(possibleExistence.Failure);
+                Counters.IncrementCounter(FileSystemViewCounters.UncachedRealFileSystemProbeRequests);
+                var newProbe = new Lazy<Possible<PathExistence, NativeFailure>>(
+                    () => ProbeUncachedRealFileSystem(path),
+                    LazyThreadSafetyMode.ExecutionAndPublication);
+                var probe = m_inFlightUncachedRealFileSystemProbes.GetOrAdd(path, newProbe);
+                if (!ReferenceEquals(newProbe, probe))
+                {
+                    Counters.IncrementCounter(FileSystemViewCounters.UncachedRealFileSystemCoalescedRequests);
+                }
+
+                try
+                {
+                    var possibleExistence = probe.Value;
+                    return possibleExistence.Succeeded ? new Possible<PathExistence>(possibleExistence.Result) : new Possible<PathExistence>(possibleExistence.Failure);
+                }
+                finally
+                {
+                    ((ICollection<KeyValuePair<AbsolutePath, Lazy<Possible<PathExistence, NativeFailure>>>>)m_inFlightUncachedRealFileSystemProbes)
+                        .Remove(new KeyValuePair<AbsolutePath, Lazy<Possible<PathExistence, NativeFailure>>>(path, probe));
+                }
             }
             else
             {
@@ -266,6 +292,36 @@ namespace BuildXL.Scheduler.FileSystem
                 // if not found in the existence cache or underlying graph filesystem view
                 return PathExistence.Nonexistent;
             }
+        }
+
+        private Possible<PathExistence, NativeFailure> ProbeUncachedRealFileSystem(AbsolutePath path)
+        {
+            Counters.IncrementCounter(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbes);
+
+            Possible<PathExistence, NativeFailure> possibleExistence;
+            using (Counters.StartStopwatch(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbeDuration))
+            {
+                possibleExistence = UncachedRealFileSystemProbe(path);
+            }
+
+            if (!possibleExistence.Succeeded)
+            {
+                Counters.IncrementCounter(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbeFailures);
+            }
+            else if (possibleExistence.Result == PathExistence.ExistsAsFile)
+            {
+                Counters.IncrementCounter(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbeFiles);
+            }
+            else if (possibleExistence.Result == PathExistence.ExistsAsDirectory)
+            {
+                Counters.IncrementCounter(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbeDirectories);
+            }
+            else
+            {
+                Counters.IncrementCounter(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbeNonexistent);
+            }
+
+            return possibleExistence;
         }
 
         /// <summary>

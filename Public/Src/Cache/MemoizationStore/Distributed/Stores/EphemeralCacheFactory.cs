@@ -608,7 +608,7 @@ public static partial class EphemeralCacheFactory
             persistentCache.Cache,
             host);
 
-        var passthroughCache = new PassthroughCache(ephemeralContentStore, persistentCache.Cache);
+        var passthroughCache = new PassthroughCache(ephemeralContentStore, persistentCache.Cache, configuration.EnableContentRecoveryOnPlaceFailure);
 
         return Task.FromResult(new CreateResult(host, passthroughCache));
     }
@@ -617,7 +617,7 @@ public static partial class EphemeralCacheFactory
     /// A cache session that passes through all calls to the underlying sessions specified in the constructor.
     /// </summary>
     private class PassthroughCacheSession
-        : StartupShutdownComponentBase, ICacheSessionWithLevelSelectors
+        : StartupShutdownComponentBase, ICacheSessionWithLevelSelectors, IContentDeletionNotifier
     {
         protected override Tracer Tracer { get; } = new(nameof(PassthroughCacheSession));
 
@@ -625,12 +625,14 @@ public static partial class EphemeralCacheFactory
 
         private readonly IContentSession _contentSession;
         private readonly ICacheSessionWithLevelSelectors _cacheSession;
+        private readonly bool _enableContentRecoveryOnPlaceFailure;
 
-        public PassthroughCacheSession(string name, IContentSession contentSession, ICacheSessionWithLevelSelectors cacheSession)
+        public PassthroughCacheSession(string name, IContentSession contentSession, ICacheSessionWithLevelSelectors cacheSession, bool enableContentRecoveryOnPlaceFailure)
         {
             Name = name;
             _contentSession = contentSession;
             _cacheSession = cacheSession;
+            _enableContentRecoveryOnPlaceFailure = enableContentRecoveryOnPlaceFailure;
 
             LinkLifetime(_contentSession);
             LinkLifetime(cacheSession);
@@ -765,6 +767,17 @@ public static partial class EphemeralCacheFactory
         {
             return _cacheSession.GetLevelSelectorsAsync(context, weakFingerprint, cts, level);
         }
+
+        /// <inheritdoc />
+        public Task NotifyContentDeletedAsync(Context context, ContentHash contentHash)
+        {
+            if (_enableContentRecoveryOnPlaceFailure && _cacheSession is IContentDeletionNotifier notifier)
+            {
+                return notifier.NotifyContentDeletedAsync(context, contentHash);
+            }
+
+            return Task.CompletedTask;
+        }
     }
 
     private class PassthroughCache : StartupShutdownComponentBase, IFullCache
@@ -775,11 +788,13 @@ public static partial class EphemeralCacheFactory
 
         private readonly IContentStore _ephemeralCache;
         private readonly ICache _persistentCache;
+        private readonly bool _enableContentRecoveryOnPlaceFailure;
 
-        public PassthroughCache(IContentStore ephemeralCache, IFullCache persistentCache)
+        public PassthroughCache(IContentStore ephemeralCache, IFullCache persistentCache, bool enableContentRecoveryOnPlaceFailure)
         {
             _ephemeralCache = ephemeralCache;
             _persistentCache = persistentCache;
+            _enableContentRecoveryOnPlaceFailure = enableContentRecoveryOnPlaceFailure;
 
             LinkLifetime(ephemeralCache);
             LinkLifetime(persistentCache);
@@ -809,12 +824,26 @@ public static partial class EphemeralCacheFactory
             CreateSessionResult<ICacheSession> cacheSession = _persistentCache.CreateSession(context, name, ImplicitPin.None).ThrowIfFailure();
             var session = cacheSession.Session! as ICacheSessionWithLevelSelectors;
             Contract.Assert(session != null, "An invalid session was returned");
-            return new CreateSessionResult<ICacheSession>(new PassthroughCacheSession(name, contentSession.Session!, session!));
+            return new CreateSessionResult<ICacheSession>(new PassthroughCacheSession(name, contentSession.Session!, session!, _enableContentRecoveryOnPlaceFailure));
         }
 
-        public Task<DeleteResult> DeleteAsync(Context context, ContentHash contentHash, DeleteContentOptions? deleteOptions)
+        public async Task<DeleteResult> DeleteAsync(Context context, ContentHash contentHash, DeleteContentOptions? deleteOptions)
         {
-            return _ephemeralCache.DeleteAsync(context, contentHash, deleteOptions);
+            deleteOptions ??= new DeleteContentOptions { DeleteLocalOnly = true };
+
+            var ephemeralResult = await _ephemeralCache.DeleteAsync(context, contentHash, deleteOptions);
+            if (!ephemeralResult.Succeeded || deleteOptions.DeleteLocalOnly || !_enableContentRecoveryOnPlaceFailure)
+            {
+                return ephemeralResult;
+            }
+
+            if (_persistentCache is not IContentStore persistentContentStore)
+            {
+                return new DeleteResult(DeleteResult.ResultCode.ContentNotDeleted, $"Persistent cache {_persistentCache.GetType().Name} does not implement {nameof(IContentStore)}.");
+            }
+
+            // Report the persistent result so callers only see Success when the remote copy was actually deleted.
+            return await persistentContentStore.DeleteAsync(context, contentHash, deleteOptions);
         }
 
         public void PostInitializationCompleted(Context context)

@@ -68,6 +68,11 @@ public sealed record AzureBlobStorageContentStoreConfiguration
     public bool IsReadOnly { get; internal set; }
 
     /// <summary>
+    /// Enables deletion of persistent content during recovery after a failed place.
+    /// </summary>
+    public bool EnableContentRecoveryOnPlaceFailure { get; init; } = false;
+
+    /// <summary>
     /// The amount of time since the last touch before we allow issuing a write-touch which will cause the content's
     /// ETag to change.
     /// </summary>
@@ -138,9 +143,30 @@ public class AzureBlobStorageContentStore : StartupShutdownComponentBase, IConte
     }
 
     /// <inheritdoc />
-    public Task<DeleteResult> DeleteAsync(Context context, ContentHash contentHash, DeleteContentOptions? deleteOptions)
+    public async Task<DeleteResult> DeleteAsync(Context context, ContentHash contentHash, DeleteContentOptions? deleteOptions)
     {
-        return Task.FromResult(new DeleteResult(DeleteResult.ResultCode.ContentNotDeleted, contentHash, -1));
+        if (!_configuration.EnableContentRecoveryOnPlaceFailure || _configuration.IsReadOnly)
+        {
+            return new DeleteResult(DeleteResult.ResultCode.ContentNotDeleted, contentHash, -1);
+        }
+
+        var operationContext = new OperationContext(context);
+        (var client, var blobPath) = await GetBlobClientAsync(operationContext, contentHash);
+        var clientAdapter = new BlobStorageClientAdapter(Tracer, new BlobFolderStorageConfiguration { StorageInteractionTimeout = _configuration.StorageInteractionTimeout });
+        var deleteResult = await clientAdapter.DeleteIfExistsAsync(operationContext, client);
+        if (!deleteResult.Succeeded)
+        {
+            return new DeleteResult(deleteResult, $"Failed to delete blob {blobPath} for content {contentHash}");
+        }
+
+        // Only announce after a successful delete: announcing while the blob still exists would make ephemeral
+        // peers skip the blob store and fail re-uploads (IfNoneMatch=*), leaving the poison in place.
+        if (_configuration.Announcer is not null)
+        {
+            await _configuration.Announcer.Notify(operationContext, new DeleteEvent(blobPath, contentHash));
+        }
+
+        return new DeleteResult(deleteResult.Value ? DeleteResult.ResultCode.Success : DeleteResult.ResultCode.ContentNotFound, contentHash, -1);
     }
 
     /// <inheritdoc />

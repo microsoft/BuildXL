@@ -165,13 +165,58 @@ public abstract class EphemeralCacheTestsBase : TestWithOutput
                       });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task NonLocalDeleteRemovesContentFromPersistentCache(bool enableContentRecoveryOnPlaceFailure)
+    {
+        return RunTestAsync(
+            async (context, silentContext, host) =>
+            {
+                var r1 = host.Ring(0);
+                var r1w = host.Instance(r1.Builders[1]);
+
+                var putResult = await r1w.Session!.PutRandomAsync(context, HashType.Vso0, provideHash: true, size: 100, context.Token)
+                    .ThrowIfFailureAsync();
+
+                var deleteResult = await r1w.Cache.DeleteAsync(context, putResult.ContentHash, new DeleteContentOptions { DeleteLocalOnly = false })
+                    .ThrowIfFailureAsync();
+                deleteResult.Code.Should().Be(DeleteResult.ResultCode.Success);
+
+                // With recovery disabled, the persistent copy must survive the local deletion.
+                var placeResult = await r1w.Session!.PlaceFileAsync(
+                    context,
+                    putResult.ContentHash,
+                    host.TestDirectory.CreateRandomFileName(),
+                    FileAccessMode.ReadOnly,
+                    FileReplacementMode.ReplaceExisting,
+                    FileRealizationMode.Any,
+                    context.Token);
+                if (enableContentRecoveryOnPlaceFailure)
+                {
+                    placeResult.Code.Should().Be(PlaceFileResult.ResultCode.NotPlacedContentNotFound, placeResult.ToString());
+                }
+                else
+                {
+                    placeResult.ShouldBeSuccess();
+                }
+            },
+            enableContentRecoveryOnPlaceFailure: enableContentRecoveryOnPlaceFailure);
+    }
+
     protected virtual IDisposable? CreateBackingContentStore(out IContentStore? backingContentStore)
     {
         backingContentStore = default;
         return null;
     }
 
-    protected async Task RunTestAsync(Func<OperationContext, OperationContext, TestInstance, Task> runTest, int numRings = 1, int instancesPerRing = 2, TestInstance.ConfigurationModifier? modifier = null)
+    protected async Task RunTestAsync(
+        Func<OperationContext, OperationContext, TestInstance, Task> runTest,
+        int numRings = 1,
+        int instancesPerRing = 2,
+        TestInstance.ConfigurationModifier? modifier = null,
+        bool usePreauthenticatedUris = true,
+        bool enableContentRecoveryOnPlaceFailure = false)
     {
         Contract.Requires(numRings > 0);
         Contract.Requires(instancesPerRing > 0);
@@ -180,7 +225,7 @@ public abstract class EphemeralCacheTestsBase : TestWithOutput
 
         var accounts = Enumerable.Range(0, 10).Select(idx => new BlobCacheStorageShardingAccountName(RunId, idx, "test"))
             .Cast<BlobCacheStorageAccountName>().ToList();
-        var (process, secretsProvider, buildCacheConfiguration) = AzureBlobStorageContentSessionTests.CreateTestTopology(_fixture, accounts, usePreauthenticatedUris: true);
+        var (process, secretsProvider, buildCacheConfiguration) = AzureBlobStorageContentSessionTests.CreateTestTopology(_fixture, accounts, usePreauthenticatedUris);
         using var _ = process;
 
         var blobCacheConfiguration = new AzureBlobStorageCacheFactory.Configuration(
@@ -190,7 +235,8 @@ public abstract class EphemeralCacheTestsBase : TestWithOutput
             RetentionPolicyInDays: null,
             IsReadOnly: false)
         {
-            BuildCacheConfiguration = buildCacheConfiguration
+            BuildCacheConfiguration = buildCacheConfiguration,
+            EnableContentRecoveryOnPlaceFailure = enableContentRecoveryOnPlaceFailure,
         };
 
         using var _1 = CreateBackingContentStore(out var backingContentStore);
@@ -551,6 +597,7 @@ public abstract class EphemeralCacheTestsBase : TestWithOutput
                 MaximumWorkerStaleness = TimeSpan.Zero,
                 // Inline change processing to ensure that all changes are processed before we return from methods.
                 TestInlineChangeProcessing = true,
+                EnableContentRecoveryOnPlaceFailure = _blobCacheConfiguration.EnableContentRecoveryOnPlaceFailure,
             };
 
             var modified = modifier?.Invoke(factoryConfiguration);

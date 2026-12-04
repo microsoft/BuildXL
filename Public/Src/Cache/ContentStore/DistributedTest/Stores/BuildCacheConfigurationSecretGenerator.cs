@@ -68,8 +68,8 @@ namespace BuildXL.Cache.ContentStore.Distributed.Test.Stores
             Contract.Assert(!response.GetRawResponse().IsError);
 
             Uri sasUri = containerClient.GenerateSasUri(
-                BlobContainerSasPermissions.Read | BlobContainerSasPermissions.Write | BlobContainerSasPermissions.List,
-                DateTimeOffset.UtcNow.AddDays(1));
+                BlobContainerSasPermissions.Read | BlobContainerSasPermissions.Write | BlobContainerSasPermissions.List | BlobContainerSasPermissions.Delete,
+                DateTimeOffset.UtcNow.AddHours(1));
 
             return new BuildCacheContainer() { Name = containerName, Signature = sasUri.Query, Type = type };
         }

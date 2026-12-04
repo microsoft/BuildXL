@@ -95,6 +95,7 @@ public class EphemeralCacheFactory : BlobCacheFactoryBase<EphemeralCacheConfig>,
 
         factoryConfiguration.DeleteLocalOnShutdown = configuration.DeleteOnClose;
         factoryConfiguration.UseGrpcDotNet = useGrpcDotNet;
+        factoryConfiguration.EnableContentRecoveryOnPlaceFailure = configuration.EnableContentRecoveryOnPlaceFailure;
 
         var backingContentStore = configuration.UseContentServer
             ? CreateGrpcContentStore(configuration, logger)

@@ -45,13 +45,29 @@ namespace BuildXL.Cache.MemoizationStore.Test.Stores
             return new ContentHashListResult(contentHashListWithDeterminism, "token", lastContentPinnedTime);
         }
 
-        [Fact]
-        public async Task RecoveryEnabledContentNotFoundDeletesFingerprintEntry()
+        [Theory]
+        // recovery, retentionDays, pinnedDaysAgo, disablePreventivePinning, expectedNeedsPinning, expectDeleted (-1 means unset)
+        [InlineData(true, -1, 0, false, null, true)]
+        [InlineData(true, -1, -1, true, false, true)]
+        [InlineData(true, 30, 0, false, false, true)]
+        [InlineData(true, 1, 30, false, true, true)]
+        [InlineData(false, 30, 0, false, false, true)]
+        [InlineData(false, 1, 30, false, true, false)]
+        [InlineData(false, -1, -1, false, null, false)]
+        public async Task ContentNotFoundOnPlaceDeletesTrackedFingerprint(
+            bool enableContentRecoveryOnPlaceFailure,
+            int retentionDays,
+            int pinnedDaysAgo,
+            bool disablePreventivePinning,
+            bool? expectedNeedsPinning,
+            bool expectDeleted)
         {
             var store = new MockMetadataStoreWithPinNotification();
             var config = new MetadataStoreMemoizationDatabaseConfiguration
             {
-                EnableContentRecoveryOnPlaceFailure = true,
+                EnableContentRecoveryOnPlaceFailure = enableContentRecoveryOnPlaceFailure,
+                RetentionPolicy = retentionDays < 0 ? null : TimeSpan.FromDays(retentionDays),
+                DisablePreventivePinning = disablePreventivePinning,
             };
 
             var db = new MetadataStoreMemoizationDatabase(store, config);
@@ -59,158 +75,25 @@ namespace BuildXL.Cache.MemoizationStore.Test.Stores
 
             var strongFingerprint = StrongFingerprint.Random();
             var contentHash = ContentHash.Random();
-            var chlResult = CreateContentHashListResult(new[] { contentHash }, lastContentPinnedTime: DateTime.UtcNow);
-
-            // Trigger map population (pin is needed since no retention policy, returns true)
-            db.AssociatedContentNeedsPinning(context, strongFingerprint, chlResult);
-
-            // Simulate content not found on place
-            await db.ContentNotFoundOnPlaceAsync(context, contentHash);
-
-            // Verify the store was notified
-            Assert.Contains(strongFingerprint, store.ContentNotFoundNotifications);
-        }
-
-        [Fact]
-        public async Task RecoveryDisabledRetentionPolicySetPinElidedNotifiesOnContentNotFound()
-        {
-            var store = new MockMetadataStoreWithPinNotification();
-            var config = new MetadataStoreMemoizationDatabaseConfiguration
-            {
-                EnableContentRecoveryOnPlaceFailure = false,
-                RetentionPolicy = TimeSpan.FromDays(30),
-            };
-
-            var db = new MetadataStoreMemoizationDatabase(store, config);
-            var context = CreateContext();
-
-            var strongFingerprint = StrongFingerprint.Random();
-            var contentHash = ContentHash.Random();
-            // Content was pinned very recently -> pin will be elided (result = false)
-            var chlResult = CreateContentHashListResult(new[] { contentHash }, lastContentPinnedTime: DateTime.UtcNow);
-
-            // Pin should be elided since content was pinned very recently
-            bool needsPinning = db.AssociatedContentNeedsPinning(context, strongFingerprint, chlResult);
-            Assert.False(needsPinning);
-
-            // Simulate content not found on place
-            await db.ContentNotFoundOnPlaceAsync(context, contentHash);
-
-            // Verify notification was sent
-            Assert.Contains(strongFingerprint, store.ContentNotFoundNotifications);
-        }
-
-        [Fact]
-        public async Task RecoveryDisabledRetentionPolicySetPinNotElidedNoAction()
-        {
-            var store = new MockMetadataStoreWithPinNotification();
-            var config = new MetadataStoreMemoizationDatabaseConfiguration
-            {
-                EnableContentRecoveryOnPlaceFailure = false,
-                RetentionPolicy = TimeSpan.FromDays(1),
-            };
-
-            var db = new MetadataStoreMemoizationDatabase(store, config);
-            var context = CreateContext();
-
-            var strongFingerprint = StrongFingerprint.Random();
-            var contentHash = ContentHash.Random();
-            // Content was pinned long ago -> pin will NOT be elided (result = true)
-            var chlResult = CreateContentHashListResult(new[] { contentHash }, lastContentPinnedTime: DateTime.UtcNow - TimeSpan.FromDays(30));
-
-            // Pin should NOT be elided since content is old
-            bool needsPinning = db.AssociatedContentNeedsPinning(context, strongFingerprint, chlResult);
-            Assert.True(needsPinning);
-
-            // Simulate content not found on place
-            await db.ContentNotFoundOnPlaceAsync(context, contentHash);
-
-            // Verify no action was taken (pin was not elided so entry was not tracked, and recovery is off)
-            Assert.Empty(store.ContentNotFoundNotifications);
-            Assert.Empty(store.ContentNotFoundNotifications);
-        }
-
-        [Fact]
-        public async Task RecoveryDisabledNoRetentionPolicyNoAction()
-        {
-            var store = new MockMetadataStoreWithPinNotification();
-            var config = new MetadataStoreMemoizationDatabaseConfiguration
-            {
-                EnableContentRecoveryOnPlaceFailure = false,
-                RetentionPolicy = null,
-            };
-
-            var db = new MetadataStoreMemoizationDatabase(store, config);
-            var context = CreateContext();
-
-            var strongFingerprint = StrongFingerprint.Random();
-            var contentHash = ContentHash.Random();
-            var chlResult = CreateContentHashListResult(new[] { contentHash });
-
-            db.AssociatedContentNeedsPinning(context, strongFingerprint, chlResult);
-
-            // Simulate content not found on place
-            await db.ContentNotFoundOnPlaceAsync(context, contentHash);
-
-            // Verify no action since both flags are off
-            Assert.Empty(store.ContentNotFoundNotifications);
-            Assert.Empty(store.ContentNotFoundNotifications);
-        }
-
-        [Fact]
-        public async Task BothFlagsEnabledPinElidedDeletesFingerprintEntry()
-        {
-            var store = new MockMetadataStoreWithPinNotification();
-            var config = new MetadataStoreMemoizationDatabaseConfiguration
-            {
-                EnableContentRecoveryOnPlaceFailure = true,
-                RetentionPolicy = TimeSpan.FromDays(30),
-            };
-
-            var db = new MetadataStoreMemoizationDatabase(store, config);
-            var context = CreateContext();
-
-            var strongFingerprint = StrongFingerprint.Random();
-            var contentHash = ContentHash.Random();
-            // Content was pinned very recently -> pin will be elided
-            var chlResult = CreateContentHashListResult(new[] { contentHash }, lastContentPinnedTime: DateTime.UtcNow);
+            DateTime? lastContentPinnedTime = pinnedDaysAgo < 0 ? null : DateTime.UtcNow - TimeSpan.FromDays(pinnedDaysAgo);
+            var chlResult = CreateContentHashListResult(new[] { contentHash }, lastContentPinnedTime);
 
             bool needsPinning = db.AssociatedContentNeedsPinning(context, strongFingerprint, chlResult);
-            Assert.False(needsPinning);
-
-            // Simulate content not found on place
-            await db.ContentNotFoundOnPlaceAsync(context, contentHash);
-
-            // Verify store was notified when recovery is enabled
-            Assert.Contains(strongFingerprint, store.ContentNotFoundNotifications);
-        }
-
-        [Fact]
-        public async Task RecoveryEnabledPinNotElidedStillDeletesFingerprintEntry()
-        {
-            var store = new MockMetadataStoreWithPinNotification();
-            var config = new MetadataStoreMemoizationDatabaseConfiguration
+            if (expectedNeedsPinning.HasValue)
             {
-                EnableContentRecoveryOnPlaceFailure = true,
-                RetentionPolicy = TimeSpan.FromDays(1),
-            };
+                Assert.Equal(expectedNeedsPinning.Value, needsPinning);
+            }
 
-            var db = new MetadataStoreMemoizationDatabase(store, config);
-            var context = CreateContext();
-
-            var strongFingerprint = StrongFingerprint.Random();
-            var contentHash = ContentHash.Random();
-            // Content was pinned long ago -> pin will NOT be elided
-            var chlResult = CreateContentHashListResult(new[] { contentHash }, lastContentPinnedTime: DateTime.UtcNow - TimeSpan.FromDays(30));
-
-            bool needsPinning = db.AssociatedContentNeedsPinning(context, strongFingerprint, chlResult);
-            Assert.True(needsPinning);
-
-            // Simulate content not found on place
             await db.ContentNotFoundOnPlaceAsync(context, contentHash);
 
-            // Even though pin was not elided, recovery is enabled so fingerprint should still be deleted
-            Assert.Contains(strongFingerprint, store.ContentNotFoundNotifications);
+            if (expectDeleted)
+            {
+                Assert.Equal(new[] { strongFingerprint }, store.ContentNotFoundNotifications);
+            }
+            else
+            {
+                Assert.Empty(store.ContentNotFoundNotifications);
+            }
         }
 
         [Fact]
@@ -230,33 +113,6 @@ namespace BuildXL.Cache.MemoizationStore.Test.Stores
             await db.ContentNotFoundOnPlaceAsync(context, unknownHash);
 
             Assert.Empty(store.ContentNotFoundNotifications);
-            Assert.Empty(store.ContentNotFoundNotifications);
-        }
-
-        [Fact]
-        public async Task DisablePreventivePinningRecoveryEnabledStillDeletesFingerprint()
-        {
-            var store = new MockMetadataStoreWithPinNotification();
-            var config = new MetadataStoreMemoizationDatabaseConfiguration
-            {
-                EnableContentRecoveryOnPlaceFailure = true,
-                DisablePreventivePinning = true,
-            };
-
-            var db = new MetadataStoreMemoizationDatabase(store, config);
-            var context = CreateContext();
-
-            var strongFingerprint = StrongFingerprint.Random();
-            var contentHash = ContentHash.Random();
-            var chlResult = CreateContentHashListResult(new[] { contentHash });
-
-            // DisablePreventivePinning returns false, but tracking should still happen
-            bool needsPinning = db.AssociatedContentNeedsPinning(context, strongFingerprint, chlResult);
-            Assert.False(needsPinning);
-
-            await db.ContentNotFoundOnPlaceAsync(context, contentHash);
-
-            Assert.Contains(strongFingerprint, store.ContentNotFoundNotifications);
         }
 
         [Fact]

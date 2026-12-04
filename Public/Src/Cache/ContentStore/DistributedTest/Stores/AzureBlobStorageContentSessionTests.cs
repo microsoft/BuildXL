@@ -372,6 +372,79 @@ public class AzureBlobStorageContentSessionTests : ContentSessionTests
             });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteRemovesCorruptBlobSoContentCanBeReuploaded(bool enableContentRecoveryOnPlaceFailure)
+    {
+        using var placeDirectory = new DisposableDirectory(FileSystem);
+        var corruptPath = placeDirectory.Path / "corrupt.dat";
+        var placePath = placeDirectory.Path / "placed.dat";
+        var context = new Context(Logger);
+
+        using var storage = CreateBlobContentStore(out var store, enableContentRecoveryOnPlaceFailure);
+        await store.StartupAsync(context).ShouldBeSuccess();
+        try
+        {
+            var session = (ITrustedContentSession)store.CreateSession(context, Name, ImplicitPin.None).ShouldBeSuccess().Session!;
+            await session.StartupAsync(context).ShouldBeSuccess();
+            try
+            {
+                var goodBytes = ThreadSafeRandom.GetBytes(100);
+                var goodHash = HashInfoLookup.GetContentHasher(ContentHashType).GetContentHash(goodBytes);
+
+                // Poison the blob for goodHash with different bytes.
+                FileSystem.WriteAllBytes(corruptPath, ThreadSafeRandom.GetBytes(100));
+                await session.PutTrustedFileAsync(
+                    context,
+                    new ContentHashWithSize(goodHash, 100),
+                    corruptPath,
+                    FileRealizationMode.Any,
+                    CancellationToken.None,
+                    UrgencyHint.Nominal).ThrowIfFailureAsync();
+
+                var place = await session.PlaceFileAsync(context, goodHash, placePath, FileAccessMode.ReadOnly, FileReplacementMode.ReplaceExisting, FileRealizationMode.Any, Token);
+                place.Code.Should().Be(PlaceFileResult.ResultCode.NotPlacedContentHashMismatch);
+
+                var delete = await store.DeleteAsync(context, goodHash, new DeleteContentOptions { DeleteLocalOnly = false });
+                if (!enableContentRecoveryOnPlaceFailure)
+                {
+                    delete.Code.Should().Be(DeleteResult.ResultCode.ContentNotDeleted);
+                    place = await session.PlaceFileAsync(context, goodHash, placePath, FileAccessMode.ReadOnly, FileReplacementMode.ReplaceExisting, FileRealizationMode.Any, Token);
+                    place.Code.Should().Be(PlaceFileResult.ResultCode.NotPlacedContentHashMismatch);
+                    return;
+                }
+
+                delete.ShouldBeSuccess();
+                delete.Code.Should().Be(DeleteResult.ResultCode.Success);
+
+                place = await session.PlaceFileAsync(context, goodHash, placePath, FileAccessMode.ReadOnly, FileReplacementMode.ReplaceExisting, FileRealizationMode.Any, Token);
+                place.Code.Should().Be(PlaceFileResult.ResultCode.NotPlacedContentNotFound);
+
+                delete = await store.DeleteAsync(context, goodHash, new DeleteContentOptions { DeleteLocalOnly = false });
+                delete.ShouldBeSuccess();
+                delete.Code.Should().Be(DeleteResult.ResultCode.ContentNotFound);
+
+                // A subsequent upload of the correct bytes must not be skipped as already-present.
+                using (var stream = new MemoryStream(goodBytes))
+                {
+                    await session.PutStreamAsync(context, goodHash, stream, Token).ShouldBeSuccess();
+                }
+
+                await session.PlaceFileAsync(context, goodHash, placePath, FileAccessMode.ReadOnly, FileReplacementMode.ReplaceExisting, FileRealizationMode.Any, Token).ShouldBeSuccess();
+                FileSystem.ReadAllBytes(placePath).Should().Equal(goodBytes);
+            }
+            finally
+            {
+                await session.ShutdownAsync(context).ShouldBeSuccess();
+            }
+        }
+        finally
+        {
+            await store.ShutdownAsync(context).ShouldBeSuccess();
+        }
+    }
+
     [Fact]
     public void TimedOutDownloadDoesNotBlockOrOverwriteRetry()
     {
@@ -401,7 +474,7 @@ public class AzureBlobStorageContentSessionTests : ContentSessionTests
 
     internal string? OverrideFolderName { get; set; }
 
-    private IDisposable? CreateBlobContentStore(out AzureBlobStorageContentStore store)
+    private IDisposable? CreateBlobContentStore(out AzureBlobStorageContentStore store, bool enableContentRecoveryOnPlaceFailure = false)
     {
         AzuriteStorageProcess? process = null;
         IBlobCacheContainerSecretsProvider secretsProvider;
@@ -456,6 +529,7 @@ public class AzureBlobStorageContentSessionTests : ContentSessionTests
 
             var configuration = new AzureBlobStorageContentStoreConfiguration()
             {
+                EnableContentRecoveryOnPlaceFailure = enableContentRecoveryOnPlaceFailure,
                 Topology = new ShardedBlobCacheTopology(
                                         new ShardedBlobCacheTopology.Configuration(
                                             BuildCacheConfiguration: buildCacheConfiguration,

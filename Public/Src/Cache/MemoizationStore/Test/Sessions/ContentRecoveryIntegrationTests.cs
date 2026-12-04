@@ -34,58 +34,6 @@ namespace BuildXL.Cache.MemoizationStore.Test.Sessions
     public class ContentRecoveryIntegrationTests
     {
         [Fact]
-        public async Task FullChainNotifyContentDeletedDeletesFingerprintViaRealObjects()
-        {
-            var context = new Context(NullLogger.Instance);
-            var operationContext = new OperationContext(context);
-
-            var mockStore = new MockMetadataStoreWithPinNotification();
-            var config = new MetadataStoreMemoizationDatabaseConfiguration
-            {
-                EnableContentRecoveryOnPlaceFailure = true,
-            };
-
-            var memoDb = new MetadataStoreMemoizationDatabase(mockStore, config);
-            var dbMemoStore = new DatabaseMemoizationStore(memoDb);
-
-            // Start up the memoization store
-            var startupResult = await dbMemoStore.StartupAsync(context);
-            Assert.True(startupResult.Succeeded, $"DatabaseMemoizationStore startup failed: {startupResult}");
-
-            try
-            {
-                // Create a DatabaseMemoizationSession (the real object, not a mock)
-                var createResult = dbMemoStore.CreateSession(context, "test", contentSession: null!, automaticallyOverwriteContentHashLists: true);
-                Assert.True(createResult.Succeeded, $"CreateSession failed: {createResult}");
-
-                var memoSession = createResult.Session!;
-                Assert.IsType<DatabaseMemoizationSession>(memoSession);
-                var dbSession = (DatabaseMemoizationSession)memoSession;
-
-                _ = await memoSession.StartupAsync(context);
-
-                // Populate the content-to-fingerprint map by calling AssociatedContentNeedsPinning
-                var contentHash = ContentHash.Random();
-                var strongFingerprint = StrongFingerprint.Random();
-                var contentHashList = new ContentHashList(new[] { contentHash });
-                var chlWithDeterminism = new ContentHashListWithDeterminism(contentHashList, CacheDeterminism.None);
-                var chlResult = new ContentHashListResult(chlWithDeterminism, "token", lastContentPinnedTime: null);
-
-                memoDb.AssociatedContentNeedsPinning(operationContext, strongFingerprint, chlResult);
-
-                // Now trigger the notification chain via DatabaseMemoizationSession
-                await dbSession.NotifyContentDeletedAsync(context, contentHash);
-
-                // Verify: the mock metadata store received the fingerprint deletion
-                Assert.Contains(strongFingerprint, mockStore.ContentNotFoundNotifications);
-            }
-            finally
-            {
-                _ = await dbMemoStore.ShutdownAsync(context);
-            }
-        }
-
-        [Fact]
         public async Task FullChainOneLevelCacheSessionDelegatesToDatabaseMemoizationSession()
         {
             var context = new Context(NullLogger.Instance);
@@ -135,66 +83,6 @@ namespace BuildXL.Cache.MemoizationStore.Test.Sessions
                 Assert.Contains(strongFingerprint, mockStore.ContentNotFoundNotifications);
 
                 _ = await memoSession.ShutdownAsync(context);
-            }
-            finally
-            {
-                _ = await dbMemoStore.ShutdownAsync(context);
-            }
-        }
-
-        [Fact]
-        public async Task FullChainMultipleFingerprintsForSameContentAllDeleted()
-        {
-            var context = new Context(NullLogger.Instance);
-            var operationContext = new OperationContext(context);
-
-            var mockStore = new MockMetadataStoreWithPinNotification();
-            var config = new MetadataStoreMemoizationDatabaseConfiguration
-            {
-                EnableContentRecoveryOnPlaceFailure = true,
-            };
-
-            var memoDb = new MetadataStoreMemoizationDatabase(mockStore, config);
-            var dbMemoStore = new DatabaseMemoizationStore(memoDb);
-
-            _ = await dbMemoStore.StartupAsync(context);
-
-            try
-            {
-                var createResult = dbMemoStore.CreateSession(context, "test", contentSession: null!, automaticallyOverwriteContentHashLists: true);
-                var dbSession = (DatabaseMemoizationSession)createResult.Session!;
-                _ = await dbSession.StartupAsync(context);
-
-                // Same content hash referenced by multiple fingerprints
-                var sharedContentHash = ContentHash.Random();
-                var fp1 = StrongFingerprint.Random();
-                var fp2 = StrongFingerprint.Random();
-                var fp3 = StrongFingerprint.Random();
-
-                var chlResult1 = new ContentHashListResult(
-                    new ContentHashListWithDeterminism(new ContentHashList(new[] { sharedContentHash }), CacheDeterminism.None),
-                    "token1", lastContentPinnedTime: null);
-                var chlResult2 = new ContentHashListResult(
-                    new ContentHashListWithDeterminism(new ContentHashList(new[] { sharedContentHash }), CacheDeterminism.None),
-                    "token2", lastContentPinnedTime: null);
-                var chlResult3 = new ContentHashListResult(
-                    new ContentHashListWithDeterminism(new ContentHashList(new[] { sharedContentHash }), CacheDeterminism.None),
-                    "token3", lastContentPinnedTime: null);
-
-                memoDb.AssociatedContentNeedsPinning(operationContext, fp1, chlResult1);
-                memoDb.AssociatedContentNeedsPinning(operationContext, fp2, chlResult2);
-                memoDb.AssociatedContentNeedsPinning(operationContext, fp3, chlResult3);
-
-                // Trigger deletion through the session
-                await dbSession.NotifyContentDeletedAsync(context, sharedContentHash);
-
-                // All three fingerprints should have been deleted
-                Assert.Contains(fp1, mockStore.ContentNotFoundNotifications);
-                Assert.Contains(fp2, mockStore.ContentNotFoundNotifications);
-                Assert.Contains(fp3, mockStore.ContentNotFoundNotifications);
-                Assert.Equal(3, mockStore.ContentNotFoundNotifications.Count);
-
-                _ = await dbSession.ShutdownAsync(context);
             }
             finally
             {

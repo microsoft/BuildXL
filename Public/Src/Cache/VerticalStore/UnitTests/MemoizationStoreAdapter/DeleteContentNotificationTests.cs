@@ -29,106 +29,56 @@ namespace BuildXL.Cache.MemoizationStoreAdapter.Test
 {
     /// <summary>
     /// Tests for the <see cref="MemoizationStoreAdapterCacheCacheSession.DeleteContentAsync"/> notification chain.
-    /// Verifies that <see cref="IContentDeletionNotifier.NotifyContentDeletedAsync"/> is called after
-    /// successful blob deletion, and NOT called when deletion fails or content is not found.
+    /// Verifies that <see cref="IContentDeletionNotifier.NotifyContentDeletedAsync"/> is called when the blob
+    /// was deleted or was already absent, and NOT called when deletion fails or the feature is disabled.
     /// </summary>
     public class DeleteContentNotificationTests
     {
         private static readonly ILogger Logger = TestGlobal.Logger;
 
-        [Fact]
-        public async Task DeleteContentNotifiesOnSuccessfulDeletion()
+        [Theory]
+        [InlineData(true, DeleteResultCode.Success, ContentDeleteStatus.Deleted, true)]
+        // An already-absent blob still leaves stale fingerprint metadata that must be invalidated.
+        [InlineData(true, DeleteResultCode.ContentNotFound, ContentDeleteStatus.ContentNotFound, true)]
+        [InlineData(true, DeleteResultCode.Error, null, false)]
+        [InlineData(false, DeleteResultCode.Success, ContentDeleteStatus.Disabled, false)]
+        public async Task DeleteContentMapsStoreResultAndNotifies(
+            bool enableContentRecoveryOnPlaceFailure,
+            DeleteResultCode storeResultCode,
+            ContentDeleteStatus? expectedStatus,
+            bool expectNotification)
         {
             var contentHash = ContentHash.Random();
+            var storeResult = storeResultCode == DeleteResultCode.Error
+                ? new DeleteResult(DeleteResultCode.Error, "Simulated failure")
+                : new DeleteResult(storeResultCode, contentHash, storeResultCode == DeleteResultCode.Success ? 100 : 0);
             var mockCacheSession = new MockCacheSessionWithNotifier();
-            var mockCache = new MockCacheWithContentStore(
-                new MockContentStore(new DeleteResult(DeleteResultCode.Success, contentHash, 100)));
+            var mockCache = new MockCacheWithContentStore(new MockContentStore(storeResult));
 
             var session = new MemoizationStoreAdapterCacheCacheSession(
                 mockCacheSession,
                 mockCache,
                 new CacheId("test"),
                 Logger,
-                enableContentRecoveryOnPlaceFailure: true);
+                enableContentRecoveryOnPlaceFailure: enableContentRecoveryOnPlaceFailure);
 
             var casHash = new CasHash(new global::BuildXL.Cache.Interfaces.Hash(contentHash));
             var result = await session.DeleteContentAsync(casHash, CancellationToken.None, Guid.Empty);
 
-            Assert.True(result.Succeeded);
-            Assert.Equal(ContentDeleteStatus.Deleted, result.Result);
-            Assert.Single(mockCacheSession.NotifiedHashes);
-            Assert.Equal(contentHash, mockCacheSession.NotifiedHashes[0]);
-        }
+            Assert.Equal(expectedStatus.HasValue, result.Succeeded);
+            if (expectedStatus.HasValue)
+            {
+                Assert.Equal(expectedStatus.Value, result.Result);
+            }
 
-        [Fact]
-        public async Task DeleteContentNotifiesOnContentNotFound()
-        {
-            // When the remote blob is already absent, the fingerprint metadata is stale and must
-            // still be invalidated so the next build gets a clean cache miss.
-            var contentHash = ContentHash.Random();
-            var mockCacheSession = new MockCacheSessionWithNotifier();
-            var mockCache = new MockCacheWithContentStore(
-                new MockContentStore(new DeleteResult(DeleteResultCode.ContentNotFound, contentHash, 0)));
-
-            var session = new MemoizationStoreAdapterCacheCacheSession(
-                mockCacheSession,
-                mockCache,
-                new CacheId("test"),
-                Logger,
-                enableContentRecoveryOnPlaceFailure: true);
-
-            var casHash = new CasHash(new global::BuildXL.Cache.Interfaces.Hash(contentHash));
-            var result = await session.DeleteContentAsync(casHash, CancellationToken.None, Guid.Empty);
-
-            Assert.True(result.Succeeded);
-            Assert.Equal(ContentDeleteStatus.ContentNotFound, result.Result);
-            Assert.Single(mockCacheSession.NotifiedHashes);
-            Assert.Equal(contentHash, mockCacheSession.NotifiedHashes[0]);
-        }
-
-        [Fact]
-        public async Task DeleteContentDoesNotNotifyOnDeleteFailure()
-        {
-            var contentHash = ContentHash.Random();
-            var mockCacheSession = new MockCacheSessionWithNotifier();
-            var mockCache = new MockCacheWithContentStore(
-                new MockContentStore(new DeleteResult(DeleteResultCode.Error, "Simulated failure")));
-
-            var session = new MemoizationStoreAdapterCacheCacheSession(
-                mockCacheSession,
-                mockCache,
-                new CacheId("test"),
-                Logger,
-                enableContentRecoveryOnPlaceFailure: true);
-
-            var casHash = new CasHash(new global::BuildXL.Cache.Interfaces.Hash(contentHash));
-            var result = await session.DeleteContentAsync(casHash, CancellationToken.None, Guid.Empty);
-
-            Assert.False(result.Succeeded);
-            Assert.Empty(mockCacheSession.NotifiedHashes);
-        }
-
-        [Fact]
-        public async Task DeleteContentDisabledWhenFeatureFlagOff()
-        {
-            var contentHash = ContentHash.Random();
-            var mockCacheSession = new MockCacheSessionWithNotifier();
-            var mockCache = new MockCacheWithContentStore(
-                new MockContentStore(new DeleteResult(DeleteResultCode.Success, contentHash, 100)));
-
-            var session = new MemoizationStoreAdapterCacheCacheSession(
-                mockCacheSession,
-                mockCache,
-                new CacheId("test"),
-                Logger,
-                enableContentRecoveryOnPlaceFailure: false);
-
-            var casHash = new CasHash(new global::BuildXL.Cache.Interfaces.Hash(contentHash));
-            var result = await session.DeleteContentAsync(casHash, CancellationToken.None, Guid.Empty);
-
-            Assert.True(result.Succeeded);
-            Assert.Equal(ContentDeleteStatus.Disabled, result.Result);
-            Assert.Empty(mockCacheSession.NotifiedHashes);
+            if (expectNotification)
+            {
+                Assert.Equal(new[] { contentHash }, mockCacheSession.NotifiedHashes);
+            }
+            else
+            {
+                Assert.Empty(mockCacheSession.NotifiedHashes);
+            }
         }
 
         [Fact]

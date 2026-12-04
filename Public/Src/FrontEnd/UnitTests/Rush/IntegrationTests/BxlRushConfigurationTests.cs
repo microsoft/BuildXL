@@ -46,7 +46,6 @@ namespace Test.BuildXL.FrontEnd.Rush
         }
 
         [Theory]
-        [InlineData(@"[""../output/dir""]", new[] { "src/output/dir"})]
         [InlineData(@"[""../output/dir"", ""../another/dir""]", new[] { "src/output/dir", "src/another/dir" })]
         [InlineDataIfSupported(requiresWindowsBasedOperatingSystem: true, data: new object[] {@"[""<workspaceDir>/output"", ""C:\\foo""]", new[] { "output", "C:\\foo" }})]
         [InlineDataIfSupported(requiresUnixBasedOperatingSystem: true, data: new object[] {@"[""<workspaceDir>/output"", ""/foo""]", new[] { "output", "/foo" }})]

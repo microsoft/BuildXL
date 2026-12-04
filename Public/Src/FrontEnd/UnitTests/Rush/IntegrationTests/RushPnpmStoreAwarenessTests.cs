@@ -58,16 +58,11 @@ namespace Test.BuildXL.FrontEnd.Rush
             string commonTempFolder = Path.Combine(TestRoot, "CustomTempFolder").Replace("\\", "/");
 
             // commonTempFolder != null implies trackDependenciesWithShrinkwrapDepsFile: true
-            var config = Build(commonTempFolder: commonTempFolder, usePnpmStoreAwarenessTracking: true)
-                .AddJavaScriptProject("@ms/project-A", "src/A")
-                .PersistSpecsAndGetConfiguration();
-
-            var result = RunRushProjects(config, new[] {
-                ("src/A", "@ms/project-A")
-            });
+            var result = RunRushResolverValidation(Build(commonTempFolder: commonTempFolder, usePnpmStoreAwarenessTracking: true));
 
             Assert.False(result.IsSuccess);
             AssertErrorEventLogged(global::BuildXL.FrontEnd.Rush.Tracing.LogEventId.InvalidRushResolverSettings);
+            AssertLogContains(true, "'trackDependenciesWithShrinkwrapDepsFile' and 'usePnpmStoreAwarenessTracking' cannot be enabled at the same time.");
         }
     }
 }

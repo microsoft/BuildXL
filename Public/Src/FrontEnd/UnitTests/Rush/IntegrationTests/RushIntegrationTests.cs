@@ -87,61 +87,26 @@ namespace Test.BuildXL.FrontEnd.Rush
             AssertLogContains(true, "This is an error message");
         }
 
-        [Fact]
-        public void JavaScriptPipTimeoutErrorForProject()
-        {
-            var config = Build(timeouts: "[{timeout: '500ms', projectSelector: ['@ms/project-B']}]")
-                .AddJavaScriptProject("@ms/project-A", "src/A", "setTimeout(function(){console.log('sleep over!')}, 1000)")
-                .AddJavaScriptProject("@ms/project-B", "src/B", "setTimeout(function(){console.log('sleep over!')}, 1000)")
-                .PersistSpecsAndGetConfiguration();
-
-            var engineResult = RunRushProjects(config, new[] {
-                ("src/A", "@ms/project-A"),
-                ("src/B", "@ms/project-B"),
-            });
-
-            Assert.False(engineResult.IsSuccess);
-
-            // Let's do some basic graph validations
-            var processes = engineResult.EngineState.PipGraph.RetrievePipsOfType(global::BuildXL.Pips.Operations.PipType.Process).ToList();
-            // There should be two process pips
-            Assert.Equal(2, processes.Count);
-            // A PipProcessTookTooLongError should be logged
-            AssertErrorEventLogged(global::BuildXL.Processes.Tracing.LogEventId.PipProcessTookTooLongError, 1);
-        }
-
-        [Fact]
-        public void JavaScriptPipTimeoutWarningForProject()
-        {
-            var config = Build(timeouts: "[{warningTimeout: '500', projectSelector: ['@ms/project-B']}]")
-                .AddJavaScriptProject("@ms/project-A", "src/A", "setTimeout(function(){console.log('sleep over!')}, 1000)")
-                .AddJavaScriptProject("@ms/project-B", "src/B", "setTimeout(function(){console.log('sleep over!')}, 1000)")
-                .PersistSpecsAndGetConfiguration();
-
-            var engineResult = RunRushProjects(config, new[] {
-                ("src/A", "@ms/project-A"),
-                ("src/B", "@ms/project-B"),
-            });
-
-            Assert.True(engineResult.IsSuccess);
-
-            // Let's do some basic graph validations
-            var processes = engineResult.EngineState.PipGraph.RetrievePipsOfType(global::BuildXL.Pips.Operations.PipType.Process).ToList();
-            // There should be two process pips
-            Assert.Equal(2, processes.Count);
-            // A PipProcessTookTooLongWarning should be logged
-            AssertWarningEventLogged(global::BuildXL.Processes.Tracing.LogEventId.PipProcessTookTooLongWarning, 1);
-        }
-
+        /// <summary>
+        /// Verifies that per-project timeouts and warning timeouts are mapped to the right pips and enforced.
+        /// </summary>
+        /// <remarks>
+        /// Warning timeouts are checked after a process exits; the 1ms threshold is exceeded by process startup.
+        /// Project E stays alive until killed or until a 10-minute safety timer expires, so a missing timeout fails
+        /// the assertions instead of hanging indefinitely.
+        /// </remarks>
         [Fact]
         public void JavaScriptPipTimeoutForDifferentProjects()
         {
-            var config = Build(timeouts: "[{warningTimeout: '500', projectSelector: ['@ms/project-B', '@ms/project-C']}, {warningTimeout: '500ms', projectSelector: ['@ms/project-D']}, {timeout: '500', projectSelector: ['@ms/project-E']}]")
-                .AddJavaScriptProject("@ms/project-A", "src/A", "setTimeout(function(){console.log('sleep over!')}, 1000)")
-                .AddJavaScriptProject("@ms/project-B", "src/B", "setTimeout(function(){console.log('sleep over!')}, 1000)")
-                .AddJavaScriptProject("@ms/project-C", "src/C", "setTimeout(function(){console.log('sleep over!')}, 1000)")
-                .AddJavaScriptProject("@ms/project-D", "src/D", "setTimeout(function(){console.log('sleep over!')}, 1000)")
-                .AddJavaScriptProject("@ms/project-E", "src/E", "setTimeout(function(){console.log('sleep over!')}, 1000)")
+            const string QuickProject = "console.log('done')";
+            const string HangingProject = "setTimeout(function(){}, 10 * 60 * 1000)";
+
+            var config = Build(timeouts: "[{warningTimeout: '1', projectSelector: ['@ms/project-B', '@ms/project-C']}, {warningTimeout: '1ms', projectSelector: ['@ms/project-D']}, {timeout: '500ms', projectSelector: ['@ms/project-E']}]")
+                .AddJavaScriptProject("@ms/project-A", "src/A", QuickProject)
+                .AddJavaScriptProject("@ms/project-B", "src/B", QuickProject)
+                .AddJavaScriptProject("@ms/project-C", "src/C", QuickProject)
+                .AddJavaScriptProject("@ms/project-D", "src/D", QuickProject)
+                .AddJavaScriptProject("@ms/project-E", "src/E", HangingProject)
                 .PersistSpecsAndGetConfiguration();
 
             var engineResult = RunRushProjects(config, new[] {
@@ -155,7 +120,6 @@ namespace Test.BuildXL.FrontEnd.Rush
             Assert.False(engineResult.IsSuccess);
             // Let's do some basic graph validations
             var processes = engineResult.EngineState.PipGraph.RetrievePipsOfType(global::BuildXL.Pips.Operations.PipType.Process).ToList();
-            // There should be two process pips
             Assert.Equal(5, processes.Count);
 
             // There should be 3 PipProcessTookTooLongWarning logged
@@ -164,15 +128,15 @@ namespace Test.BuildXL.FrontEnd.Rush
             AssertErrorEventLogged(global::BuildXL.Processes.Tracing.LogEventId.PipProcessTookTooLongError, 1);
         }
 
+        // Malformed duration variants are covered by CommandLineUtilitiesTests.ParseTimeToMsOption.
+        // This test only verifies that a parse failure is reported by the JavaScript resolver.
         [Theory]
         [InlineData("233a")]
-        [InlineData("233mm")]
-        [InlineData("233msh")]
         public void JavaScriptInvalidPipTimeout(string timeoutDuration)
         {
             var config = Build(timeouts: $"[{{timeout: '{timeoutDuration}', projectSelector: ['@ms/project-B']}}]")
-                .AddJavaScriptProject("@ms/project-A", "src/A", "setTimeout(function(){console.log('sleep over!')}, 1000)")
-                .AddJavaScriptProject("@ms/project-B", "src/B", "setTimeout(function(){console.log('sleep over!')}, 1000)")
+                .AddJavaScriptProject("@ms/project-A", "src/A", "console.log('done')")
+                .AddJavaScriptProject("@ms/project-B", "src/B", "console.log('done')")
                 .PersistSpecsAndGetConfiguration();
 
             var engineResult = RunRushProjects(config, new[] {
@@ -239,10 +203,7 @@ namespace Test.BuildXL.FrontEnd.Rush
             AssertLogContains(false, "Storing pip graph descriptor to cache: Status: Success");
 
             // The second build should fetch and reuse the graph from the cache
-            engineResult = RunRushProjects(
-                config, 
-                new[] {("src/A", "@ms/project-A")},
-                testCache);
+            engineResult = RunEngine(config, testCache);
 
             Assert.True(engineResult.IsSuccess);
 
@@ -287,10 +248,7 @@ namespace Test.BuildXL.FrontEnd.Rush
             // Change the environment variable. Since we overrode the value, the second
             // build should fetch and reuse the graph from the cache
             Environment.SetEnvironmentVariable("Test", "3");
-            engineResult = RunRushProjects(
-                config,
-                new[] { ("src/A", "@ms/project-A") },
-                testCache);
+            engineResult = RunEngine(config, testCache);
             Assert.True(engineResult.IsSuccess);
 
             AssertInformationalEventLogged(global::BuildXL.FrontEnd.Core.Tracing.LogEventId.FrontEndStartEvaluateValues, count: 0);
@@ -330,10 +288,7 @@ namespace Test.BuildXL.FrontEnd.Rush
 
             Environment.SetEnvironmentVariable("Test", "modifiedValue");
 
-            engineResult = RunRushProjects(
-                config,
-                new[] { ("src/A", "@ms/project-A") },
-                testCache);
+            engineResult = RunEngine(config, testCache);
 
             Assert.True(engineResult.IsSuccess);
 
@@ -400,10 +355,7 @@ namespace Test.BuildXL.FrontEnd.Rush
             // Delete the created directory and run from cache
             FileUtilities.DeleteDirectoryContents(intermediateDir, deleteRootDirectory: true);
 
-            engineResult = RunRushProjects(
-                config,
-                new[] { ("src/A", "@ms/project-A") },
-                testCache);
+            engineResult = RunEngine(config, testCache);
 
             // The result should have preserved casing
             Assert.True(engineResult.IsSuccess);

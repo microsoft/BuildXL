@@ -28,17 +28,11 @@ namespace Test.BuildXL.FrontEnd.Rush
         [InlineData("[{command: '', extraArguments: [undefined]}]")]
         public void InvalidCustomRushCommands(string customCommands)
         {
-            var config = Build(customRushCommands: customCommands)
-                .AddJavaScriptProject("@ms/project-A", "src/A")
-                .PersistSpecsAndGetConfiguration();
-
-            var result = RunRushProjects(config, new[] {
-                ("src/A", "@ms/project-A")
-            });
+            var result = RunRushResolverValidation(Build(customRushCommands: customCommands));
 
             Assert.False(result.IsSuccess);
-
             AssertErrorEventLogged(LogEventId.InvalidResolverSettings);
+            AssertLogContains(true, "A non-empty custom command name must be defined.");
         }
 
         [Fact]

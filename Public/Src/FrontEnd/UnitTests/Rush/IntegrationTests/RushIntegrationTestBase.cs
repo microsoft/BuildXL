@@ -255,6 +255,14 @@ namespace Test.BuildXL.FrontEnd.Rush
                     defaultQualifier));
         }
 
+        protected BuildXLEngineResult RunRushResolverValidation(SpecEvaluationBuilder builder)
+        {
+            // Resolver validation only checks that rush.json exists.
+            var config = builder.AddFile("rush.json", "{}").PersistSpecsAndGetConfiguration();
+            ((UnsafeSandboxConfiguration)config.Sandbox.UnsafeSandboxConfiguration).EnableFullReparsePointResolving = false;
+            return RunEngine(config);
+        }
+
         protected BuildXLEngineResult RunRushProjects(
             ICommandLineConfiguration config,
             (string, string)[] rushPathAndProjectNames,

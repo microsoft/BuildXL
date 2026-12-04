@@ -24,13 +24,7 @@ namespace Test.BuildXL.FrontEnd.Rush
         [InlineData("[{symbolName: 'dup', content: []}, {symbolName: 'dup', content: []}]")]
         public void InvalidRushExportsSettings(string rushExports)
         {
-            var config = Build(rushExports: rushExports)
-                .AddJavaScriptProject("@ms/project-A", "src/A")
-                .PersistSpecsAndGetConfiguration();
-
-            var result = RunRushProjects(config, new[] {
-                ("src/A", "@ms/project-A")
-            });
+            var result = RunRushResolverValidation(Build(rushExports: rushExports));
 
             Assert.False(result.IsSuccess);
             AssertErrorEventLogged(LogEventId.InvalidResolverSettings);
@@ -74,13 +68,7 @@ namespace Test.BuildXL.FrontEnd.Rush
         [Fact]
         public void InvalidExportSymbolIsFlagged()
         {
-            var config = Build(rushExports: "[{symbolName: 'invalid-symbol', content: []}]")
-               .AddJavaScriptProject("@ms/project-A", "src/A")
-               .PersistSpecsAndGetConfiguration();
-
-            var result = RunRushProjects(config, new[] {
-                ("src/A", "@ms/project-A")
-            });
+            var result = RunRushResolverValidation(Build(rushExports: "[{symbolName: 'invalid-symbol', content: []}]"));
 
             // When the configuration cannot be interpreted, a null result os how the test infrastructure manifests it
             Assert.Null(result);

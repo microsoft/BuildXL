@@ -29,16 +29,9 @@ namespace Test.BuildXL.FrontEnd.Rush
         [InlineData("[{commandName: 'build-and-test', commands: ['build', 'test'], dependsOn:[]}, {commandName: 'prebuild', commands: ['build-and-test'], dependsOn:[]}]", LogEventId.JavaScriptCommandGroupCanOnlyContainRegularCommands)]
         public void InvalidGroupCommands(string executeCommand, LogEventId expectedErrorCode)
         {
-            var config = Build(executeCommands: executeCommand)
-                .AddJavaScriptProject("@ms/project-A", "src/A")
-                .PersistSpecsAndGetConfiguration();
-
-            var result = RunRushProjects(config, new[] {
-                ("src/A", "@ms/project-A")
-            });
+            var result = RunRushResolverValidation(Build(executeCommands: executeCommand));
 
             Assert.False(result.IsSuccess);
-
             AssertErrorEventLogged(expectedErrorCode);
         }
 

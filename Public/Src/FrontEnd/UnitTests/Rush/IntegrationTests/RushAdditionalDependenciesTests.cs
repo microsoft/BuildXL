@@ -215,13 +215,7 @@ namespace Test.BuildXL.FrontEnd.Rush
         [InlineData("[{dependencies:[], dependents: undefined}]")]
         public void ValidateMalformedAdditionalDependencies(string additionalDependencies)
         {
-            var config = Build(additionalDependencies: additionalDependencies)
-                .AddJavaScriptProject("@ms/project-A", "src/A")
-                .PersistSpecsAndGetConfiguration();
-
-            var result = RunRushProjects(config, new[] {
-                ("src/A", "@ms/project-A"),
-            });
+            var result = RunRushResolverValidation(Build(additionalDependencies: additionalDependencies));
 
             Assert.False(result.IsSuccess);
             AssertErrorEventLogged(LogEventId.InvalidResolverSettings);

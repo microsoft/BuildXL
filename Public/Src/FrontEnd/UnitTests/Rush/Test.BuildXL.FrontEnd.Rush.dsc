@@ -42,7 +42,6 @@ namespace Test.Rush {
             },
             parallelGroups: [
                  "BxlRushConfigurationTests",
-                 "RushCustomCommandsTests",
                  "RushExecuteTests",
                  "RushExecuteCommandGroupTests",
                  "RushExportsTests",

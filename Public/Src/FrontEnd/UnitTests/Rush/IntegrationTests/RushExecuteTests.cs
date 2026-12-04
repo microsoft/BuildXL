@@ -34,7 +34,7 @@ namespace Test.BuildXL.FrontEnd.Rush
                        {command: 'test', dependsOn: [{kind: 'local', command: 'build'}]}]", LogEventId.CycleInJavaScriptCommands)]
         public void InvalidRushCommands(string commands, LogEventId expectedLogEventId)
         {
-            var engineResult = BuildDummyWithCommands(commands);
+            var engineResult = RunRushResolverValidation(Build(executeCommands: commands));
             Assert.False(engineResult.IsSuccess);
 
             AssertErrorEventLogged(expectedLogEventId);

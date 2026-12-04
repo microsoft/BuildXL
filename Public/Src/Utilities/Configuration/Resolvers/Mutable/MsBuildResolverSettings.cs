@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Collections.Generic;
+using System.Linq;
 using BuildXL.Utilities.Configuration.Resolvers;
 using BuildXL.Utilities.Core;
 
@@ -56,6 +57,8 @@ namespace BuildXL.Utilities.Configuration.Mutable
             ChildProcessesToBreakawayFromSandbox = resolverSettings.ChildProcessesToBreakawayFromSandbox;
             AllowedSurvivingChildProcesses = resolverSettings.AllowedSurvivingChildProcesses;
             EnableProjectGraphVerboseLogging = resolverSettings.EnableProjectGraphVerboseLogging;
+            Exports = resolverSettings.Exports;
+            AdditionalDependencies = resolverSettings.AdditionalDependencies?.Select(additionalDependency => new MsBuildDependency(additionalDependency, pathRemapper)).ToList();
         }
 
         /// <inheritdoc/>
@@ -146,5 +149,11 @@ namespace BuildXL.Utilities.Configuration.Mutable
 
         /// <inheritdoc />
         public bool? EnableProjectGraphVerboseLogging { get; set; }
+
+        /// <inheritdoc />
+        public IReadOnlyList<IMsBuildExport> Exports { get; set; }
+
+        /// <inheritdoc />
+        public IReadOnlyList<IMsBuildDependency> AdditionalDependencies { get; set; }
     }
 }

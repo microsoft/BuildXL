@@ -69,39 +69,41 @@ namespace Test.BuildXL.FrontEnd.MsBuild
             Assert.True(result.EngineState.PipGraph.IsReachableFrom(projARelease.PipId.ToNodeId(), projBRelease.PipId.ToNodeId()));
         }
 
-        [Theory]
-        [InlineData("configuration: \"debug\"", true)]
-        [InlineData("configuration: \"release\"", true)]
-        [InlineData("", false)]
-        [InlineData("configuration: \"any\"", false)]
-        [InlineData("noconfiguration: \"debug\"", false)]
-        public void ProjectReferenceAccountsForQualifier(string withQualifier, bool expectSuccess)
+        [Fact]
+        public void ExportedValuesAreLabeledWithTheirQualifier()
         {
-            // Let's create a sibling DScript resolver that references an MSBuild project with a designated qualifier
-            var config = Build(siblingResolver: @"
-{
-    name: ""SiblingDScript"",
-    kind: ""DScript"",
-    modules: [
-                {moduleName: ""test"", projects: [f`dscript-project.dsc`]}
-    ]
-}")
+            // The same project is scheduled once per requested qualifier. A sibling DScript resolver that doesn't declare any qualifier consumes the exported value
+            // and has to be able to tell the project instances apart
+            var config = Build(exports: "[{symbolName: 'projects', content: ['A']}]", siblingResolver: DScriptConsumerResolver)
                 .AddSpec(R("A.proj"), CreateHelloWorldProject())
-                .AddSpec(R("dscript-project.dsc"), $@"
+                .AddSpec(R(DScriptConsumerSpec), @"
 import * as test from ""Test"";
 
-const projA = test.withQualifier({{{withQualifier}}}).A;
+const instances = test.projects.get(p`A.proj`);
+const assertion1 = Contract.assert(instances.length === 2);
+
+const debug = instances.filter(instance => instance.requestedQualifier.get(""configuration"") === ""debug"");
+const release = instances.filter(instance => instance.requestedQualifier.get(""configuration"") === ""release"");
+const assertion2 = Contract.assert(debug.length === 1 && release.length === 1);
+
+// The global properties of an instance include the ones of its qualifier
+const assertion3 = Contract.assert(debug[0].globalProperties.get(""configuration"") === ""debug"");
+const assertion4 = Contract.assert(release[0].globalProperties.get(""configuration"") === ""release"");
+
+// Each instance exposes the outputs of its own pip
+const assertion5 = Contract.assert(debug[0].outputs.getOutputDirectories().length > 0);
+const assertion6 = Contract.assert(release[0].outputs.getOutputDirectories().length > 0);
+
+// The built-in 'all' value contains the same instances
+const assertion7 = Contract.assert(test.all.get(p`A.proj`).length === 2);
 ")
                 .PersistSpecsAndGetConfiguration();
 
             var result = RunEngineWithConfigAndRequestedQualifiers(config, new List<string> { "configuration=debug", "configuration=release" });
-            Assert.Equal(expectSuccess, result.IsSuccess);
+            Assert.True(result.IsSuccess);
 
-            // If we expect failure, it should be due to not finding the project for the qualifier
-            if (!expectSuccess)
-            {
-                AssertErrorEventLogged(global::BuildXL.FrontEnd.MsBuild.Tracing.LogEventId.CannotFindProjectForQualifier);
-            }
+            // Consuming the exports does not schedule anything: there is exactly one process per requested qualifier
+            Assert.Equal(2, result.EngineState.PipGraph.RetrievePipsOfType(PipType.Process).Count());
         }
 
         #region Helper

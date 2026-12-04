@@ -39,7 +39,12 @@ namespace BuildXL.FrontEnd.MsBuild.Tracing
         GraphBuilderFilesAreNotRemoved = 11423,
         LeafProjectIsNotSpecifyingTheProjectReferenceProtocol = 11424,
         ProjectPredictedTargetsAlsoContainDefaultTargets = 11425,
-        CannotFindProjectForQualifier = 11426,
-        AmbiguousQualifierReferenceForProject = 11427
+        // Was: CannotFindProjectForQualifier = 11426,
+        // Was: AmbiguousQualifierReferenceForProject = 11427,
+        SpecifiedProjectForExportDoesNotExist = 11428,
+        RequestedExportIsNotPresent = 11429,
+        SpecifiedExportIsAReservedName = 11430,
+        InvalidRegexInProjectSelector = 11431,
+        AdditionalDependencyEvaluatedToUndefined = 11432,
     }
 }

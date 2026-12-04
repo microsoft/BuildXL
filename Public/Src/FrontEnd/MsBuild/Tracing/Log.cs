@@ -267,23 +267,53 @@ namespace BuildXL.FrontEnd.MsBuild.Tracing
         public abstract void GraphBuilderFilesAreNotRemoved(LoggingContext context, string graphFile, string arguments);
 
         [GeneratedEvent(
-            (ushort)LogEventId.CannotFindProjectForQualifier,
+            (ushort)LogEventId.SpecifiedProjectForExportDoesNotExist,
             EventGenerators = EventGenerators.LocalOnly,
             EventLevel = Level.Error,
-            Message = "Reference to project with path '{path}' requested qualifier {requestedQualifier}. However, it does not match any of the available ones: {availableQualifiers}. You can specify the qualifier with e.g. 'withQualifier({{configuration: release}})' expression to reference the appropriate one.",
+            Message = EventConstants.LabeledProvenancePrefix + "The specified content for export symbol '{exportSymbol}' does not contain any valid project. Selector: '{selector}'.",
             EventTask = (ushort)Tasks.Engine,
             EventOpcode = (byte)Tasks.Parser,
-            Keywords = (int)(Keywords.UserMessage | Keywords.Diagnostics | Keywords.UserError))]
-        public abstract void CannotFindProjectForQualifier(LoggingContext context, string path, string requestedQualifier, string availableQualifiers);
+            Keywords = (int)(Keywords.UserMessage | Keywords.UserError))]
+        public abstract void SpecifiedProjectForExportDoesNotExist(LoggingContext context, Location location, string exportSymbol, string selector);
 
         [GeneratedEvent(
-            (ushort)LogEventId.AmbiguousQualifierReferenceForProject,
+            (ushort)LogEventId.RequestedExportIsNotPresent,
             EventGenerators = EventGenerators.LocalOnly,
-            EventLevel = Level.Error,
-            Message = "Reference to project with path '{path}' requested qualifier {requestedQualifier}. However, it is ambiguous since there are multiple available that match: {availableQualifiers}. You can specify the qualifier with e.g. 'withQualifier({{configuration: release}})' to disambiguate.",
+            EventLevel = Level.Verbose,
+            Message = EventConstants.LabeledProvenancePrefix + "Export symbol '{symbol}' specifies project '{projectPath}' as part of its content, but the project has not been scheduled.",
             EventTask = (ushort)Tasks.Engine,
             EventOpcode = (byte)Tasks.Parser,
-            Keywords = (int)(Keywords.UserMessage | Keywords.Diagnostics | Keywords.UserError))]
-        public abstract void AmbiguousQualifierReferenceForProject(LoggingContext context, string path, string requestedQualifier, string availableQualifiers);
+            Keywords = (int)(Keywords.UserMessage | Keywords.Diagnostics))]
+        public abstract void RequestedExportIsNotPresent(LoggingContext context, Location location, string symbol, string projectPath);
+
+        [GeneratedEvent(
+            (ushort)LogEventId.SpecifiedExportIsAReservedName,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Error,
+            Message = EventConstants.LabeledProvenancePrefix + "The specified symbol '{symbol}' is a reserved name.",
+            EventTask = (ushort)Tasks.Engine,
+            EventOpcode = (byte)Tasks.Parser,
+            Keywords = (int)(Keywords.UserMessage | Keywords.UserError))]
+        public abstract void SpecifiedExportIsAReservedName(LoggingContext context, Location location, string symbol);
+
+        [GeneratedEvent(
+            (ushort)LogEventId.InvalidRegexInProjectSelector,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Error,
+            Message = EventConstants.LabeledProvenancePrefix + "Invalid regular expression in project selector: {selector}. Failure: {failure}",
+            EventTask = (ushort)Tasks.Engine,
+            EventOpcode = (byte)Tasks.Parser,
+            Keywords = (int)(Keywords.UserMessage | Keywords.UserError))]
+        public abstract void InvalidRegexInProjectSelector(LoggingContext context, Location location, string selector, string failure);
+
+        [GeneratedEvent(
+            (ushort)LogEventId.AdditionalDependencyEvaluatedToUndefined,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Warning,
+            Message = EventConstants.LabeledProvenancePrefix + "The expression '{expression}' of an MSBuild additional dependency evaluated to 'undefined', so it is ignored.",
+            EventTask = (ushort)Tasks.Engine,
+            EventOpcode = (byte)Tasks.Parser,
+            Keywords = (int)(Keywords.UserMessage | Keywords.Diagnostics))]
+        public abstract void AdditionalDependencyEvaluatedToUndefined(LoggingContext context, Location location, string expression);
     }
 }

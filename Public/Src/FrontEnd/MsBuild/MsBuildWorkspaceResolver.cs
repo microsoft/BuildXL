@@ -21,6 +21,7 @@ using BuildXL.Utilities.Collections;
 using BuildXL.Utilities.Configuration;
 using BuildXL.Utilities.Configuration.Mutable;
 using Newtonsoft.Json;
+using TypeScript.Net.DScript;
 using TypeScript.Net.Types;
 using static BuildXL.Utilities.Core.FormattableStringEx;
 
@@ -60,61 +61,313 @@ namespace BuildXL.FrontEnd.MsBuild
         public override string Kind => KnownResolverKind.MsBuildResolverKind;
 
         /// <summary>
-        /// Exposes a collection with all output directories as a value for other resolvers to consume
+        /// The name of the built-in export that contains all the scheduled project instances
+        /// </summary>
+        internal const string AllProjectsExportName = "all";
+
+        /// <summary>
+        /// The path of the virtual DScript spec that declares the module's exports.
+        /// </summary>
+        public AbsolutePath ExportsFile { get; private set; }
+
+        /// <summary>
+        /// The path of the virtual DScript spec that holds the lazy expressions of the additional dependencies. It is only part of the module if there are any.
+        /// </summary>
+        public AbsolutePath LazyEvaluationsFile { get; private set; }
+
+        /// <summary>
+        /// Mapping between the lazy expressions specified in the resolver configuration and their corresponding statements in <see cref="LazyEvaluationsFile"/>
+        /// </summary>
+        public IReadOnlyDictionary<IVariableStatement, ILazyEval> LazyEvaluationStatementMapping { get; private set; }
+
+        /// <summary>
+        /// The additional dependencies that apply to each project instance
+        /// </summary>
+        /// <remarks>
+        /// Lazy expressions can only be evaluated after the workspace is constructed, so the resolver turns these dependencies into inputs of each project instance.
+        /// </remarks>
+        public IReadOnlyDictionary<ProjectWithPredictions<AbsolutePath>, IReadOnlyCollection<IMsBuildDependency>> AdditionalDependenciesPerProject { get; private set; } =
+            CollectionUtilities.EmptyDictionary<ProjectWithPredictions<AbsolutePath>, IReadOnlyCollection<IMsBuildDependency>>();
+
+        /// <summary>
+        /// Creates empty source files for all MSBuild projects, with the exception of the special 'exports' file, where
+        /// all required top-level exports go, and the 'lazy evaluations' file, where the expressions of the additional dependencies go
         /// </summary>
         protected override SourceFile DoCreateSourceFile(AbsolutePath path)
         {
+            if (path == LazyEvaluationsFile)
+            {
+                return CreateLazyEvaluationsFile(path);
+            }
+
             var sourceFile = SourceFile.Create(path.ToString(Context.PathTable));
 
-            string projectIdentifier = GetIdentifierForProject(path);
-
-            // TODO: factor out common logic into utility functions, we are duplicating
-            // code that can be found on the download resolver
-
-            // A value representing all output directories of the project
-            // TODO: No MSBuild-specific logic
-            var outputDeclaration = new VariableDeclaration(projectIdentifier, Identifier.CreateUndefined(), new ArrayTypeNode { ElementType = new TypeReferenceNode("SharedOpaqueDirectory") });
-            outputDeclaration.Flags |= NodeFlags.Export | NodeFlags.Public | NodeFlags.ScriptPublic;
-            outputDeclaration.Pos = 1;
-            outputDeclaration.End = 2;
-
-            // Final source file looks like
-            //   @@public export outputs: SharedOpaqueDirectory[] = undefined;
-            // The 'undefined' part is not really important here. The value at runtime has its own special handling in the resolver.
-            sourceFile.Statements.Add(new VariableStatement()
-            {
-                DeclarationList = new VariableDeclarationList(
-                        NodeFlags.Const,
-                        outputDeclaration)
-            });
-
-            // Needed for the binder to recurse.
-            sourceFile.ExternalModuleIndicator = sourceFile;
-            sourceFile.SetLineMap(new[] { 0, 2 });
+            // We consider all files to be DScript files, even though the extension might not be '.proj'
+            // And additionally, we consider them to be external modules, so exported stuff is interpreted appropriately
+            // by the type checker
             sourceFile.OverrideIsScriptFile = true;
+            sourceFile.ExternalModuleIndicator = sourceFile;
+
+            // If we need to generate the exports file, add all specified export symbols
+            PopulateExportsFileIfNeeded(path, sourceFile);
+
+            return sourceFile;
+        }
+
+        private void PopulateExportsFileIfNeeded(AbsolutePath path, SourceFile sourceFile)
+        {
+            if (path != ExportsFile)
+            {
+                return;
+            }
+
+            // By forcing the default qualifier declaration to be in the exports file, we save us the work
+            // to register all specs as corresponding uninstantiated modules (since otherwise the default qualifier
+            // is placed on a random spec in the module, and we have to account for that randomness).
+            // Exported values are not qualifier dependent: the project instances of all the requested qualifiers are exposed, each of them labeled
+            // with the qualifier it was scheduled for.
+            sourceFile.AddDefaultQualifierDeclaration();
+
+            // For each exported symbol, add a top-level value with type Map<Path, MsBuildProjectInstance[]>.
+            // The initializer value is defined as 'undefined', but that's not really important
+            // since the evaluation of these symbols is customized in the resolver
+            int pos = 1;
+            foreach (var export in ComputedProjectGraph.Result.Exports)
+            {
+                // The type nodes need pos and end set, otherwise the type checker believes they are missing nodes
+                var keyType = new TypeReferenceNode("Path");
+                keyType.TypeName.Pos = pos;
+                keyType.TypeName.End = pos + 1;
+
+                var instanceType = new TypeReferenceNode("MsBuildProjectInstance");
+                instanceType.TypeName.Pos = pos;
+                instanceType.TypeName.End = pos + 1;
+
+                var valueType = new ArrayTypeNode { ElementType = instanceType, Pos = pos, End = pos + 1 };
+
+                var mapType = new TypeReferenceNode("Map");
+                mapType.TypeName.Pos = pos;
+                mapType.TypeName.End = pos + 1;
+                mapType.TypeArguments = NodeArray.Create<ITypeNode>(keyType, valueType);
+
+                // Each symbol is added at position (start,end) = (n, n+1), with n starting in 1 for the first symbol
+                FrontEndUtilities.AddExportToSourceFile(
+                    sourceFile,
+                    export.FullSymbol.ToString(Context.SymbolTable),
+                    mapType,
+                    pos,
+                    pos + 1);
+                pos += 2;
+            }
+
+            // As if all declarations happened on the same line
+            sourceFile.SetLineMap(new[] { 0, Math.Max(pos - 2, 2) });
+        }
+
+        /// <summary>
+        /// The type that the lazy expressions of the additional dependencies are checked against: a file, a directory, or an array of them
+        /// </summary>
+        /// <remarks>
+        /// The expected type that the configuration conversion infers for each lazy expression is not used, because for 'additionalDependencies'
+        /// the type checker resolves to the declaration of the JavaScript resolvers, which does not allow arrays.
+        /// </remarks>
+        private const string LazyEvaluationType = "File | StaticDirectory | (File | StaticDirectory)[]";
+
+        /// <summary>
+        /// Creates a source file with a declaration for each lazy expression of the additional dependencies.
+        /// The expressions are validated by the type checker as part of the workspace, and evaluated by the resolver afterwards.
+        /// </summary>
+        private SourceFile CreateLazyEvaluationsFile(AbsolutePath path)
+        {
+            var lazyEvaluations = GetLazyEvaluations().ToArray();
+
+            // For each lazy expression, add a variable declaration with the shape
+            // const lazyN : expectedType = (lazyExpression);
+            // In this way we validate the provided expression is legit and compatible with the expected type
+            var sb = new StringBuilder();
+            for (int i = 0; i < lazyEvaluations.Length; i++)
+            {
+                sb.AppendLine(CreateLazyEvaluationDeclaration(i, lazyEvaluations[i].Expression));
+            }
+
+            if (!FrontEndUtilities.TryParseSourceFile(Context, path, sb.ToString(), out var sourceFile))
+            {
+                // The parse errors make the workspace fail to be constructed, so there is nothing to map
+                return sourceFile;
+            }
+
+            // All the statements of the file are variable declarations, one for each lazy expression
+            var statementMapping = new Dictionary<IVariableStatement, ILazyEval>(lazyEvaluations.Length);
+            for (int i = 0; i < lazyEvaluations.Length; i++)
+            {
+                statementMapping[(IVariableStatement)sourceFile.Statements[i]] = lazyEvaluations[i];
+            }
+
+            LazyEvaluationStatementMapping = statementMapping;
 
             return sourceFile;
         }
 
         /// <summary>
-        /// Returns a DScript identifier to be used to represent the outputs of a project
+        /// The declaration of the lazy evaluations file for the lazy expression at the given index
         /// </summary>
         /// <remarks>
-        /// TODO: for now we just return an underscore flattened name that is built using the relative path of the project
-        /// from the root. Consider returning a more human-readable name that avoids duplicates.
+        /// The parentheses keep the expression from ending the declaration early (e.g. with a trailing ';'). The new line before the closing one
+        /// keeps a trailing line comment in the expression from commenting it out.
         /// </remarks>
-        internal string GetIdentifierForProject(AbsolutePath projectPath)
-        {
-            var success = ResolverSettings.RootTraversal.TryGetRelative(Context.PathTable, projectPath, out RelativePath path);
-            Contract.Assert(success);
+        private static string CreateLazyEvaluationDeclaration(int index, string expression) => $"const lazy{index} : {LazyEvaluationType} = ({expression}\n);";
 
-            string shortName = path.RemoveExtension(Context.StringTable).ToString(Context.StringTable);
-            
-            return shortName
-                .Replace('.', '_')
-                .Replace('/', '_')
-                .Replace('\\', '_')
-                .Replace('-', '_');
+        /// <summary>
+        /// Whether a lazy expression of the additional dependencies is a single expression, so it becomes exactly one declaration of the lazy evaluations file
+        /// </summary>
+        internal static bool IsSingleExpression(BuildXL.FrontEnd.Sdk.FrontEndContext context, AbsolutePath path, string expression)
+        {
+            // A single statement can still declare more than one variable (e.g. "a), other = (b"), and only the first one is evaluated
+            return FrontEndUtilities.TryParseSourceFile(context, path, CreateLazyEvaluationDeclaration(0, expression), out var sourceFile)
+                && sourceFile.Statements.Count == 1
+                && sourceFile.Statements[0] is IVariableStatement variableStatement
+                && variableStatement.DeclarationList.Declarations.Count == 1;
+        }
+
+        /// <summary>
+        /// All the lazy expressions of the additional dependencies, in declaration order
+        /// </summary>
+        private IEnumerable<ILazyEval> GetLazyEvaluations() => (ResolverSettings.AdditionalDependencies ?? CollectionUtilities.EmptyArray<IMsBuildDependency>())
+            .SelectMany(additionalDependency => additionalDependency.Dependencies)
+            .Select(dependency => dependency.GetValue())
+            .OfType<ILazyEval>();
+
+        /// <summary>
+        /// Collects the additional dependencies that apply to each project instance
+        /// </summary>
+        private bool TryResolveAdditionalDependencies(ProjectGraphWithPredictions<AbsolutePath> projectGraph)
+        {
+            if (ResolverSettings.AdditionalDependencies == null)
+            {
+                return true;
+            }
+
+            var projectSelector = new MsBuildProjectSelector(projectGraph.ProjectNodes, ResolverSettings.RootTraversal, Context.PathTable);
+            var dependenciesPerProject = new Dictionary<ProjectWithPredictions<AbsolutePath>, HashSet<IMsBuildDependency>>();
+
+            foreach (var additionalDependency in ResolverSettings.AdditionalDependencies)
+            {
+                foreach (var dependent in additionalDependency.Dependents)
+                {
+                    if (!projectSelector.TryGetMatches(dependent, out var selectedProjects, out var failure))
+                    {
+                        Tracing.Logger.Log.InvalidRegexInProjectSelector(
+                            Context.LoggingContext,
+                            ResolverSettings.Location(Context.PathTable),
+                            dependent.GetValue().ToString(),
+                            failure);
+
+                        return false;
+                    }
+
+                    foreach (var selectedProject in selectedProjects)
+                    {
+                        if (!selectedProject.CanBeScheduled())
+                        {
+                            // The project has no targets to execute, so no pip will be scheduled for it
+                            continue;
+                        }
+
+                        if (!dependenciesPerProject.TryGetValue(selectedProject, out var dependencies))
+                        {
+                            dependencies = new HashSet<IMsBuildDependency>();
+                            dependenciesPerProject.Add(selectedProject, dependencies);
+                        }
+
+                        dependencies.Add(additionalDependency);
+                    }
+                }
+            }
+
+            AdditionalDependenciesPerProject = dependenciesPerProject.ToDictionary(
+                kvp => kvp.Key,
+                kvp => (IReadOnlyCollection<IMsBuildDependency>)kvp.Value);
+
+            return true;
+        }
+
+        /// <summary>
+        /// Collects all the project instances that need to be part of the specified exports
+        /// </summary>
+        private bool TryResolveExports(ProjectGraphWithPredictions<AbsolutePath> projectGraph, out IReadOnlyCollection<ResolvedMsBuildExport> resolvedExports)
+        {
+            var exports = new List<ResolvedMsBuildExport>();
+            resolvedExports = exports;
+
+            // Add a baked-in 'all' symbol, with all the project instances that can be scheduled
+            exports.Add(new ResolvedMsBuildExport(
+                FullSymbol.Create(Context.SymbolTable, AllProjectsExportName),
+                projectGraph.ProjectNodes.Where(project => project.CanBeScheduled()).ToList()));
+
+            if (ResolverSettings.Exports == null)
+            {
+                return true;
+            }
+
+            var projectSelector = new MsBuildProjectSelector(projectGraph.ProjectNodes, ResolverSettings.RootTraversal, Context.PathTable);
+
+            foreach (var export in ResolverSettings.Exports)
+            {
+                var projectsForSymbol = new List<ProjectWithPredictions<AbsolutePath>>();
+                var alreadyAdded = new HashSet<ProjectWithPredictions<AbsolutePath>>();
+
+                foreach (var selector in export.Content)
+                {
+                    if (!projectSelector.TryGetMatches(selector, out var selectedProjects, out var failure))
+                    {
+                        Tracing.Logger.Log.InvalidRegexInProjectSelector(
+                            Context.LoggingContext,
+                            ResolverSettings.Location(Context.PathTable),
+                            selector.GetValue().ToString(),
+                            failure);
+
+                        return false;
+                    }
+
+                    // AllowEmpty should default to false. Skip flagging an empty selection as an error if the export explicitly allows it.
+                    if (export.AllowEmpty != true && selectedProjects.Count == 0)
+                    {
+                        Tracing.Logger.Log.SpecifiedProjectForExportDoesNotExist(
+                            Context.LoggingContext,
+                            ResolverSettings.Location(Context.PathTable),
+                            export.SymbolName.ToString(Context.SymbolTable),
+                            selector.GetValue().ToString());
+
+                        return false;
+                    }
+
+                    foreach (var selectedProject in selectedProjects)
+                    {
+                        if (!selectedProject.CanBeScheduled())
+                        {
+                            // The project is there but it has no targets to execute, so no pip is going to be scheduled for it.
+                            // Just log an informational message here
+                            Tracing.Logger.Log.RequestedExportIsNotPresent(
+                                Context.LoggingContext,
+                                ResolverSettings.Location(Context.PathTable),
+                                export.SymbolName.ToString(Context.SymbolTable),
+                                selectedProject.FullPath.ToString(Context.PathTable));
+
+                            continue;
+                        }
+
+                        // Several selectors may select the same project instance
+                        if (alreadyAdded.Add(selectedProject))
+                        {
+                            projectsForSymbol.Add(selectedProject);
+                        }
+                    }
+                }
+
+                exports.Add(new ResolvedMsBuildExport(export.SymbolName, projectsForSymbol));
+            }
+
+            return true;
         }
 
         /// <inheritdoc/>
@@ -244,11 +497,39 @@ namespace BuildXL.FrontEnd.MsBuild
 
             ProjectGraphWithPredictions<AbsolutePath> projectGraph = projectGraphResult.Result;
 
+            if (!TryResolveExports(projectGraph, out var exports))
+            {
+                // Specific error should have been logged
+                return new MsBuildGraphConstructionFailure(ResolverSettings, Context.PathTable);
+            }
+
+            if (!TryResolveAdditionalDependencies(projectGraph))
+            {
+                // Specific error should have been logged
+                return new MsBuildGraphConstructionFailure(ResolverSettings, Context.PathTable);
+            }
+
             // The module contains all project files that are part of the graph
             var projectFiles = new HashSet<AbsolutePath>();
             foreach (ProjectWithPredictions<AbsolutePath> node in projectGraph.ProjectNodes)
             {
                 projectFiles.Add(node.FullPath);
+            }
+
+            // Keep the virtual spec in the frontend output area, separate from source specs.
+            // Hash the original module name so distinct names that sanitize to the same filename stay distinct.
+            var exportsFileName = PipConstructionUtilities.ComputeSha256(ResolverSettings.ModuleName) + ".dsc";
+            ExportsFile = Configuration.Layout.FrontEndDirectory
+                .Combine(Context.PathTable, "MsBuildExports")
+                .Combine(Context.PathTable, exportsFileName);
+            projectFiles.Add(ExportsFile);
+
+            // The lazy evaluations spec is only added when there are lazy expressions, so other builds are not affected.
+            // It is placed under the root of the resolver, so relative paths in the expressions are relative to it.
+            if (GetLazyEvaluations().Any())
+            {
+                LazyEvaluationsFile = ResolverSettings.Root.Combine(Context.PathTable, $"lazyEvals.{PipConstructionUtilities.ComputeSha256(ResolverSettings.ModuleName)}.dsc");
+                projectFiles.Add(LazyEvaluationsFile);
             }
 
             var moduleDescriptor = ModuleDescriptor.CreateWithUniqueId(Context.StringTable, ResolverSettings.ModuleName, this);
@@ -262,7 +543,7 @@ namespace BuildXL.FrontEnd.MsBuild
                 mounts: null,
                 scrubDirectories: null);
 
-            return new ProjectGraphResult(projectGraph, moduleDefinition, projectGraphResult.PathToMsBuild, projectGraphResult.PathToDotNetExe);
+            return new ProjectGraphResult(projectGraph, moduleDefinition, projectGraphResult.PathToMsBuild, projectGraphResult.PathToDotNetExe, exports);
         }
 
         private void DeleteGraphBuilderRelatedFiles(AbsolutePath outputFile, AbsolutePath responseFile)

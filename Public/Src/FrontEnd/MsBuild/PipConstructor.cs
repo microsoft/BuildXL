@@ -66,6 +66,9 @@ namespace BuildXL.FrontEnd.MsBuild
         private readonly IEnumerable<string> m_userDefinedPassthroughVariables;
         private readonly IEnumerable<AbsolutePath> m_allProjectRoots;
 
+        // Files and directories that other resolvers produce for each project, as specified by the additional dependencies of the resolver
+        private readonly IReadOnlyDictionary<ProjectWithPredictions, IReadOnlyCollection<FileOrDirectoryArtifact>> m_additionalInputs;
+
         private PathTable PathTable => m_context.PathTable;
         private FrontEndEngineAbstraction Engine => m_frontEndHost.Engine;
 
@@ -94,7 +97,8 @@ namespace BuildXL.FrontEnd.MsBuild
             string frontEndName,
             IEnumerable<KeyValuePair<string, string>> userDefinedEnvironment,
             IEnumerable<string> userDefinedPassthroughVariables,
-            IEnumerable<ProjectWithPredictions> allProjects)
+            IEnumerable<ProjectWithPredictions> allProjects,
+            IReadOnlyDictionary<ProjectWithPredictions, IReadOnlyCollection<FileOrDirectoryArtifact>> additionalInputs = null)
         {
             Contract.Requires(context != null);
             Contract.Requires(frontEndHost != null);
@@ -117,6 +121,7 @@ namespace BuildXL.FrontEnd.MsBuild
             m_userDefinedEnvironment = userDefinedEnvironment;
             m_userDefinedPassthroughVariables = userDefinedPassthroughVariables;
             m_allProjectRoots = allProjects.Select(project => project.FullPath);
+            m_additionalInputs = additionalInputs;
         }
 
         /// <summary>
@@ -293,6 +298,7 @@ namespace BuildXL.FrontEnd.MsBuild
                 // Process all predicted outputs and inputs, including the predicted project dependencies
                 ProcessOutputs(project, processBuilder);
                 ProcessInputs(project, processBuilder);
+                ProcessAdditionalInputs(project, processBuilder);
 
                 // Try to schedule the process pip
                 if (!pipConstructionHelper.TryFinishProcessApplyingOSDefaults(processBuilder, out processOutputs, out scheduledProcess))
@@ -464,6 +470,32 @@ namespace BuildXL.FrontEnd.MsBuild
                         argumentsBuilder.Add(PipDataAtom.FromString("/irc:"));
                         argumentsBuilder.Add(PipDataAtom.FromAbsolutePath(outputCache));
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Adds the files and directories that other resolvers produce for the project, as specified by the additional dependencies of the resolver
+        /// </summary>
+        /// <remarks>
+        /// Unlike predicted inputs, these are needed for correctness: the project cannot run before they are available
+        /// </remarks>
+        private void ProcessAdditionalInputs(ProjectWithPredictions project, ProcessBuilder processBuilder)
+        {
+            if (m_additionalInputs == null || !m_additionalInputs.TryGetValue(project, out var additionalInputs))
+            {
+                return;
+            }
+
+            foreach (FileOrDirectoryArtifact additionalInput in additionalInputs)
+            {
+                if (additionalInput.IsDirectory)
+                {
+                    processBuilder.AddInputDirectory(additionalInput.DirectoryArtifact);
+                }
+                else
+                {
+                    processBuilder.AddInputFile(additionalInput.FileArtifact);
                 }
             }
         }

@@ -343,6 +343,101 @@ interface MsBuildResolver extends ResolverBase, UntrackingSettings {
      * Turns on file access reporting for the project graph construction phase. Usually used for debugging purposes.
      */
     enableProjectGraphVerboseLogging?: boolean;
+
+    /**
+     * Values exposed to other resolvers. Each of them is selected by project name, project path and/or targets.
+     * Besides the values specified here, a built-in 'all' value is always exposed, with all the scheduled project instances.
+     * See MsBuildExport.
+     */
+    exports?: MsBuildExport[];
+
+    /**
+     * Makes files or directories, typically produced by other resolvers, inputs of the selected projects. See MsBuildDependency.
+     */
+    additionalDependencies?: MsBuildDependency[];
+}
+
+/**
+ * An exported value to other resolvers.
+ * A symbol name must be specified (for now, no namespaces are allowed, just a plain name, e.g. 'outputs'). 'all' and 'qualifier' are reserved.
+ * The resolver will expose a 'symbolName' declaration whose value at runtime will be a Map<Path, MsBuildProjectInstance[]>, from the (absolute) path of a project file
+ * to the scheduled instances of that project that are selected as content. A path literal used as a key (e.g. p`src/Foo/Foo.csproj`) is resolved relative to the spec that contains it.
+ * MSBuild distinguishes project instances by their global properties, so the value contains the instances of all the qualifiers requested for the build.
+ * Each instance is labeled with the qualifier it was scheduled for and its global properties.
+ * The value only references the outputs of the scheduled pips. Evaluating it does not materialize any of them.
+ */
+interface MsBuildExport {
+    symbolName: string;
+    content: MsBuildProjectSelector[];
+    /**
+     * When true, the selectors under 'content' are allowed to not match any project. When false, a selector that doesn't match any project will cause a failure.
+     * Defaults to false.
+     */
+    allowEmpty?: boolean;
+}
+
+/**
+ * An MsBuildDependency configures all dependents to depend on all specified dependencies.
+ * Files and directories that come from other modules are specified as LazyEval expressions, e.g. {expression: "importFrom('Module').value"}.
+ * An expression can evaluate to a file, a static directory or an array of them, like the exports of other resolvers. Otherwise,
+ * just specify the File or StaticDirectory directly.
+ * Dependencies are inputs of the selected projects while they execute. Files that MSBuild needs to evaluate the project graph have to exist before the build starts, so they cannot be dependencies.
+ */
+interface MsBuildDependency {
+    dependencies: (LazyEval<File> | LazyEval<StaticDirectory> | LazyEval<(File | StaticDirectory)[]> | File | StaticDirectory)[];
+    dependents: MsBuildProjectSelector[];
+}
+
+/**
+ * A project selector can be
+ * 1) a project name (the file name of the project without its extension) that will be matched case insensitively. All the instances of the projects with that name
+ * are selected, regardless of the targets they execute
+ * 2) A MsBuildProjectSimpleSelector, where specific targets can be specified for a given project name or
+ * 3) A MsBuildProjectRegexSelector, where regular expressions are used to match project names, project paths and targets
+ */
+type MsBuildProjectSelector = string | MsBuildProjectSimpleSelector | MsBuildProjectRegexSelector;
+
+/**
+ * Selects the instances of the projects with the given name that execute any of the given targets. Names and targets are matched case insensitively.
+ */
+interface MsBuildProjectSimpleSelector {
+    projectName: string;
+    targets: string[];
+}
+
+/**
+ * Selects project instances using regular expressions. A project instance is selected only if all the specified regular expressions match.
+ * Regular expressions are matched case insensitively. At least one of projectNameRegex and projectPathRegex has to be specified.
+ */
+interface MsBuildProjectRegexSelector {
+    /** Matched against the project name, that is, the file name of the project without its extension. */
+    projectNameRegex?: string;
+    /** Matched against the path of the project file relative to 'rootTraversal' (which defaults to 'root'), using '/' as the path separator. */
+    projectPathRegex?: string;
+    /** Has to match at least one of the targets executed by the project instance. If not specified, all targets are accepted. */
+    targetRegex?: string;
+}
+
+/**
+ * A scheduled instance of an MSBuild project, as exposed by an MsBuildExport. An MSBuild project can have several instances in a build,
+ * each of them identified by its path and its global properties (for example, one per qualifier or one per target framework).
+ */
+interface MsBuildProjectInstance {
+    /** The project name, that is, the file name of the project without its extension. */
+    name: string;
+    /** The path of the project file. */
+    path: Path;
+    /**
+     * The qualifier this instance was scheduled for, as MSBuild global properties. Empty if the build is not qualified. Keys are case insensitive.
+     * This member is not called 'qualifier' because DScript does not allow accessing members with that name.
+     */
+    requestedQualifier: Map<string, string>;
+    /** All the MSBuild global properties of the instance, which include the ones of the qualifier. Keys are case insensitive. */
+    globalProperties: Map<string, string>;
+    /** The targets executed by this instance. */
+    targets: string[];
+    /** The outputs of the pip that builds this instance. */
+    outputs: TransformerExecuteResult;
 }
 
 /**

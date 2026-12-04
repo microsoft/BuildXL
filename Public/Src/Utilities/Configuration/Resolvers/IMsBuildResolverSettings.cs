@@ -148,6 +148,24 @@ namespace BuildXL.Utilities.Configuration
         /// This option will only be honored when process breakaway is supported by the underlying sandbox.
         /// </remarks>
         bool? UseManagedSharedCompilation { get; }
+
+        /// <summary>
+        /// Values exposed to other resolvers. Each value is selected by project name and/or targets.
+        /// </summary>
+        /// <remarks>
+        /// Each exported value will have type Map&lt;Path, MsBuildProjectInstance[]&gt;, from project file path to the scheduled instances of that project.
+        /// Besides the values specified here, a built-in 'all' value is always exposed, containing all the scheduled project instances.
+        /// </remarks>
+        IReadOnlyList<IMsBuildExport> Exports { get; }
+
+        /// <summary>
+        /// Extra dependencies that can be specified for selected projects.
+        /// </summary>
+        /// <remarks>
+        /// Dependencies are files or static directories, typically produced by other resolvers, that become inputs of the selected projects.
+        /// They only apply while a project executes: files that MSBuild needs to evaluate the project graph have to exist before the build starts, so they cannot be dependencies.
+        /// </remarks>
+        IReadOnlyList<IMsBuildDependency> AdditionalDependencies { get; }
     }
 
     /// <nodoc/>

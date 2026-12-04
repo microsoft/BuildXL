@@ -53,6 +53,23 @@ namespace Test.BuildXL.FrontEnd.MsBuild
         protected override bool DisableDefaultSourceResolver => true;
 
         /// <summary>
+        /// A sibling DScript resolver with a single project, <see cref="DScriptConsumerSpec"/>, that can consume the values exported by the MSBuild resolver (whose module is named 'Test')
+        /// </summary>
+        protected const string DScriptConsumerResolver = @"
+{
+    name: ""SiblingDScript"",
+    kind: ""DScript"",
+    modules: [
+                {moduleName: ""test"", projects: [f`dscript-project.dsc`]}
+    ]
+}";
+
+        /// <summary>
+        /// The spec of the project in <see cref="DScriptConsumerResolver"/>
+        /// </summary>
+        protected const string DScriptConsumerSpec = "dscript-project.dsc";
+
+        /// <summary>
         /// Path to Microsoft.Build.Tasks.CodeAnalysis.dll, where csc task is located
         /// </summary>
         /// <remarks>
@@ -91,7 +108,9 @@ namespace Test.BuildXL.FrontEnd.MsBuild
             string msBuildRuntime = null,
             string dotnetSearchLocations = null,
             bool useSharedCompilation = false,
-            string siblingResolver = null)
+            string siblingResolver = null,
+            string exports = null,
+            string additionalDependencies = null)
         {
             return Build(
                 environment != null? environment.ToDictionary(kvp => kvp.Key, kvp => new DiscriminatingUnion<string, UnitValue>(kvp.Value)) : null,
@@ -100,7 +119,9 @@ namespace Test.BuildXL.FrontEnd.MsBuild
                 msBuildRuntime,
                 dotnetSearchLocations,
                 useSharedCompilation,
-                siblingResolver);
+                siblingResolver,
+                exports,
+                additionalDependencies);
         }
 
         /// <inheritdoc/>
@@ -111,7 +132,9 @@ namespace Test.BuildXL.FrontEnd.MsBuild
             string msBuildRuntime,
             string dotnetSearchLocations,
             bool useSharedCompilation = false,
-            string siblingResolver = null)
+            string siblingResolver = null,
+            string exports = null,
+            string additionalDependencies = null)
         {
             // Let's explicitly pass an empty environment, so the process environment won't affect tests by default
             return base.Build().Configuration(
@@ -122,7 +145,9 @@ namespace Test.BuildXL.FrontEnd.MsBuild
                     msBuildRuntime: msBuildRuntime,
                     dotnetSearchLocations: dotnetSearchLocations,
                     useSharedCompilation: useSharedCompilation,
-                    siblingResolver: siblingResolver));
+                    siblingResolver: siblingResolver,
+                    exports: exports,
+                    additionalDependencies: additionalDependencies));
         }
 
         /// <inheritdoc/>
@@ -236,6 +261,30 @@ $@"<?xml version='1.0' encoding='utf-8'?>
         }
 
         /// <summary>
+        /// Returns a project that, when it executes, reads <paramref name="inputPath"/> and writes its content to <paramref name="outputFilename"/>
+        /// </summary>
+        /// <remarks>
+        /// The input is read inside the target, so it is only needed when the project executes, and not when MSBuild evaluates the project to construct the graph
+        /// </remarks>
+        protected string CreateReadAndWriteFileTestProject(string inputPath, string outputFilename)
+        {
+            return
+$@"<?xml version='1.0' encoding='utf-8'?>
+<Project xmlns='http://schemas.microsoft.com/developer/msbuild/2003'>
+    {GetWriteFileTask()}
+    <PropertyGroup>
+        <OutDir>{OutDir}</OutDir>
+    </PropertyGroup>
+    <Target Name='Build'>
+        <PropertyGroup>
+            <InputContent>$([System.IO.File]::ReadAllText('{inputPath}'))</InputContent>
+        </PropertyGroup>
+        {GetWriteFileTaskInvocation(outputFilename, "$(InputContent)")}
+    </Target>
+</Project>";
+        }
+
+        /// <summary>
         /// Returns a task that writes a file with a given content, making sure all directories are created
         /// </summary>
         /// <returns></returns>
@@ -270,19 +319,19 @@ $@"<UsingTask TaskName='WriteFile' TaskFactory='CodeTaskFactory' AssemblyFile='{
         }
 
         /// <summary>
-        /// Returns the invocation that writes a file with content 'Test' to <paramref name="outputFilename"/>. On Windows it uses
+        /// Returns the invocation that writes a file with <paramref name="content"/> to <paramref name="outputFilename"/>. On Windows it uses
         /// the custom CodeTaskFactory-based WriteFile task; on non-Windows it uses MSBuild's built-in WriteLinesToFile task, since
         /// CodeTaskFactory is not available on dotnet core MSBuild.
         /// </summary>
-        private string GetWriteFileTaskInvocation(string outputFilename)
+        private string GetWriteFileTaskInvocation(string outputFilename, string content = "Test")
         {
             return OperatingSystemHelper.IsWindowsOS
                 ? $@"<WriteFile
             Path='$(OutDir)/{outputFilename}'
-            Content='Test'/>"
+            Content='{content}'/>"
                 : $@"<WriteLinesToFile
             File='$(OutDir)/{outputFilename}'
-            Lines='Test'
+            Lines='{content}'
             Overwrite='true'/>";
         }
 
@@ -321,7 +370,9 @@ $@"<?xml version='1.0' encoding='utf-8'?>
             string msBuildRuntime = null,
             string dotnetSearchLocations = null,
             bool useSharedCompilation = false,
-            string siblingResolver = null) => $@"
+            string siblingResolver = null,
+            string exports = null,
+            string additionalDependencies = null) => $@"
 config({{
     resolvers: [
         {{
@@ -339,6 +390,8 @@ config({{
             {(msBuildRuntime != null ? $"msBuildRuntime: \"{msBuildRuntime}\"," : string.Empty)}
             {(dotnetSearchLocations != null ? $"dotNetSearchLocations: {dotnetSearchLocations}," : (!OperatingSystemHelper.IsWindowsOS ? $"dotNetSearchLocations: [d`{TestDeploymentDir}/{RelativePathToDotnetExe}`]," : string.Empty))}
             useManagedSharedCompilation: {(useSharedCompilation ? "true" : "false")},
+            {(exports != null ? $"exports: {exports}," : string.Empty)}
+            {(additionalDependencies != null ? $"additionalDependencies: {additionalDependencies}," : string.Empty)}
         }},
         {(siblingResolver != null ? siblingResolver + "," : string.Empty)}  
     ],

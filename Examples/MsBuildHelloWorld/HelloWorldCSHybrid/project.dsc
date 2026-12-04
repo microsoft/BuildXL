@@ -30,11 +30,11 @@ function build() {
         outputs: [{ kind: "shared", directory: d`.` }],
         // Reference to the result of building Hello.csproj in the MSBuild resolver.
         //
-        // The reference starts with importing the module, i.e., HelloWorldCS.
-        // Each project is assigned witha symbol that resembles the relative path of
-        // the project file from the root. The symbol represent an array of static
-        // directories where the outputs of building the project using MSBuild are located.
-        dependencies: importFrom("HelloWorldCS").Hello
+        // The reference starts with importing the module, i.e., HelloWorldCS, and the 'hello' value that the MSBuild resolver
+        // exposes in config.dsc. The value is a map from the path of a project file to the instances of that project. Each instance
+        // exposes the outputs of building it, which are the static directories where the outputs of building the project using MSBuild are located.
+        dependencies: importFrom("HelloWorldCS").hello.get(p`Hello.csproj`)
+            .mapMany(instance => instance.outputs.getOutputDirectories())
     });
 }
 

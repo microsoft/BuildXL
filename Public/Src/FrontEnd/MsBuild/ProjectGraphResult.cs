@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
 using BuildXL.FrontEnd.MsBuild.Serialization;
 using BuildXL.FrontEnd.Utilities.GenericProjectGraphResolver;
@@ -27,17 +28,29 @@ namespace BuildXL.FrontEnd.MsBuild
         /// <nodoc/>
         public AbsolutePath DotNetExeLocation { get; }
 
+        /// <summary>
+        /// The values that are exposed to other resolvers
+        /// </summary>
+        public IReadOnlyCollection<ResolvedMsBuildExport> Exports { get; }
+
         /// <nodoc/>
-        public ProjectGraphResult(ProjectGraphWithPredictions<AbsolutePath> projectGraphWithPredictions, ModuleDefinition moduleDefinition, AbsolutePath msBuildLocation, AbsolutePath dotnetExeLocation)
+        public ProjectGraphResult(
+            ProjectGraphWithPredictions<AbsolutePath> projectGraphWithPredictions,
+            ModuleDefinition moduleDefinition,
+            AbsolutePath msBuildLocation,
+            AbsolutePath dotnetExeLocation,
+            IReadOnlyCollection<ResolvedMsBuildExport> exports)
         {
             Contract.Requires(projectGraphWithPredictions != null);
             Contract.Requires(moduleDefinition != null);
             Contract.Requires(msBuildLocation.IsValid);
+            Contract.Requires(exports != null);
 
             ProjectGraph = projectGraphWithPredictions;
             ModuleDefinition = moduleDefinition;
             MsBuildLocation = msBuildLocation;
             DotNetExeLocation = dotnetExeLocation;
+            Exports = exports;
         }
     }
 }

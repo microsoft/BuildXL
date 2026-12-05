@@ -78,7 +78,6 @@ extends:
               /q:ReleaseDotNetCoreMac
               /q:ReleaseNet472
               /q:DebugNet472
-              /q:DebugNet10
               /q:ReleaseNet10
               /q:DebugNet11
               /q:ReleaseNet11

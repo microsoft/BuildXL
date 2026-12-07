@@ -2,6 +2,15 @@ This page is a curated list of the release notes for releases after 0.20170619.4
 
 ---
 ---
+# 0.1.0-20261202.7 (Release [32865451](https://dev.azure.com/mseng/Domino/_build/results?buildId=32865451&view=results))
+- [Scheduler] Fix dynamic RAM semaphore growth when a VM gains memory during a build.
+- [Distribution] Limit build-request batches to a soft 4 MiB target by default; configure with `/grpcBuildRequestSizeMB:N` (0 disables the size limit).
+- [Diagnostics] Add opt-in log uploads during the build with `BUILDXL_LOGS_ARTIFACT_NAME`; large execution logs remain in chunks.
+- Report duplicate mount names as configuration errors and locked copy destinations as infrastructure failures.
+- [Drop] Respect OS case sensitivity when deduplicating drop paths; match BlobDaemon Content-Type extensions by exact case before case-insensitive lookup.
+- [Linux Sandbox] Handle pip cleanup after eBPF initialization failures.
+- Various bug fixes and improvements.
+
 # 0.1.0-20261116.7 (Release [32649650](https://dev.azure.com/mseng/Domino/_build/results?buildId=32649650&view=results))
 - [Packages] Add .NET 11 and remove .NET 8 and .NET 9 assets from BuildXL NuGet library packages.
 - [MSBuild] Add opt-in `enableAzureDevOpsTestResultsPublishing` to publish test results from the executing machine, including workers.

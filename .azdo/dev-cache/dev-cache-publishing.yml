@@ -75,7 +75,7 @@ extends:
               /p:[Sdk.BuildXL]useQTest=true
               /p:[Sdk.BuildXL]microsoftInternal=1
               /environment:SelfHostPrivateBuild
-              /q:DebugNet10
+              /q:DebugNet11
               /runInSubst
               /server-
               /enableLazyOutputs:minimal

@@ -35,7 +35,9 @@ From the root of the enlistment run `bxl.cmd -minimal`. This will:
 1. Download the latest pre-build version of bxl.exe.
 1. Use it to pull all package dependencies.
 1. Perform a build of the BuildXL repo scoped to just bxl.exe and its required dependencies.
-1. Deploy a runnable bxl.exe to `out\bin\debug\win-x64`.
+1. Deploy a runnable bxl.exe to `out\bin\debug\net11.0\win-x64`.
+
+Unless qualifiers are passed with `/q`, `bxl.cmd` builds the net11.0 qualifier (`DebugNet11`, or `ReleaseNet11` with `-DeployConfig Release`) even though the default qualifier in `config.dsc` targets net10.0. Pass `-DeployRuntime win-x64` to build the default qualifier instead. Likewise, `bxl.sh --minimal` and `--deploy-dev` build the net11.0 qualifier for the host platform.
 
 Note you do not need administrator (elevated) privileges for your console window.
 

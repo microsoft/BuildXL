@@ -52,7 +52,7 @@ extends:
               /p:[Sdk.BuildXL]microsoftInternal=1
               /validateCgManifestForNugets:cg\nuget\cgmanifest.json
               /cacheMiss+
-              /q:Release
+              /q:ReleaseNet11
             sendEmail: false
             genericRunnerOptions: '{ "IsDropEnabled": "true", "DropName": "$(BuildXLDropName)", "ContentWriteMode": "WriteThrough" }'
             minBuilders: 2
@@ -92,7 +92,7 @@ extends:
               /replayWarnings
             sendEmail: false
             genericRunnerOptions: '{"CodeCoverageOption":"DynamicChangeList"}'
-            toolPaths: '{ "DominoEngine": "https://cloudbuild.artifacts.visualstudio.com/DefaultCollection/_apis/drop/drops/$(BuildXLDropName)?root=release/win-x64" }'
+            toolPaths: '{ "DominoEngine": "https://cloudbuild.artifacts.visualstudio.com/DefaultCollection/_apis/drop/drops/$(BuildXLDropName)?root=release/net11.0/win-x64" }'
         pool:
           name: Windows-SDL-Agents
           os: windows

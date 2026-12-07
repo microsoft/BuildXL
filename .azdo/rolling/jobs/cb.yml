@@ -15,7 +15,7 @@ jobs:
       uploadDropMetadata: false
       additionalFlags: >-
         /f:spec='Public/Src/Deployment/buildXL.dsc'
-        /q:Release
+        /q:ReleaseNet11
         /p:[BuildXL.Branding]SemanticVersion=0.0.1
         /p:[BuildXL.Branding]PrereleaseTag=LkgForRolling
         /p:[BuildXL.Branding]SourceIdentification=$(Branding_SourceIdentification)
@@ -55,4 +55,4 @@ jobs:
           "IsDropEnabled": "true", 
           "ContentWriteMode": "WriteThrough"
         }
-      toolPaths: '{ "DominoEngine": "https://cloudbuild.artifacts.visualstudio.com/DefaultCollection/_apis/drop/drops/$(BuildXL.Candidate.DropName)?root=release/win-x64" }'
+      toolPaths: '{ "DominoEngine": "https://cloudbuild.artifacts.visualstudio.com/DefaultCollection/_apis/drop/drops/$(BuildXL.Candidate.DropName)?root=release/net11.0/win-x64" }'

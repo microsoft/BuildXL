@@ -67,6 +67,10 @@ else
     exit 1
 fi
 
+# --minimal and --deploy-dev build the engine for net11.0 even though defaultQualifier in config.dsc targets net10.0.
+readonly DevFramework=net11.0
+readonly DevQualifierSuffix=Net11
+
 function printHelp() {
     echo "${BASH_SOURCE[0]} [--deploy-dev] [--use-dev] [--minimal] [--internal] [--use-public-deps-only-feed] [--release] [--shared-comp] [--vs] [--use-adobuildrunner] [--runner-arg <arg-to-buildrunner>] [--test-method <full-test-method-name>] [--test-class <full-test-class-name>] <other-arguments>"
 }
@@ -242,7 +246,7 @@ function getLkg() {
 }
 
 function setMinimal() {
-    arg_Positional+=("/q:${configuration}${HostQualifier} /f:output='$MY_DIR/Out/Bin/${outputConfiguration}/${DeploymentFolder}/*'")
+    arg_Positional+=("/q:${configuration}${HostQualifier}${DevQualifierSuffix} /f:output='$MY_DIR/Out/Bin/${outputConfiguration}/${DevFramework}/${DeploymentFolder}/*'")
 }
 
 function setInternal() {
@@ -670,7 +674,7 @@ fi
 compileWithBxl ${arg_Positional[@]} ${arg_UserProvidedBxlArguments[@]}
 
 if [[ -n "$arg_DeployDev" ]]; then
-    deployBxl "$MY_DIR/Out/Bin/${outputConfiguration}/${DeploymentFolder}" "$MY_DIR/Out/Selfhost/Dev"
+    deployBxl "$MY_DIR/Out/Bin/${outputConfiguration}/${DevFramework}/${DeploymentFolder}" "$MY_DIR/Out/Selfhost/Dev"
 fi
 
 popd

@@ -84,8 +84,10 @@ param(
     [ValidateSet("Release", "Debug")]
     [string]$DeployConfig = "Debug", # must match defaultQualifier.configuration in config.dsc 
 
+    # Dev builds default to net11.0 even though defaultQualifier in config.dsc targets net10.0.
+    # "win-x64" selects the defaultQualifier framework (net10.0).
     [ValidateSet("net472", "net8.0", "net9.0", "net10.0", "net11.0", "win-x64", "osx-x64")]
-    [string]$DeployRuntime = "win-x64", # must correspond to defaultQualifier.targetFramework in config.dsc 
+    [string]$DeployRuntime = "net11.0",
 
     [Parameter(Mandatory = $false)]
     [string]$DominoDeploymentRoot = "Out\Bin",
@@ -239,6 +241,26 @@ if (! (Test-Path -PathType Container $cacheDirectory)) {
 
 if ($DominoArguments -eq $null) {
     $DominoArguments = @()
+}
+
+$hasNonDefaultConfig = $false
+$configArgument = $DominoArguments | Where-Object { $_ -match "^[/-]c(onfig)?:.*" } | Select-Object -First 1
+if ($configArgument) {
+    $selectedConfig = $configArgument -replace "^[/-]c(onfig)?:", ""
+    $hasNonDefaultConfig = -not $DefaultConfig -or
+        -not [string]::Equals(
+            [System.IO.Path]::GetFullPath($selectedConfig),
+            [System.IO.Path]::GetFullPath($DefaultConfig),
+            [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+# When the caller selects qualifiers explicitly (/q or -Vs) or builds a different config (/c),
+# without -DeployRuntime, use the defaultQualifier runtime so the default net11.0 Dev qualifier
+# isn't added to builds whose config doesn't define the self-host named qualifiers.
+$hasExplicitQualifier = $Vs -or $VsAll -or ($DominoArguments -match "(^|\s)[/-]q(ualifier)?:").Length -gt 0
+if (-not $PSBoundParameters.ContainsKey("DeployRuntime") -and
+        ($hasExplicitQualifier -or $hasNonDefaultConfig)) {
+    $DeployRuntime = "win-x64"
 }
 
 # Use Env var to check for microsoftInternal
@@ -517,13 +539,10 @@ $deployments = @{
 $shouldDeploy = $Deploy -ne $null -and $Deploy -ne "";
 
 
-# It's important that when neither -DeployConfig nor -DeployRuntime is explicitly provided
-# (i.e., the default values are used) we don't add any additional qualifiers here.  The
-# reason is because we don't want to add extra qualifiers when the user explicitly 
-# specifies which qualifiers to build (using the /q switch).
-#
-# This basically means that the default values for -DeployConfig and -DeployRuntime
-# must correspond to default qualifier in config.dsc.
+# Add the qualifier for the selected deployment. Debug with "win-x64" corresponds to the
+# default qualifier in config.dsc, so nothing is added for it. When the user specifies
+# qualifiers explicitly (using the /q switch) without -DeployRuntime, "win-x64" is selected above
+# so that no extra net11.0 qualifier is added.
 if ($DeployConfig -eq "Release") {
     if ($DeployRuntime -eq "net472") {
         $AdditionalBuildXLArguments += "/q:ReleaseNet472"

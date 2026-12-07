@@ -222,7 +222,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "CB.QTest",
-          "Version": "26.11.12-g7fec250d"
+          "Version": "26.12.5-ga8a3ed55"
         }
       }
     },
@@ -231,7 +231,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "CB.QTestLinux",
-          "Version": "26.11.12-g7fec250d"
+          "Version": "26.12.5-ga8a3ed55"
         }
       }
     },

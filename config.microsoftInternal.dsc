@@ -5,7 +5,7 @@ const isMicrosoftInternal = Environment.getFlag("[Sdk.BuildXL]microsoftInternal"
 
 const artifactNugetVersion = "19.254.35907-buildid29691232";
 const azureDevopsNugetVersion = "19.254.0-internal202503071";
-const qTestVersion = "26.11.12-g7fec250d";
+const qTestVersion = "26.12.5-ga8a3ed55";
 
 // These packages are Microsoft internal packages.
 // These consist of internally repackaged products that we can't push to a public feed and have to rely on users installing locally.

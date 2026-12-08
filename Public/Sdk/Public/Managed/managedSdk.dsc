@@ -359,9 +359,9 @@ function processDeploymentStyle(args: Arguments, targetType: Csc.TargetType, fra
 
         const patchResult = AppPatcher.withQualifier(Shared.TargetFrameworks.MachineQualifier.current).patchBinary({
             binary: cscResult.binary.binary,
-            // Work around cross-target evaluation on non-Windows hosts while allowing an x64 macOS
-            // bootstrap to produce native ARM64 apphosts.
-            targetRuntimeVersion: qualifier.targetRuntime === "osx-arm64" || Context.getCurrentHost().os === "win"
+            // Preserve the requested macOS architecture, independently of the patcher's host runtime.
+            // Keep the existing cross-target evaluation workaround for other non-Windows targets.
+            targetRuntimeVersion: qualifier.targetRuntime === "osx-x64" || qualifier.targetRuntime === "osx-arm64" || Context.getCurrentHost().os === "win"
                 ? qualifier.targetRuntime
                 : Shared.TargetFrameworks.MachineQualifier.current.targetRuntime
         });

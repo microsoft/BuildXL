@@ -6,6 +6,8 @@ import {CoreRT} from "Sdk.MacOS";
 import * as Managed from "Sdk.Managed";
 import * as Shared from "Sdk.Managed.Shared";
 import * as Frameworks from "Sdk.Managed.Frameworks";
+import * as Json from "Sdk.Json";
+import * as Csc from "Sdk.Managed.Tools.Csc";
 
 export declare const qualifier: Managed.TargetFrameworks.MachineQualifier.Current;
 
@@ -14,6 +16,7 @@ const currentOs = Context.getCurrentHost().os;
 const isMacOS = currentOs === "macOS";
 const isLinuxOS = currentOs === "unix";
 const isWinOS = currentOs === "win";
+const framework = Frameworks.framework;
 
 function contentFilter(file: File): boolean {
     return isMacOS
@@ -29,14 +32,22 @@ function contentFilter(file: File): boolean {
 
 const patcherExecutable =
     isWinOS   ? pkgContents.getFile(r`tools/win-x64/AppHostPatcher.exe`) :
-    isMacOS   ? pkgContents.getFile(r`tools/osx-x64/AppHostPatcher`) :
+    isMacOS   ? Csc.compile({
+        sources: [f`Program.cs`],
+        references: Managed.Helpers.computeCompileClosure(framework, []),
+        targetType: "exe",
+        platform: "anycpu",
+        out: "AppHostPatcher.dll",
+        defines: framework.conditionalCompileDefines,
+        tags: [],
+    }).binary.binary :
     isLinuxOS ? pkgContents.getFile(r`tools/linux-x64/AppHostPatcher`) :
     undefined;
 
 const patcher: Transformer.ToolDefinition = {
     exe: patcherExecutable,
     dependsOnCurrentHostOSDirectories: true,
-    runtimeDirectoryDependencies: [
+    runtimeDirectoryDependencies: isMacOS ? [] : [
         pkgContents
     ]
 };
@@ -76,7 +87,7 @@ export function patchBinary(args: Arguments) : Result {
     const outputFileName = args.binary.nameWithoutExtension + (targetsWindows ? ".exe" : "");
     const outputPath = p`${wd}/Output/${outputFileName}`;
 
-    const result = Transformer.execute({
+    let executeArgs: Transformer.ExecuteArguments = {
         tool: patcher,
         arguments: arguments,
         workingDirectory: wd,
@@ -86,7 +97,28 @@ export function patchBinary(args: Arguments) : Result {
         environmentVariables: [
             { name: "COMPlus_EnableDiagnostics", value: "0" }, // Disables debug pipe creation
         ]
-    });
+    };
+
+    if (isMacOS) {
+        const runtimeConfig = Json.write(p`${wd}/AppHostPatcher.runtimeconfig.json`, {
+            runtimeOptions: {
+                tfm: qualifier.targetFramework,
+                framework: {
+                    name: framework.runtimeFrameworkName,
+                    version: framework.runtimeConfigVersion,
+                },
+            },
+        }, '"');
+        executeArgs = Frameworks.Helpers.wrapInDotNetExeForCurrentOs(qualifier.targetFramework, executeArgs);
+        executeArgs = executeArgs.merge<Transformer.ExecuteArguments>({
+            arguments: [
+                Cmd.argument("exec"),
+                Cmd.option("--runtimeconfig ", Artifact.input(runtimeConfig)),
+            ].prependWhenMerged(),
+        });
+    }
+
+    const result = Transformer.execute(executeArgs);
 
     let patchOutputFile = result.getOutputFile(outputPath);
     if (args.targetRuntimeVersion === "osx-arm64") {

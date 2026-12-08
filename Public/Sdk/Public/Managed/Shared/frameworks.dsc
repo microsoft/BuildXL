@@ -130,14 +130,14 @@ namespace TargetFrameworks {
         export interface Current extends Qualifier {
             configuration: "debug" | "release";
             targetFramework: "net10.0",
-            targetRuntime: "win-x64" | "osx-x64" | "linux-x64",
+            targetRuntime: "win-x64" | "osx-x64" | "osx-arm64" | "linux-x64",
         }
 
         @@public
         export interface CurrentWithStandard extends Qualifier {
             configuration: "debug" | "release";
             targetFramework: "net10.0" | "netstandard2.0",
-            targetRuntime: "win-x64" | "osx-x64" | "linux-x64",
+            targetRuntime: "win-x64" | "osx-x64" | "osx-arm64" | "linux-x64",
         }
 
         @@public
@@ -146,7 +146,8 @@ namespace TargetFrameworks {
             targetFramework: "net10.0",
             targetRuntime: 
                 Context.getCurrentHost().os === "win"   ? "win-x64" : 
-                Context.getCurrentHost().os === "macOS" ? "osx-x64" :
+                Context.getCurrentHost().os === "macOS"
+                    ? (Context.getCurrentHost().cpuArchitecture === "arm64" ? "osx-arm64" : "osx-x64") :
                 "linux-x64",
         };
     }

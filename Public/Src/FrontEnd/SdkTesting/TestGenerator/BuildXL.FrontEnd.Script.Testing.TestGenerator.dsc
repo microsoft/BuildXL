@@ -21,7 +21,7 @@ namespace TestGeneratorDeployment {
                 subfolder: a`MacOs`,
                 contents: $.withQualifier({
                     targetFramework: Managed.TargetFrameworks.DefaultTargetFramework,
-                    targetRuntime: "osx-x64"
+                    targetRuntime: Managed.TargetFrameworks.MachineQualifier.current.targetRuntime
                 }).TestGenerator.deploymentContents
             }]),
             ...addIfLazy(Context.getCurrentHost().os === "unix", () => [{

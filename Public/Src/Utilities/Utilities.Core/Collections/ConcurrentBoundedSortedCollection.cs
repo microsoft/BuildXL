@@ -57,6 +57,22 @@ namespace BuildXL.Utilities.Collections
         /// </remarks>
         public bool TryAdd(TSort sort, TValue value)
         {
+            return TryAdd(sort, value, static item => item);
+        }
+
+        /// <summary>
+        /// Adds a value created from <paramref name="state"/> only if its sorting value is admitted.
+        /// The factory runs under the collection lock and is not retained.
+        /// </summary>
+        public bool TryAdd<TState>(TSort sort, TState state, Func<TState, TValue> valueFactory)
+        {
+            Contract.Requires(valueFactory != null);
+
+            if (Capacity == 0)
+            {
+                return false;
+            }
+
             // Skip the (hopefully) common case
             if (m_list.Count == 0 || m_list.Count < Capacity || sort.CompareTo(m_currentMinimum) > 0)
             {
@@ -72,7 +88,7 @@ namespace BuildXL.Utilities.Collections
                         }
 
                         // Insert the new value
-                        m_list.Add(sort, value);
+                        m_list.Add(sort, valueFactory(state));
 
                         // Trim excess
                         if (m_list.Count > Capacity)

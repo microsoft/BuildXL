@@ -6,6 +6,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using BuildXL.Pips;
 using BuildXL.Pips.Operations;
@@ -16,6 +17,7 @@ using BuildXL.Utilities.Collections;
 using BuildXL.Utilities.Configuration.Mutable;
 using BuildXL.Utilities.Instrumentation.Common;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Test.BuildXL.Processes;
 using Test.BuildXL.Scheduler.Utils;
 using Test.BuildXL.TestUtilities;
@@ -52,15 +54,16 @@ namespace Test.BuildXL.Scheduler
                     debug: false);
             m_executionEnvironment = new DummyPipExecutionEnvironment(m_loggingContext, m_context, m_configuration, pipTable: pipTable);
 
-            m_individualPipInfoStringLength = PerProcessPipPerformanceInformationStore.SerializePipPerfInfo(CreateSamplePip(0)).Length;
+            m_individualPipInfoStringLength = PerProcessPipPerformanceInformationStore.SerializePipPerfInfo(
+                GeneratePipInfoWithRunnablePipAndIndex(CreateSamplePip(0), 0)).Length;
         }
 
         [Fact]
         public void TestZeroCapacityPerPipPerformanceInformation()
         {
             var perPipPerformanceInformationStore = new PerProcessPipPerformanceInformationStore(0, m_configuration.Logging.AriaIndividualMessageSizeLimitBytes);
-            perPipPerformanceInformationStore.AddPip(CreateSamplePip(1));
-            var resp = m_perPipPerformanceInformationStore.GenerateTopPipPerformanceInfoJsonArray();
+            perPipPerformanceInformationStore.AddPip(null, 1, 1, 1, 1);
+            var resp = perPipPerformanceInformationStore.GenerateTopPipPerformanceInfoJsonArray();
             Assert.Equal(0, resp.Length);
             var perfArr = AssertMessageSizesAndParseJsonArray(resp);
             Assert.Equal(0, perfArr.Length);
@@ -78,7 +81,7 @@ namespace Test.BuildXL.Scheduler
         [Fact]
         public void TestSinglePerPipPerformanceInformation()
         {
-            m_perPipPerformanceInformationStore.AddPip(CreateSamplePip(1));
+            m_perPipPerformanceInformationStore.AddPip(CreateSamplePip(1), 1, 1, 1, 1);
             var resp = m_perPipPerformanceInformationStore.GenerateTopPipPerformanceInfoJsonArray();
             Assert.Equal(1, resp.Length);
             VerifyMultiplePips(AssertMessageSizesAndParseJsonArray(resp));
@@ -118,7 +121,62 @@ namespace Test.BuildXL.Scheduler
             VerifyMultiplePips(AssertMessageSizesAndParseJsonArray(resp));
         }
 
-        private PerProcessPipPerformanceInformation CreateSamplePip(int index)
+        [Theory]
+        [InlineData(null)]
+        [InlineData(123)]
+        public void TelemetryDoesNotRetainRunnablePip(int? originalPipExecutionMs)
+        {
+            var runnableReference = AddPipAndReleaseRunnable(originalPipExecutionMs, out string expectedJson);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.False(runnableReference.IsAlive);
+            var payload = Assert.Single(AssertMessageSizesAndParseJsonArray(
+                m_perPipPerformanceInformationStore.GenerateTopPipPerformanceInfoJsonArray()));
+            Assert.Equal(expectedJson, payload);
+            GC.KeepAlive(m_perPipPerformanceInformationStore);
+        }
+
+        [Fact]
+        public void RejectedPipsDoNotCreateSnapshots()
+        {
+            var store = new PerProcessPipPerformanceInformationStore(maxNumberOfBatches: 1, ariaLimitBytes: 100);
+            Assert.True(store.AddPip(CreateSamplePip(1), 10, 1, 1, 1));
+            Assert.True(store.AddPip(CreateSamplePip(2), 20, 2, 2, 2));
+
+            Assert.False(store.AddPip(null, 5, 0, 0, 0));
+            Assert.False(store.AddPip(null, 10, 0, 0, 0));
+            Assert.False(store.AddPip(null, 20, 0, 0, 0));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private WeakReference AddPipAndReleaseRunnable(int? originalPipExecutionMs, out string expectedJson)
+        {
+            string telemetryTag = PipCountersByTelemetryTag.DefaultTelemetryTagPrefix + "snapshot";
+            var runnablePip = CreateSamplePip(1, new[] { "unrelated", telemetryTag });
+            var expected = new Dictionary<string, object>
+            {
+                ["PipDescription"] = runnablePip.Description,
+                ["TelemetryTags"] = new[] { telemetryTag },
+                ["PipExecutionMs"] = 1,
+                ["PeakWorkingMemoryMb"] = 2,
+                ["IOReadMb"] = 3,
+                ["IOWriteMb"] = 4,
+            };
+            if (originalPipExecutionMs.HasValue)
+            {
+                expected["OriginalPipExecutionMs"] = originalPipExecutionMs.Value;
+            }
+
+            expectedJson = JsonConvert.SerializeObject(expected);
+            Assert.True(m_perPipPerformanceInformationStore.AddPip(runnablePip, 1, 2, 3, 4, originalPipExecutionMs));
+            m_runnablePips.Remove(1);
+            return new WeakReference(runnablePip);
+        }
+
+        private ProcessRunnablePip CreateSamplePip(int index, string[] tags = null)
         {
             Func<RunnablePip, Task<PipResult>> taskFactory = async (runnablePip) =>
             {
@@ -144,6 +202,7 @@ namespace Test.BuildXL.Scheduler
                 .WithArguments(PipDataBuilder.CreatePipData(pathTable.StringTable, " ", PipDataFragmentEscaping.CRuntimeArgumentRules, "-loadargs"))
                 .WithStandardDirectory(AbsolutePath.Create(pathTable, X("/x/obj/working.std")))
                 .WithDependencies(dependencies)
+                .WithTags((tags ?? Array.Empty<string>()).Select(tag => StringId.Create(pathTable.StringTable, tag)))
                 .WithContext(m_context);
 
             var dataBuilder = new PipDataBuilder(m_context.PathTable.StringTable);
@@ -154,14 +213,14 @@ namespace Test.BuildXL.Scheduler
             var runnableProcessPip = (ProcessRunnablePip)(RunnablePip.Create(m_loggingContext, m_executionEnvironment, pipId, PipType.Process, 0, taskFactory, 0));
             m_runnablePips.Add(index, runnableProcessPip);      // For verification
 
-            return GeneratePipInfoWithRunnablePipAndIndex(ref runnableProcessPip, index);
+            return runnableProcessPip;
         }
 
         private void AddMultiplePips(int end, int start = 1)
         {
             for (var i = start; i <= end; i++)
             {
-                m_perPipPerformanceInformationStore.AddPip(CreateSamplePip(i));
+                m_perPipPerformanceInformationStore.AddPip(CreateSamplePip(i), i, i, i, i);
             }
         }
 
@@ -169,18 +228,17 @@ namespace Test.BuildXL.Scheduler
         {
             for (var i = 0; i < arr.Length; i++)
             {
-                var jsonObj = JsonConvert.DeserializeObject<PerProcessPipPerformanceInformation>(arr[i]);
-                int index = jsonObj.IOReadMb;
+                int index = JObject.Parse(arr[i]).Value<int>("IOReadMb");
                 ProcessRunnablePip runnablePip = (ProcessRunnablePip)m_runnablePips[index];
-                PerProcessPipPerformanceInformation pipInfo = GeneratePipInfoWithRunnablePipAndIndex(ref runnablePip, index);
+                PerProcessPipPerformanceInformation pipInfo = GeneratePipInfoWithRunnablePipAndIndex(runnablePip, index);
 
                 Assert.Equal(PerProcessPipPerformanceInformationStore.SerializePipPerfInfo(pipInfo), arr[i]);
             }
         }
 
-        private PerProcessPipPerformanceInformation GeneratePipInfoWithRunnablePipAndIndex(ref ProcessRunnablePip runnablePip, int index)
+        private PerProcessPipPerformanceInformation GeneratePipInfoWithRunnablePipAndIndex(ProcessRunnablePip runnablePip, int index)
         {
-            return new PerProcessPipPerformanceInformation(ref runnablePip, index, index, index, index);
+            return new PerProcessPipPerformanceInformation(runnablePip, index, index, index, index);
         }
 
         private string[] AssertMessageSizesAndParseJsonArray(string[] arr)

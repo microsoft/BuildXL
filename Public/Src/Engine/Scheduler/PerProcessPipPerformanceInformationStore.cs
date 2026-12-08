@@ -158,9 +158,24 @@ namespace BuildXL.Scheduler
         /// Add a Pip into the builds top N pips. 
         /// Will be ignored if it's execution time was lower than the minumum execution time of existing N pips.
         /// </summary>
-        public bool AddPip(PerProcessPipPerformanceInformation perPipInfo)
+        public bool AddPip(
+            ProcessRunnablePip runnablePip,
+            int pipExecutionMs,
+            int peakWorkingMemoryMb,
+            int ioReadMb,
+            int ioWriteMb,
+            int? originalPipExecutionMs = null)
         {
-            return m_sortedTopPipPerformanceInfo.TryAdd(perPipInfo.PipExecutionMs, perPipInfo);
+            return m_sortedTopPipPerformanceInfo.TryAdd(
+                pipExecutionMs,
+                (runnablePip, pipExecutionMs, peakWorkingMemoryMb, ioReadMb, ioWriteMb, originalPipExecutionMs),
+                static state => new PerProcessPipPerformanceInformation(
+                    state.runnablePip,
+                    state.pipExecutionMs,
+                    state.peakWorkingMemoryMb,
+                    state.ioReadMb,
+                    state.ioWriteMb,
+                    state.originalPipExecutionMs));
         }
     }
 
@@ -170,23 +185,14 @@ namespace BuildXL.Scheduler
     public class PerProcessPipPerformanceInformation
     {
         /// <summary>
-        /// Process Pip object
-        /// </summary>
-        public ProcessRunnablePip RunnablePip { get; }
-
-        /// <summary>
         /// Process Pip's Description
         /// </summary>
-        public string PipDescription => RunnablePip.Description;
+        public string PipDescription { get; }
 
         /// <summary>
         /// Pip level filtering tags
         /// </summary>
-        public string[] TelemetryTags => RunnablePip.Pip.Tags
-                                    .Select(a => a.ToString(RunnablePip.Environment.Context.StringTable))
-                                    .Where(a => a.StartsWith(PipCountersByTelemetryTag.DefaultTelemetryTagPrefix))
-                                    .ToArray() 
-                                ?? CollectionUtilities.EmptyArray<string>();
+        public string[] TelemetryTags { get; }
 
         /// <summary>
         /// Difference between Pip's start time and end time in ms 
@@ -216,14 +222,20 @@ namespace BuildXL.Scheduler
 
         /// <nodoc/>
         public PerProcessPipPerformanceInformation(
-            ref ProcessRunnablePip runnablePip,
+            ProcessRunnablePip runnablePip,
             int pipExecutionMs,
             int peakWorkingMemoryMb,
             int ioReadMb,
             int ioWriteMb,
             int? originalPipExecutionMs = null)
         {
-            RunnablePip = runnablePip;
+            // Telemetry must not keep the runnable pip and its execution-result payloads alive.
+            PipDescription = runnablePip.Description;
+            var stringTable = runnablePip.Environment.Context.StringTable;
+            TelemetryTags = runnablePip.Pip.Tags
+                .Select(tag => tag.ToString(stringTable))
+                .Where(tag => tag.StartsWith(PipCountersByTelemetryTag.DefaultTelemetryTagPrefix))
+                .ToArray();
             PipExecutionMs = pipExecutionMs;
             OriginalPipExecutionMs = originalPipExecutionMs;
             PeakWorkingMemoryMb = peakWorkingMemoryMb;

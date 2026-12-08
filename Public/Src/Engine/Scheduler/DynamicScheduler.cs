@@ -5496,13 +5496,13 @@ namespace BuildXL.Scheduler
                         if (executionResult.PerformanceInformation != null)
                         {
                             var perfInfo = executionResult.PerformanceInformation;
-                            m_perPipPerformanceInfoStore.AddPip(new PerProcessPipPerformanceInformation(
-                                ref processRunnable,
+                            m_perPipPerformanceInfoStore.AddPip(
+                                processRunnable,
                                 (int)perfInfo.ProcessExecutionTime.TotalMilliseconds,
                                 perfInfo.MemoryCounters.PeakWorkingSetMb,
                                 (int)Math.Ceiling(perfInfo.IO.ReadCounters.TransferCount / BytesInMb),
                                 (int)Math.Ceiling(perfInfo.IO.WriteCounters.TransferCount / BytesInMb),
-                                (int?)perfInfo.OriginalProcessExecutionTime?.TotalMilliseconds));
+                                (int?)perfInfo.OriginalProcessExecutionTime?.TotalMilliseconds);
                         }
 
                         // Make sure all shared outputs are flagged as such.

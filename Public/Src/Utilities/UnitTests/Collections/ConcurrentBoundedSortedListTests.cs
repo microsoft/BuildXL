@@ -68,9 +68,11 @@ namespace Test.BuildXL.Utilities
         }
 
         [Theory]
-        [InlineData(5)]
-        [InlineData(10)]
-        public void AddParallelManyElements(int capacity)
+        [InlineData(5, false)]
+        [InlineData(10, false)]
+        [InlineData(5, true)]
+        [InlineData(10, true)]
+        public void AddParallelManyElements(int capacity, bool useFactory)
         {
             Random r = new Random();
             ConcurrentBoundedSortedCollection<int, int> cbsl = new ConcurrentBoundedSortedCollection<int, int>(capacity);
@@ -83,9 +85,62 @@ namespace Test.BuildXL.Utilities
                 valArray[i] = r.Next();
             }
 
-            Parallel.ForEach(valArray, i => cbsl.TryAdd(i, i));
+            Parallel.ForEach(valArray, i =>
+            {
+                if (useFactory)
+                {
+                    cbsl.TryAdd(i, i, static value => value);
+                }
+                else
+                {
+                    cbsl.TryAdd(i, i);
+                }
+            });
 
             XAssert.ArrayEqual(valArray.OrderByDescending(i => i).Take(capacity).Reverse().ToArray(), cbsl.Select(kvp => kvp.Key).ToArray());
+        }
+
+        [Fact]
+        public void CreatesValuesOnlyForAdmittedEntries()
+        {
+            var collection = new ConcurrentBoundedSortedCollection<int, string>(2);
+            int creations = 0;
+            Func<int, string> factory = value =>
+            {
+                creations++;
+                return value.ToString();
+            };
+
+            Assert.True(collection.TryAdd(10, 10, factory));
+            Assert.False(collection.TryAdd(10, 100, factory));
+            Assert.True(collection.TryAdd(20, 20, factory));
+            Assert.False(collection.TryAdd(5, 5, factory));
+            Assert.False(collection.TryAdd(20, 200, factory));
+            Assert.True(collection.TryAdd(30, 30, factory));
+
+            Assert.Equal(3, creations);
+            XAssert.ArrayEqual(new[] { "20", "30" }, collection.Select(entry => entry.Value).ToArray());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ZeroCapacityRejectsValues(bool useFactory)
+        {
+            var collection = new ConcurrentBoundedSortedCollection<int, int>(0);
+            bool created = false;
+
+            bool added = useFactory
+                ? collection.TryAdd(1, 1, value =>
+                {
+                    created = true;
+                    return value;
+                })
+                : collection.TryAdd(1, 1);
+
+            Assert.False(added);
+            Assert.False(created);
+            Assert.Empty(collection);
         }
 
         [Theory]

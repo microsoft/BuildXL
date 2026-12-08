@@ -1,6 +1,6 @@
 jobs:
 - job: RCIT
-  displayName: RunCheckInTests with PAT Part B
+  displayName: RunCheckInTests with PAT
   timeoutInMinutes: 180
   cancelTimeoutInMinutes: 1
   condition: and(succeeded(), ne(variables['ServicingOnlyBuild'], 'true'))
@@ -74,16 +74,14 @@ jobs:
     displayName: RunCheckInTests with PAT
     inputs:
       filePath: RunCheckInTestsWithPAT.ps1
-      arguments: $(BuildXL-Pipeline-AccessToken) $(BuildXL-Pipeline-AccessToken) $(NugetCredentialProviderPath) $(System.AccessToken) /partB
+      arguments: $(BuildXL-Pipeline-AccessToken) $(BuildXL-Pipeline-AccessToken) $(NugetCredentialProviderPath)
 
   - task: CmdLine@2
     displayName: Run script RunCheckInTests.cmd
     enabled: False
     inputs:
-      script: RunCheckInTests.cmd /lab /partB /internal
+      script: RunCheckInTests.cmd /lab /internal
   
-  - template: /.azdo/common/kill-bxl.yml 
-
   # Stage logs for upload on failure
   - task: CopyFiles@2
     displayName: '[OnFailure] Stage logs for upload'

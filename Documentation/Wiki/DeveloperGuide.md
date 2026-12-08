@@ -179,6 +179,6 @@ Before submitting changes, run validation appropriate to your change scope:
 | Quick build check | `bxl.cmd -minimal` |
 | Build specific component | `bxl.cmd <component>.dsc` |
 | Run specific test | `bxl.cmd <test>.dsc -TestMethod <FullName>` |
-| Full pre-checkin validation | `RunCheckInTests.cmd` |
+| Cache and distributed integration checks | `RunCheckInTests.cmd` |
 
-**Note:** `RunCheckInTests.cmd` performs comprehensive validation including multiple build configurations and fingerprint verification. It can take significant time. Typically running unit tests (`bxl.cmd`) locally is sufficient and the additional `RunCheckinTests.cmd` can be left to pull request validations.
+**Note:** `RunCheckInTests.cmd` checks clean-only behavior, fingerprint determinism, cache hits, server reuse, and distributed integration scenarios. PR and rolling pipelines run this same suite; the build-configuration matrix runs separately in CloudBuild. It can take significant time. Typically running unit tests (`bxl.cmd`) locally is sufficient and the additional `RunCheckInTests.cmd` can be left to pull request validations.

@@ -212,11 +212,6 @@ this as build-generated or claim it proves successful restore.
 
 ### 5. Coordinate companion changes and CI coverage
 
-`Shared\Scripts\BuildDistributedTest.cmd` pins `TEST_COMMITID` for
-`Domino.DistributedBuildTest`. After Stage 1 is in LKG, update that repo's SDK
-preparation and framework/runtime wiring. Once its PR merges, pin the merged
-commit here before declaring distributed validation ready.
-
 Add the new Debug/Release qualifiers to the appropriate PR/rolling validation
 jobs (including `.azdo\pr\primary-pr.yml` where applicable). This may be a
 separate commit, but an opt-in framework is not CI-covered merely because its
@@ -261,7 +256,8 @@ use the repository's normal build wrapper and dependency mode.
    affected older frameworks. Validate Linux and macOS, including ARM64 where
    supported, through local runs or CI; Windows success is not cross-platform
    confirmation. Keep performance-sensitive checks in Release. The full
-   `RunCheckInTests.cmd` matrix is expensive and normally left to CI.
+   `RunCheckInTests.cmd` cache and distributed integration checks are normally
+   left to PR and rolling CI.
 
 For failures, inspect the printed log directory and `BuildXL.err`, then the
 failing process's own output and deployed files:

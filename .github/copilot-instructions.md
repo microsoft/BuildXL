@@ -127,9 +127,8 @@ cmd /c "bxl.cmd -minimal /server-"
 cmd /c "bxl.cmd /server-"
 ```
 
-The standard build and test suite is slow. `RunCheckInTests.cmd` performs
-multiple configurations and fingerprint checks and is normally left to PR CI.
-Use a Release qualifier when validating performance-sensitive changes.
+The standard build and test suite is slow. Use a Release qualifier when
+validating performance-sensitive changes.
 
 Manually invoked benchmarks should remain `BuildXLSdk.test` projects, with the
 entire test run gated by `skipTestRun` and an `Environment.getFlag` build

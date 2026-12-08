@@ -454,6 +454,7 @@ namespace BuildXL.Engine.Tracing
         EBPFBpfFileSystemSudoPrompt = 7163,
         CannotMountEBPFBpfFileSystem = 7164,
         DistributionWorkerStoppedBeforeAttachment = 7165,
+        InvalidPipTelemetrySamplePercentages = 7166,
 
         // max 7200
     }

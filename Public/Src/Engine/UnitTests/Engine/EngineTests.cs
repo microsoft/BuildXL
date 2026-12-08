@@ -37,6 +37,69 @@ namespace Test.BuildXL.EngineTests
         }
 
         [Theory]
+        [InlineData(false, "Unknown", 2)]
+        [InlineData(true, "Unknown", 2)]
+        [InlineData(false, "0", 2)]
+        [InlineData(true, "0", 2)]
+        [InlineData(false, "Succeeded", -1)]
+        [InlineData(true, "Succeeded", -1)]
+        [InlineData(false, "Succeeded", 101)]
+        [InlineData(true, "Succeeded", 101)]
+        [InlineData(false, null, 0)]
+        [InlineData(true, null, 0)]
+        public void InvalidSamplingConfigurationIsAUserError(bool dynamicGraph, string outcome, int percentage)
+        {
+            Configuration.Engine.UnsafeEnableDynamicGraph = dynamicGraph;
+            Configuration.Logging.PipTelemetrySamplePercentages = outcome == null
+                ? null
+                : new Dictionary<string, int> { [outcome] = percentage };
+
+            var configuration = new CommandLineConfiguration(Configuration);
+            Assert.False(BuildXLEngine.PopulateAndValidateConfiguration(
+                configuration, configuration, Context.PathTable, LoggingContext));
+            AssertErrorEventLogged(LogEventId.InvalidPipTelemetrySamplePercentages);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void DuplicateSamplingOutcomeAliasesAreAUserError(bool dynamicGraph)
+        {
+            Configuration.Engine.UnsafeEnableDynamicGraph = dynamicGraph;
+            Configuration.Logging.PipTelemetrySamplePercentages = new Dictionary<string, int>(StringComparer.Ordinal)
+            {
+                ["Succeeded"] = 2,
+                ["succeeded"] = 3,
+            };
+
+            var configuration = new CommandLineConfiguration(Configuration);
+            Assert.False(BuildXLEngine.PopulateAndValidateConfiguration(
+                configuration, configuration, Context.PathTable, LoggingContext));
+            AssertErrorEventLogged(LogEventId.InvalidPipTelemetrySamplePercentages);
+        }
+
+        [Fact]
+        public void ValidatedSamplingRatesUseOrdinalCaseInsensitiveKeys()
+        {
+            SetConfig();
+            Configuration.Logging.PipTelemetrySamplePercentages = new Dictionary<string, int>(StringComparer.Ordinal)
+            {
+                ["sUcCeEdEd"] = 17,
+            };
+            BuildXLEngine.PopulateLoggingAndLayoutConfiguration(
+                Configuration, Context.PathTable, bxlExeLocation: null, inTestMode: true);
+
+            Assert.True(BuildXLEngine.PopulateAndValidateConfiguration(
+                Configuration, Configuration, Context.PathTable, LoggingContext));
+            Assert.Equal(17, Configuration.Logging.PipTelemetrySamplePercentages["Succeeded"]);
+            Configuration.Logging.PipTelemetrySamplePercentages["SUCCEEDED"] = 25;
+            Assert.Single(Configuration.Logging.PipTelemetrySamplePercentages);
+
+            var copy = new CommandLineConfiguration(Configuration);
+            Assert.Equal(25, copy.Logging.PipTelemetrySamplePercentages["succeeded"]);
+        }
+
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public void ReleasesConfigurationWorkspaceBeforeEvaluation(bool disableObsoleteCheck)

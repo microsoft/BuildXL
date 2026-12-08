@@ -112,6 +112,24 @@ namespace Test.BuildXL
             Assert.Equal(PipUsageMLMode.HistoricDataUnavailable, config.Schedule.PipUsageMLMode);
         }
 
+        [Theory]
+        [InlineData("component,stage", true)]
+        [InlineData("component,,stage", false)]
+        [InlineData("component:storage", false)]
+        public void PipPerformanceDimensionsRequireKeysRatherThanTags(string value, bool valid)
+        {
+            var argsParser = new Args();
+            Assert.Equal(valid, argsParser.TryParse(
+                new[] { "/c:" + m_specFilePath, "/pipPerformanceDimensions:" + value },
+                new PathTable(),
+                out var configuration));
+            if (valid)
+            {
+                var copy = new LoggingConfiguration(configuration.Logging, new PathRemapper());
+                Assert.Equal(new[] { "component", "stage" }, copy.PipPerformanceDimensions);
+            }
+        }
+
         [Fact]
         public void BoolOption()
         {

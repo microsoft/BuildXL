@@ -30,6 +30,12 @@ namespace Scheduler.IntegrationTest {
             parallelBucketCount: 30
         },
         references: [
+            ...addIf(BuildXLSdk.isFullFramework,
+                BuildXLSdk.NetFx.Netstandard.dll
+            ),
+            ...addIfLazy(!BuildXLSdk.isDotNetCore, () => [
+                importFrom("System.Text.Json").pkg,
+            ]),
             Scheduler.dll,
             EngineTestUtilities.dll,
             importFrom("BuildXL.Engine.ProcessesTestBase").ProcessesTestBase.dll,

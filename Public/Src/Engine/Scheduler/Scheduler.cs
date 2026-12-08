@@ -351,6 +351,7 @@ namespace BuildXL.Scheduler
         /// Top N Pip performance info for telemetry logging
         /// </summary>
         private readonly PerProcessPipPerformanceInformationStore m_perPipPerformanceInfoStore;
+        private readonly SampledPipPerformanceInformationStore m_sampledPipPerformanceInfoStore;
 
         private const double BytesInMb = 1024 * 1024;
 
@@ -1751,7 +1752,14 @@ namespace BuildXL.Scheduler
 
             VmInitializer = vmInitializer;
             RemoteProcessManager = RemoteProcessManagerFactory.Create(loggingContext, Context, configuration, new RemoteFilePredictor(this, this, loggingContext), Counters);
-            m_perPipPerformanceInfoStore = new PerProcessPipPerformanceInformationStore(configuration.Logging.MaxNumPipTelemetryBatches, configuration.Logging.AriaIndividualMessageSizeLimitBytes);
+            m_perPipPerformanceInfoStore = new PerProcessPipPerformanceInformationStore(
+                configuration.Logging.MaxNumPipTelemetryBatches,
+                configuration.Logging.AriaIndividualMessageSizeLimitBytes,
+                configuration.Logging.PipPerformanceDimensions);
+            m_sampledPipPerformanceInfoStore = new SampledPipPerformanceInformationStore(
+                configuration.Logging.PipTelemetrySamplePercentages,
+                configuration.Logging.AriaIndividualMessageSizeLimitBytes,
+                batch => Logger.Log.TopPipsPerformanceInfo(m_loggingContext, batch));
 
             ReparsePointAccessResolver = new ReparsePointResolver(context.PathTable, directoryTranslator);
 
@@ -2080,6 +2088,8 @@ namespace BuildXL.Scheduler
                         await m_orchestratorTarget.CompleteAndWaitPathSetReport();
                     }
                 }
+
+                m_sampledPipPerformanceInfoStore.Flush();
 
                 // We intentionally close the cache (including HistoricMetadataCache - HMC) after we finish the workers. 
                 // We might report PathSets coming from the workers to HMC, so it is important for HMC to be active.
@@ -2424,6 +2434,12 @@ namespace BuildXL.Scheduler
             statistics.Add("HistoricPerfData.NonZeroMemoryHits", m_historicPerfDataNonZeroMemoryHits);
 
             statistics.Add("MaxUnresponsivenessFactor", m_maxUnresponsivenessFactor);
+            statistics.Add("PipTelemetrySample.Eligible", m_sampledPipPerformanceInfoStore.EligibleCount);
+            statistics.Add("PipTelemetrySample.Selected", m_sampledPipPerformanceInfoStore.SelectedCount);
+            statistics.Add("PipTelemetrySample.Reported", m_sampledPipPerformanceInfoStore.ReportedCount);
+            statistics.Add("PipTelemetrySample.Oversized", m_sampledPipPerformanceInfoStore.OversizedCount);
+            statistics.Add("PipTelemetrySample.CapDropped", m_sampledPipPerformanceInfoStore.CapDroppedCount);
+            statistics.Add("PipTelemetrySample.Messages", m_sampledPipPerformanceInfoStore.MessageCount);
 
             m_historicPerfDataTable?.LogStats(loggingContext);
 
@@ -3850,6 +3866,17 @@ namespace BuildXL.Scheduler
                 if (!wasAlreadyCompleted)
                 {
                     pipRuntimeInfo.RefCount = CompletedRefCount;
+
+                    if (!IsDistributedWorker)
+                    {
+                        var outcome = SampledPipPerformanceInformationStore.GetSamplingOutcome(runnablePip, result.Status);
+                        if (m_sampledPipPerformanceInfoStore.ShouldSample(pipType, outcome, out int samplingPercentage))
+                        {
+                            m_sampledPipPerformanceInfoStore.AddSample(
+                                m_perPipPerformanceInfoStore.SerializeSampledPip(
+                                    runnablePip, result, outcome, samplingPercentage));
+                        }
+                    }
 
                     // Decrement the pending process pip slot counter (used by early worker release).
                     if (pipType == PipType.Process)

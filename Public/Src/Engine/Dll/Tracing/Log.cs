@@ -3075,6 +3075,15 @@ If you can't update and need this feature after July 2018 please reach out to th
         public abstract void InvalidEBPFRingBufferSizeMultiplier(LoggingContext context, int multiplier);
 
         [GeneratedEvent(
+            (int)LogEventId.InvalidPipTelemetrySamplePercentages,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Error,
+            Keywords = (int)(Keywords.UserMessage | Keywords.UserError),
+            EventTask = (int)Tasks.Engine,
+            Message = "Invalid logging.pipTelemetrySamplePercentages configuration: {errorMessage}")]
+        public abstract void InvalidPipTelemetrySamplePercentages(LoggingContext context, string errorMessage);
+
+        [GeneratedEvent(
             (int)LogEventId.EBPFCapabilitiesSudoPrompt,
             EventGenerators = EventGenerators.LocalOnly,
             EventLevel = Level.Informational,

@@ -462,6 +462,12 @@ interface ResolverDefaults {
 
 interface LoggingConfiguration {
     /**
+     * Outcome-specific performance telemetry sampling overrides for process pips.
+     * Values are whole-number percentages from 0 to 100; omitted outcomes use 0%.
+     */
+    pipTelemetrySamplePercentages?: { [outcome: string]: number };
+
+    /**
      * When set to true, the dump pip lite runtime analyzer will be enabled to dump information about failing pips.
      * This option is enabled by default.
      */

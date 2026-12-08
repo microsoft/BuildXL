@@ -31,6 +31,16 @@ namespace BuildXL.Pips
         /// <nodoc />
         public readonly PipExecutionPerformance PerformanceInfo;
 
+        /// <summary>
+        /// Whether <see cref="PerformanceInfo"/> contains real pip start and stop times.
+        /// </summary>
+        public readonly bool HasExecutionTiming;
+
+        /// <summary>
+        /// Whether <see cref="PerformanceInfo"/> contains process execution counters and worker attribution.
+        /// </summary>
+        public readonly bool HasProcessCounters;
+
         /// <nodoc />
         public readonly ReadOnlyArray<AbsolutePath> DynamicallyObservedFiles;
 
@@ -50,7 +60,10 @@ namespace BuildXL.Pips
             || DynamicallyObservedEnumerations.Length > 0
             || DynamicallyObservedAbsentPathProbes.Length > 0;
 
-        /// <nodoc />
+        /// <summary>
+        /// Creates a result without marking its performance information as measured.
+        /// Legacy callers do not distinguish measurements from synthetic placeholders.
+        /// </summary>
         public PipResult(
             PipResultStatus status,
             PipExecutionPerformance performanceInfo,
@@ -60,8 +73,36 @@ namespace BuildXL.Pips
             ReadOnlyArray<AbsolutePath> dynamicallyObservedEnumerations,
             ReadOnlyArray<AbsolutePath> dynamicallyObservedAbsentPathProbes,
             int exitCode)
+            : this(
+                status,
+                performanceInfo,
+                mustBeConsideredPerpetuallyDirty,
+                dynamicallyObservedFiles,
+                dynamicallyProbedFiles,
+                dynamicallyObservedEnumerations,
+                dynamicallyObservedAbsentPathProbes,
+                exitCode,
+                hasExecutionTiming: false,
+                hasProcessCounters: false)
+        {
+        }
+
+        /// <nodoc />
+        public PipResult(
+            PipResultStatus status,
+            PipExecutionPerformance performanceInfo,
+            bool mustBeConsideredPerpetuallyDirty,
+            ReadOnlyArray<AbsolutePath> dynamicallyObservedFiles,
+            ReadOnlyArray<AbsolutePath> dynamicallyProbedFiles,
+            ReadOnlyArray<AbsolutePath> dynamicallyObservedEnumerations,
+            ReadOnlyArray<AbsolutePath> dynamicallyObservedAbsentPathProbes,
+            int exitCode,
+            bool hasExecutionTiming,
+            bool hasProcessCounters)
         {
             Contract.Requires(!status.IndicatesExecution() == (performanceInfo == null));
+            Contract.Requires(!hasExecutionTiming || performanceInfo != null);
+            Contract.Requires(!hasProcessCounters || performanceInfo is ProcessPipExecutionPerformance);
             Contract.Requires(dynamicallyObservedFiles.IsValid);
             Contract.Requires(dynamicallyProbedFiles.IsValid);
             Contract.Requires(dynamicallyObservedEnumerations.IsValid);
@@ -69,6 +110,8 @@ namespace BuildXL.Pips
 
             Status = status;
             PerformanceInfo = performanceInfo;
+            HasExecutionTiming = hasExecutionTiming;
+            HasProcessCounters = hasProcessCounters;
             MustBeConsideredPerpetuallyDirty = mustBeConsideredPerpetuallyDirty;
             DynamicallyObservedFiles = dynamicallyObservedFiles;
             DynamicallyProbedFiles = dynamicallyProbedFiles;
@@ -92,7 +135,9 @@ namespace BuildXL.Pips
                 ReadOnlyArray<AbsolutePath>.Empty,
                 ReadOnlyArray<AbsolutePath>.Empty,
                 ReadOnlyArray<AbsolutePath>.Empty,
-                exitCode);
+                exitCode,
+                hasExecutionTiming: false,
+                hasProcessCounters: false);
         }
 
         /// <summary>
@@ -111,7 +156,9 @@ namespace BuildXL.Pips
                 ReadOnlyArray<AbsolutePath>.Empty,
                 ReadOnlyArray<AbsolutePath>.Empty,
                 ReadOnlyArray<AbsolutePath>.Empty,
-                exitCode);
+                exitCode,
+                hasExecutionTiming: true,
+                hasProcessCounters: false);
         }
 
         /// <summary>
@@ -128,7 +175,9 @@ namespace BuildXL.Pips
                 ReadOnlyArray<AbsolutePath>.Empty,
                 ReadOnlyArray<AbsolutePath>.Empty,
                 ReadOnlyArray<AbsolutePath>.Empty,
-                exitCode);
+                exitCode,
+                hasExecutionTiming: false,
+                hasProcessCounters: false);
         }
     }
 

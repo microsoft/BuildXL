@@ -185,6 +185,10 @@ namespace BuildXL
                 Strings.HelpText_DisplayHelp_MaxNumPipTelemetryBatches);
 
             hw.WriteOption(
+                "/pipPerformanceDimensions:<key[,key...]>",
+                Strings.HelpText_DisplayHelp_PipPerformanceDimensions);
+
+            hw.WriteOption(
                 "/logsDirectory:<path>",
                 Strings.HelpText_DisplayHelp_LogsDirectory);
 

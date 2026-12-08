@@ -2,9 +2,11 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using BuildXL.Ipc.Common;
 using BuildXL.Pips;
@@ -39,6 +41,89 @@ namespace IntegrationTest.BuildXL.Scheduler
 
         public BaselineTests(ITestOutputHelper output) : base(output)
         {
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(100)]
+        public void CompletionSamplingReportsExecutedAndCachedPips(int percentage)
+        {
+            Configuration.Logging.MaxNumPipTelemetryBatches = 0;
+            Configuration.Logging.PipPerformanceDimensions.Add("component");
+            Configuration.Logging.PipTelemetrySamplePercentages["Succeeded"] = percentage;
+            Configuration.Logging.PipTelemetrySamplePercentages["DeployedFromCache"] = percentage;
+            Configuration.Logging.PipTelemetrySamplePercentages["NotMaterialized"] = percentage;
+            Configuration.Schedule.EnableLazyOutputMaterialization = false;
+
+            var samples = new ConcurrentQueue<JsonObject>();
+            EventListener.NestedLoggerHandler += (eventData, _) =>
+            {
+                if (eventData.EventId == (int)LogEventId.TopPipsPerformanceInfo)
+                {
+                    foreach (JsonNode record in JsonNode.Parse(eventData.Payload[0].ToString())["TopPipsPerformanceInfo"].AsArray())
+                    {
+                        samples.Enqueue(record.AsObject());
+                    }
+                }
+            };
+
+            var output = CreateOutputFileArtifact();
+            var builder = CreatePipBuilder(new[] { Operation.WriteFile(output) });
+            builder.AddTags(Context.StringTable, "component:storage");
+            var process = SchedulePipBuilder(builder).Process;
+            var copyOutput = CreateOutputFileArtifact();
+            var copy = CreateAndScheduleCopyFile(output, copyOutput);
+            RunScheduler().AssertSuccess().AssertCacheMiss(process.PipId);
+
+            if (percentage == 0)
+            {
+                Assert.Empty(samples);
+            }
+            else
+            {
+                JsonObject processRecord = Assert.Single(samples.Where(record => record["PipId"].GetValue<uint>() == process.PipId.Value));
+                Assert.Equal("Succeeded", processRecord["Result"].GetValue<string>());
+                Assert.Equal("storage", processRecord["Dimensions"]["component"].GetValue<string>());
+                Assert.True(processRecord["MeasuredPipExecutionMs"].GetValue<double>() >= 0);
+                Assert.NotNull(processRecord["ExecutionStart"]);
+                Assert.Equal(0, processRecord["WorkerId"].GetValue<int>());
+                Assert.DoesNotContain(samples, record => record["PipId"].GetValue<uint>() == copy.PipId.Value);
+                Assert.All(samples, record =>
+                {
+                    Assert.Equal("OutcomeStratifiedPipSample", record["ReportingPopulation"].GetValue<string>());
+                    Assert.Equal(percentage, record["SamplingPercentage"].GetValue<int>());
+                });
+                Assert.All(samples.GroupBy(record => record["PipId"].GetValue<uint>()), group => Assert.Single(group));
+            }
+
+            while (samples.TryDequeue(out _))
+            {
+            }
+
+            Configuration.Logging.PipTelemetrySamplePercentages["Succeeded"] = 0;
+            File.Delete(ArtifactToString(output));
+            File.Delete(ArtifactToString(copyOutput));
+            RunScheduler().AssertSuccess().AssertCacheHit(process.PipId);
+            if (percentage == 0)
+            {
+                Assert.Empty(samples);
+            }
+            else
+            {
+                JsonObject cachedRecord = Assert.Single(samples.Where(record => record["PipId"].GetValue<uint>() == process.PipId.Value));
+                Assert.Equal("DeployedFromCache", cachedRecord["Result"].GetValue<string>());
+                Assert.Equal("storage", cachedRecord["Dimensions"]["component"].GetValue<string>());
+                Assert.Equal(percentage, cachedRecord["SamplingPercentage"].GetValue<int>());
+                Assert.True(cachedRecord.ContainsKey("PipExecutionMs"));
+                Assert.Null(cachedRecord["PipExecutionMs"]);
+                Assert.True(cachedRecord["ExecutionStart"].GetValue<DateTime>() <= cachedRecord["ExecutionStop"].GetValue<DateTime>());
+                Assert.True(cachedRecord["PipElapsedMs"].GetValue<double>() >= 0);
+                Assert.True(cachedRecord.ContainsKey("PeakWorkingMemoryMb"));
+                Assert.Null(cachedRecord["PeakWorkingMemoryMb"]);
+                Assert.True(cachedRecord.ContainsKey("WorkerId"));
+                Assert.Null(cachedRecord["WorkerId"]);
+                Assert.All(samples.GroupBy(record => record["PipId"].GetValue<uint>()), group => Assert.Single(group));
+            }
         }
 
         // Simulated memory conditions

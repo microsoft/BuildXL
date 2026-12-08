@@ -662,7 +662,9 @@ namespace BuildXL.Scheduler
                 probes.ToReadOnlyArray(),
                 enumerations.ToReadOnlyArray(),
                 absentPathProbes.ToReadOnlyArray(),
-                result.ExitCode);
+                result.ExitCode,
+                hasExecutionTiming: withPerformanceInfo,
+                hasProcessCounters: withPerformanceInfo && result.PerformanceInformation != null);
         }
 
         private static void SplitDynamicObservations(ReadOnlyArray<(AbsolutePath Path, DynamicObservationKind Kind)> dynamicObservations,

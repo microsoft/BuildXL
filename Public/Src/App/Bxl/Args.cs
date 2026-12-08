@@ -862,6 +862,18 @@ namespace BuildXL
                             sandboxConfiguration.DefaultWarningTimeout =
                             CommandLineUtilities.ParseDurationOptionToMilliseconds(opt, 1, (int)Process.MaxTimeout.TotalMilliseconds)),
                         OptionHandlerFactory.CreateOption(
+                            "pipPerformanceDimensions",
+                            opt =>
+                            {
+                                var keys = CommandLineUtilities.ParseStringOption(opt).Split(',').Select(key => key.Trim()).ToList();
+                                if (keys.Any(key => key.Length == 0 || key.Contains(':') || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl)))
+                                {
+                                    throw CommandLineUtilities.Error(Strings.Args_ArgumentValue_IsInvalid, opt.Name);
+                                }
+
+                                loggingConfiguration.PipPerformanceDimensions = keys;
+                            }),
+                        OptionHandlerFactory.CreateOption(
                             "pipReportActivityTimeout",
                             opt =>
                             sandboxConfiguration.ReportActivityTimeout =

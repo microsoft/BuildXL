@@ -406,6 +406,17 @@ namespace BuildXL.Utilities.Configuration
         public int MaxNumPipTelemetryBatches { get; }
 
         /// <summary>
+        /// Whole-number percentage overrides for completed process-pip telemetry, keyed by PipResultStatus names.
+        /// Omitted outcomes default to 0%. String keys keep configuration independent of the pip assembly.
+        /// </summary>
+        IReadOnlyDictionary<string, int> PipTelemetrySamplePercentages { get; }
+
+        /// <summary>
+        /// Exact tag keys eligible for inclusion in per-pip performance telemetry.
+        /// </summary>
+        IReadOnlyList<string> PipPerformanceDimensions { get; }
+
+        /// <summary>
         /// When set to true, the dump pip lite runtime analyzer will be enabled to dump information about failing pips.
         /// </summary>
         /// <remarks>

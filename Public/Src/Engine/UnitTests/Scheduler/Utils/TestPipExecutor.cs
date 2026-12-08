@@ -112,7 +112,9 @@ namespace Test.BuildXL.Scheduler
                         result.DynamicallyProbedFiles,
                         result.DynamicallyObservedEnumerations,
                         result.DynamicallyObservedAbsentPathProbes,
-                        result.ExitCode);
+                        result.ExitCode,
+                        hasExecutionTiming: result.HasExecutionTiming,
+                        hasProcessCounters: result.HasProcessCounters);
                 }
             }
 

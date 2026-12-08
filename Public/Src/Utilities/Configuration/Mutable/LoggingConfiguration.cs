@@ -48,6 +48,9 @@ namespace BuildXL.Utilities.Configuration.Mutable
             CacheMissDiffFormat = CacheMissDiffFormat.CustomJsonDiff;
             AriaIndividualMessageSizeLimitBytes = (int)(0.8 * 1024 * 1024); // 0.8Mb out of Aria's current 1Mb max limit
             MaxNumPipTelemetryBatches = 1;
+            // Only explicitly configured outcomes are sampled; omitted outcomes use 0%.
+            PipTelemetrySamplePercentages = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            PipPerformanceDimensions = new List<string>();
             CacheMissBatch = true;
             RedirectedLogsDirectory = AbsolutePath.Invalid;
             DumpFailedPips = true;
@@ -161,6 +164,19 @@ namespace BuildXL.Utilities.Configuration.Mutable
             OptimizeVsoAnnotationsForAzureDevOps = template.OptimizeVsoAnnotationsForAzureDevOps;
             AriaIndividualMessageSizeLimitBytes = template.AriaIndividualMessageSizeLimitBytes;
             MaxNumPipTelemetryBatches = template.MaxNumPipTelemetryBatches;
+            PipPerformanceDimensions = new List<string>(template.PipPerformanceDimensions);
+            // Preserve null values and the source comparer so invalid case aliases reach configuration validation.
+            if (template.PipTelemetrySamplePercentages != null)
+            {
+                var comparer = template.PipTelemetrySamplePercentages is Dictionary<string, int> percentages
+                    ? percentages.Comparer
+                    : StringComparer.Ordinal;
+                PipTelemetrySamplePercentages = new Dictionary<string, int>(comparer);
+                foreach (var entry in template.PipTelemetrySamplePercentages)
+                {
+                    PipTelemetrySamplePercentages.Add(entry.Key, entry.Value);
+                }
+            }
             DumpFailedPips = template.DumpFailedPips;
             DumpFailedPipsLogLimit = template.DumpFailedPipsLogLimit;
             DumpFailedPipsWithDynamicData = template.DumpFailedPipsWithDynamicData;
@@ -411,6 +427,17 @@ namespace BuildXL.Utilities.Configuration.Mutable
 
         /// <inheritdoc />
         public int MaxNumPipTelemetryBatches { get; set; }
+
+        /// <inheritdoc />
+        [SuppressMessage("Microsoft.Usage", "CA2227:CollectionPropertiesShouldBeReadOnly")]
+        public Dictionary<string, int> PipTelemetrySamplePercentages { get; set; }
+
+        IReadOnlyDictionary<string, int> ILoggingConfiguration.PipTelemetrySamplePercentages => PipTelemetrySamplePercentages;
+
+        /// <inheritdoc />
+        public List<string> PipPerformanceDimensions { get; set; }
+
+        IReadOnlyList<string> ILoggingConfiguration.PipPerformanceDimensions => PipPerformanceDimensions;
 
         /// <inheritdoc/>
         public bool? DumpFailedPips { get; set; }

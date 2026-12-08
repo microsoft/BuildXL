@@ -175,7 +175,10 @@
     <value>Break into the debugger when {ShortProductName} detects that a tool accesses a file that was not declared in the specification dependencies. This option is useful when developing a new tool or SDKs using these tools. Defaults to off.</value>
   </data>
   <data name="HelpText_DisplayHelp_MaxNumPipTelemetryBatches" xml:space="preserve">
-    <value>Specifies the maximum number of batched messages to be sent to telemetry, default set to 10 messages.</value>
+    <value>Specifies the maximum number of slowest-process-pip telemetry batches. Defaults to 1. Completion samples have a separate one-batch limit.</value>
+  </data>
+  <data name="HelpText_DisplayHelp_PipPerformanceDimensions" xml:space="preserve">
+    <value>Comma-separated, case-sensitive keys of pip tags to include in per-pip performance telemetry. Only nonempty, unambiguous values are included.</value>
   </data>
   <data name="HelpText_DisplayHelp_LogsDirectory" xml:space="preserve">
     <value>Specifies the path to the logs directory.</value>

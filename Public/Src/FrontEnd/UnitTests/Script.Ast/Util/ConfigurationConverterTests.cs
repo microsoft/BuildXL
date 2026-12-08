@@ -151,6 +151,27 @@ namespace Test.DScript.Util
             XAssert.AreEqual(DiagnosticLevels.Engine, conf.Logging.Diagnostic);
         }
 
+        [Fact]
+        public void ConfigFileSamplingRatesOverrideEngineConfigurationDefaults()
+        {
+            IConfiguration conf = ConfigurationConverter.AugmentConfigurationWith(
+                m_context,
+                m_defaultConf,
+                CreateObject("logging", CreateObject(
+                    "pipTelemetrySamplePercentages", CreateObject("Succeeded", 17, "Failed", 0))));
+
+            Assert.Equal(17, conf.Logging.PipTelemetrySamplePercentages["Succeeded"]);
+            Assert.Equal(0, conf.Logging.PipTelemetrySamplePercentages["Failed"]);
+            Assert.Empty(m_defaultConf.Logging.PipTelemetrySamplePercentages);
+        }
+
+        [Fact]
+        public void OmittedSamplingConfigurationKeepsTheOverrideMapEmpty()
+        {
+            IConfiguration conf = ConfigurationConverter.AugmentConfigurationWith(m_context, m_defaultConf, s_emptyObjectLiteral);
+            Assert.Empty(conf.Logging.PipTelemetrySamplePercentages);
+        }
+
         /// <summary>
         /// Configuration object with only one List&lt;string&gt; field set to empty list.
         /// </summary>

@@ -878,6 +878,15 @@ namespace BuildXL.Engine
             PathTable pathTable,
             LoggingContext loggingContext)
         {
+            if (!SampledPipPerformanceInformationStore.TryValidateConfiguration(
+                mutableConfig.Logging.PipTelemetrySamplePercentages, out string samplingError))
+            {
+                Logger.Log.InvalidPipTelemetrySamplePercentages(loggingContext, samplingError);
+                return false;
+            }
+
+            mutableConfig.Logging.PipTelemetrySamplePercentages = new Dictionary<string, int>(
+                mutableConfig.Logging.PipTelemetrySamplePercentages, StringComparer.OrdinalIgnoreCase);
             bool success = true;
 
             foreach (var property in initialCommandLineConfiguration.Startup.Properties)

@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+using System;
 using System.IO;
 using BuildXL.Cache.MemoizationStore.Interfaces.Sessions;
 using BuildXL.Pips;
@@ -18,6 +19,38 @@ namespace Test.BuildXL.Scheduler
         public ProcessExecutionResultSerializerTests(ITestOutputHelper output)
             : base(output)
         {
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void DistributedResultRetainsMeasurementAvailability(bool hasMeasurements)
+        {
+            ExecutionResult executionResult = hasMeasurements
+                ? CreateExecutionResult()
+                : ExecutionResult.GetFailureResultForTesting();
+            var serializer = new ExecutionResultSerializer(0, Context);
+            ExecutionResult received;
+            using (var stream = new MemoryStream())
+            using (var writer = new BuildXLWriter(false, stream, true, false))
+            using (var reader = new BuildXLReader(false, stream, true))
+            {
+                serializer.Serialize(writer, executionResult, preservePathCasing: false);
+                long length = stream.Position;
+                stream.Position = 0;
+                received = serializer.Deserialize(reader, workerId: 7);
+                Assert.Equal(length, stream.Position);
+            }
+
+            PipResult result = RunnablePip.CreatePipResultFromExecutionResult(
+                DateTime.UtcNow, received, withPerformanceInfo: true);
+            Assert.True(result.HasExecutionTiming);
+            Assert.Equal(hasMeasurements, result.HasProcessCounters);
+            Assert.NotNull(result.PerformanceInfo);
+            if (hasMeasurements)
+            {
+                Assert.Equal(7u, result.PerformanceInfo.WorkerId);
+            }
         }
 
         [Fact]

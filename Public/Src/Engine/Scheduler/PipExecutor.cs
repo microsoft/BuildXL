@@ -349,7 +349,9 @@ namespace BuildXL.Scheduler
                         ReadOnlyArray<AbsolutePath>.Empty,
                         ReadOnlyArray<AbsolutePath>.Empty,
                         ReadOnlyArray<AbsolutePath>.Empty,
-                        0);
+                        exitCode: 0,
+                        hasExecutionTiming: true,
+                        hasProcessCounters: false);
                 }
                 catch (BuildXLException ex)
                 {

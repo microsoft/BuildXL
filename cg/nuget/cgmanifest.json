@@ -420,7 +420,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "Grpc.Tools",
-          "Version": "2.71.0"
+          "Version": "2.84.0"
         }
       }
     },

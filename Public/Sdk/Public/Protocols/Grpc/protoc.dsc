@@ -14,7 +14,7 @@ const isHostOsLinux : boolean = currentHost.os === "unix";
 
 const binDir = 
     isHostOsWin   ? a`windows_x64` :
-    isHostOsOsx   ? a`macosx_x64` : 
+    isHostOsOsx   ? a`macosx_universal` :
     isHostOsLinux ? a`linux_x64` : 
     Contract.fail("Unsupported OS");
 

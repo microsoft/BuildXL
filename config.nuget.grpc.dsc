@@ -22,7 +22,8 @@ export const pkgs = [
 
     { id: "Grpc.Core", version: "2.46.6" },
     { id: "Grpc.Core.Api", version: grpcCoreVersion },
-    { id: "Grpc.Tools", version: grpcCoreVersion },
+    // 2.84.0 adds universal macOS generators that run natively on Apple Silicon.
+    { id: "Grpc.Tools", version: "2.84.0" },
 
     // protobuf
     { id: "Google.Protobuf", version: protoVersion },

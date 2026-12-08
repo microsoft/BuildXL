@@ -296,6 +296,9 @@ namespace TypeScript.Net.TypeChecking
         private readonly ThreadLocal<HashSet<INode>> m_resolvedSignatureSet =
             new ThreadLocal<HashSet<INode>>(() => new HashSet<INode>());
 
+        private readonly ThreadLocal<HashSet<IFunctionLikeDeclaration>> m_contextualTypeCheckSet =
+            new ThreadLocal<HashSet<IFunctionLikeDeclaration>>(() => new HashSet<IFunctionLikeDeclaration>());
+
         private readonly ThreadLocal<HashSet<ISymbol>> m_setReferenceSymbolResolutionCache =
             new ThreadLocal<HashSet<ISymbol>>(() => new HashSet<ISymbol>());
         #endregion
@@ -14831,34 +14834,61 @@ namespace TypeScript.Net.TypeChecking
 
                 if (mightFixTypeParameters != null || !contextChecked)
                 {
-                    links.Flags |= NodeCheckFlags.ContextChecked;
-
-                    if (contextualSignature != null)
+                    var contextualTypeCheckSet = m_contextualTypeCheckSet.Value;
+                    var ownsContextualTypeCheck = contextualTypeCheckSet.Add(node);
+                    if (mightFixTypeParameters != null || ownsContextualTypeCheck)
                     {
-                        var signature = GetSignaturesOfType(type, SignatureKind.Call)[0];
-
-                        if (contextSensitive)
+                        try
                         {
-                            AssignContextualParameterTypes(
-                                signature,
-                                contextualSignature,
-                                contextualMapper ?? s_identityMapper);
-                        }
+                            // Another thread may have completed the contextual check since the last flag read.
+                            contextChecked = (links.Flags & NodeCheckFlags.ContextChecked) != NodeCheckFlags.None;
 
-                        if (mightFixTypeParameters != null || (node.Type == null && signature.ResolvedReturnType == null))
+                            if (mightFixTypeParameters != null || !contextChecked)
+                            {
+                                if (contextualSignature != null)
+                                {
+                                    var signature = GetSignaturesOfType(type, SignatureKind.Call)[0];
+
+                                    if (contextSensitive)
+                                    {
+                                        AssignContextualParameterTypes(
+                                            signature,
+                                            contextualSignature,
+                                            contextualMapper ?? s_identityMapper);
+                                    }
+
+                                    // ContextChecked is shared by checker threads, so publish it only after the contextual
+                                    // parameter types it represents are available.
+                                    links.Flags |= NodeCheckFlags.ContextChecked;
+
+                                    if (mightFixTypeParameters != null || (node.Type == null && signature.ResolvedReturnType == null))
+                                    {
+                                        var returnType = GetReturnTypeFromBody(node, contextualMapper);
+
+                                        signature.GetOrSetResolvedReturnType(
+                                            returnType,
+                                            (s, localReturnType) => localReturnType);
+                                    }
+                                }
+                                else
+                                {
+                                    links.Flags |= NodeCheckFlags.ContextChecked;
+                                }
+
+                                if (!contextChecked)
+                                {
+                                    CheckSignatureDeclaration(node);
+                                    CheckNodeDeferred(node);
+                                }
+                            }
+                        }
+                        finally
                         {
-                            var returnType = GetReturnTypeFromBody(node, contextualMapper);
-
-                            signature.GetOrSetResolvedReturnType(
-                                returnType,
-                                (s, localReturnType) => localReturnType);
+                            if (ownsContextualTypeCheck)
+                            {
+                                contextualTypeCheckSet.Remove(node);
+                            }
                         }
-                    }
-
-                    if (!contextChecked)
-                    {
-                        CheckSignatureDeclaration(node);
-                        CheckNodeDeferred(node);
                     }
                 }
             }

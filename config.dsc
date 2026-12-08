@@ -65,7 +65,7 @@ config({
                       "BuildXL.Internal.PublicDepsOnly" : "https://1essharedassets.pkgs.visualstudio.com/1esPkgs/_packaging/BuildXL.Internal.PublicDepsOnly/nuget/v3/index.json",
                     }
                   : {
-                      "buildxl-selfhost" : "https://pkgs.dev.azure.com/mseng/PipelineTools/_packaging/BuildXL.External.Dependencies/nuget/v3/index.json",
+                      "buildxl-selfhost" : "https://pkgs.dev.azure.com/artifacts-public/PublicTools/_packaging/BuildXL.External.Dependencies/nuget/v3/index.json",
                       "nuget.org" : "https://api.nuget.org/v3/index.json",
                     },
 

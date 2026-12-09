@@ -15,6 +15,8 @@
 #define BxlPTraceTracedPath "__BUILDXL_TRACED_PATH"
 #define BxlUnconditionallyLoadEBPF "__BUILDXL_UNCONDITIONALLY_LOAD_EBPF"
 #define BxlRingBufferSizeMultiplier "__BUILDXL_RING_BUFFER_SIZE_MULTIPLIER"
+// CODESYNC: Public/Src/Engine/Processes/SandboxConnectionLinuxEBPF.cs
+#define BxlPipOomScoreAdjOffset "__BUILDXL_PIP_OOM_SCORE_ADJ_OFFSET"
 
 // Test variables
 // CODESYNC: Public/Src/Engine/UnitTests/Scheduler/PipExecutorTest.cs

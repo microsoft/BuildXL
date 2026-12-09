@@ -4,8 +4,10 @@
 /**
  * System includes
  */
+#include <algorithm>
 #include <chrono>
 #include <errno.h>
+#include <fcntl.h>
 #include <linux/version.h>
 #include <signal.h>
 #include <stdio.h>
@@ -485,6 +487,55 @@ int PopulateOptionsMapFromFam()
 }
 
 /**
+ * Offset requested by the engine to add to the pip's OOM score adjustment. Read and removed from the environment
+ * before the pip starts, so the pip does not see it. The engine always sets the variable (0 when disabled), so the
+ * raise cannot be enabled by a value inherited from the pip's environment.
+ */
+static int g_pip_oom_score_adj_offset = 0;
+
+static void ReadPipOomScoreAdjustmentOffset() {
+    const char *offset = getenv(BxlPipOomScoreAdjOffset);
+    if (offset != nullptr) {
+        g_pip_oom_score_adj_offset = atoi(offset);
+        unsetenv(BxlPipOomScoreAdjOffset);
+    }
+}
+
+/**
+ * Raises the OOM score adjustment of the forked, not yet executing, pip root by the requested offset, so the kernel
+ * OOM killer prefers the pip process tree over the engine and this runner. Descendants inherit the score.
+ * A failure is only reported, and the pip still runs with the inherited score.
+ */
+static void RaisePipOomScoreAdjustment(pid_t pid) {
+    if (g_pip_oom_score_adj_offset <= 0) {
+        return;
+    }
+
+    // The maximum oom_score_adj (OOM_SCORE_ADJ_MAX).
+    const int maxScore = 1000;
+    int score = 0;
+    FILE *self = fopen("/proc/self/oom_score_adj", "r");
+    bool succeeded = self != nullptr && fscanf(self, "%d", &score) == 1;
+    if (self != nullptr) {
+        fclose(self);
+    }
+
+    score = std::min(score + g_pip_oom_score_adj_offset, maxScore);
+    std::string path = "/proc/" + std::to_string(pid) + "/oom_score_adj";
+    std::string value = std::to_string(score);
+    int fd = succeeded ? open(path.c_str(), O_WRONLY | O_CLOEXEC) : -1;
+    succeeded = fd != -1 && write(fd, value.c_str(), value.size()) == (ssize_t)value.size();
+    int error = errno;
+    if (fd != -1) {
+        close(fd);
+    }
+
+    if (!succeeded) {
+        g_bxl->LogInfo(getpid(), "Could not raise the pip's OOM score adjustment by %d, so the pip keeps the inherited score: %s", g_pip_oom_score_adj_offset, strerror(error));
+    }
+}
+
+/**
  * Start process and update PID table with root process PID.
  */
 int RunRootProcess(const char *file, char *const argv[], char *const envp[]) {
@@ -536,6 +587,9 @@ int RunRootProcess(const char *file, char *const argv[], char *const envp[]) {
             // Error has been logged already
             return 1;
         }
+
+        // The child is still blocked on the semaphore, so the score is set before the pip runs or forks.
+        RaisePipOomScoreAdjustment(pid);
         
         // Unlock the semaphore so the child process can proceed
         sem_post(pid_added_semaphore);
@@ -1521,6 +1575,8 @@ int Start(sandbox_bpf *skel, char **argv) {
             g_bxl->GetFileAccessManifest()->GetReportsPath(&l), 
             /* replace */ 1);
     }
+
+    ReadPipOomScoreAdjustmentOffset();
 
     // Start root process
     int res = RunRootProcess(argv[1], &argv[1], environ);

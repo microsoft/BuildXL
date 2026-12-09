@@ -162,6 +162,17 @@ namespace BuildXL.Utilities.Configuration
         int? BuildTimeoutMins { get; }
 
         /// <summary>
+        /// Whether pips run in the eBPF sandbox on Linux get a higher OOM score adjustment than the engine, so the kernel
+        /// OOM killer prefers pips over the engine. Enabled by default.
+        /// </summary>
+        /// <remarks>
+        /// The engine's own score is not lowered, because that would require CAP_SYS_RESOURCE, while raising pip scores needs
+        /// no additional capability and achieves the same relative ordering. Processes not run through the eBPF runner, such as interpose or
+        /// unsandboxed pips and tools the engine starts for itself, keep the engine's score.
+        /// </remarks>
+        bool LinuxEngineOomProtection { get; }
+
+        /// <summary>
         /// The minimum build execution time required before post-execution optimization data structures (e.g. the
         /// historic perf data) are serialized. This avoids the overhead of serializing them for
         /// very short builds.

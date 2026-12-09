@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.ContractsLight;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -142,6 +143,26 @@ namespace BuildXL.Processes
         /// </summary>
         public static readonly string BxlRingBufferSizeMultiplier = "__BUILDXL_RING_BUFFER_SIZE_MULTIPLIER";
 
+        /// <summary>
+        /// Environment variable containing the offset the runner adds to the pip's OOM score adjustment, so the kernel
+        /// OOM killer prefers pips over the engine. Always set, to 0 when the connection is created without raisePipOomScore,
+        /// so a value inherited from the pip's environment can never enable the raise.
+        /// </summary>
+        /// <remarks>
+        /// CODESYNC: Public/Src/Sandbox/Linux/common.h
+        /// </remarks>
+        public static readonly string BuildXLPipOomScoreAdjOffsetEnvVarName = "__BUILDXL_PIP_OOM_SCORE_ADJ_OFFSET";
+
+        /// <summary>
+        /// Offset added to the inherited OOM score adjustment of pips (clamped by the runner to 1000).
+        /// </summary>
+        /// <remarks>
+        /// Linux oom_score_adj ranges from -1000 to 1000 and is added to the kernel's memory-based OOM badness, where each point
+        /// is roughly one thousandth of the available memory. +500 is a substantial bias chosen to make pips preferred OOM victims
+        /// over the engine. Because the result is capped at 1000, the effective increase can be smaller. The bias does not
+        /// guarantee which process the kernel selects.
+        /// </remarks>
+        public const int PipOomScoreAdjOffset = 500;
 
         /// <summary>
         /// Encapsulates a background thread that is processing incoming messages
@@ -742,18 +763,22 @@ namespace BuildXL.Processes
 
         private readonly EBPFDaemonTask m_ebpfDaemonTask;
 
+        private readonly bool m_raisePipOomScore;
+
         /// <summary>
         /// If an EBPF daemon task is provided, the task will be awaited before the first pip is about to run.
         /// </summary>
         /// <remarks>
-        /// The daemon task may not be provided when this connection is associated to the EBPF daemon (launched as soon as the build starts)
+        /// The daemon task may not be provided when this connection is associated to the EBPF daemon (launched as soon as the build starts).
+        /// When <paramref name="raisePipOomScore"/> is set, pips run with their OOM score adjustment raised by <see cref="PipOomScoreAdjOffset"/>.
         /// </remarks>
-        public SandboxConnectionLinuxEBPF(ManagedFailureCallback failureCallback = null, bool isInTestMode = false, EBPFDaemonTask ebpfDaemonTask = null)
+        public SandboxConnectionLinuxEBPF(ManagedFailureCallback failureCallback = null, bool isInTestMode = false, EBPFDaemonTask ebpfDaemonTask = null, bool raisePipOomScore = false)
         {
             m_failureCallback = failureCallback;
             IsInTestMode = isInTestMode;
             Native.Processes.ProcessUtilities.SetNativeConfiguration(UnsandboxedProcess.IsInDebugMode);
             m_ebpfDaemonTask = ebpfDaemonTask;
+            m_raisePipOomScore = raisePipOomScore;
 
             // BuildXL can handle an interactive prompt for setting the required capabilities to the ebpf runner binary when running a regular build.
             // However, some tests require an ebpf runner binary that was just built - as part of the running build - to be used.
@@ -800,6 +825,9 @@ namespace BuildXL.Processes
             {
                 yield return (BxlRingBufferSizeMultiplier, info.RingBufferSizeMultiplier.ToString());
             }
+
+            int oomScoreAdjOffset = m_raisePipOomScore ? PipOomScoreAdjOffset : 0;
+            yield return (BuildXLPipOomScoreAdjOffsetEnvVarName, oomScoreAdjOffset.ToString(CultureInfo.InvariantCulture));
         }
 
         /// <summary>

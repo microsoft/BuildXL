@@ -104,6 +104,7 @@ This page lists flags that can be used to configure BuildXL.
 | Interactive | When enabled indicates that {ShortProductName} is allowed to interact with the user either via console or popups. A common use case is to allow front ends like nuget to display authentication prompts in case the user is not authenticated. |
 | LaunchDebugger | Launches the debugger during boot (in the server process if applicable). |
 | LimitPathSetsOnCacheLookup | Limits the number of path sets to be checked during cache lookup. Once the limit is reached, the pip is determined to have a cache miss. Defaults to off. The number of path sets can also be set. Defaults to 0 (off). |
+| LinuxEngineOomProtection | Linux only. Raises the OOM score adjustment (oom_score_adj) of pips run in the eBPF sandbox by 500 (up to 1000), so the kernel OOM killer prefers pips over the engine. The engine's own score is not changed and no privilege is required. If the score cannot be raised, the pip still runs and a verbose message is logged. Does not affect user-space killers such as systemd-oomd. Defaults to on. |
 | LogCatalog | Records the set of spec files added to the catalog. Defaults to off. |
 | LogExecution | Logs an execution trace to the default trace file in the same folder as the main log file. Defaults to on. |
 | LogFileAccessTables | Records the file enforcement access tables for individual pips to the log. Defaults to off. |

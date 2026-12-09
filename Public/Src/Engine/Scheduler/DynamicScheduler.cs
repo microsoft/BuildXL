@@ -6540,7 +6540,7 @@ namespace BuildXL.Scheduler
                         Contract.Assert(sandboxKind == SandboxKind.Default || sandboxKind == SandboxKind.LinuxDetours,
                                         $"Unknown Unix sandbox kind: {m_configuration.Sandbox.UnsafeSandboxConfiguration.SandboxKind}");
                         sandboxConnection = m_configuration.Sandbox.EnableEBPFLinuxSandbox
-                            ? new SandboxConnectionLinuxEBPF(SandboxFailureCallback, ebpfDaemonTask: EBPFDaemon.GetEBPFDaemonTask())
+                            ? new SandboxConnectionLinuxEBPF(SandboxFailureCallback, ebpfDaemonTask: EBPFDaemon.GetEBPFDaemonTask(), raisePipOomScore: m_configuration.Engine.LinuxEngineOomProtection)
                             : new SandboxConnectionLinuxDetours(SandboxFailureCallback);
                     }
 

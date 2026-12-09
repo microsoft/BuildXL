@@ -604,6 +604,10 @@ namespace BuildXL
                         OptionHandlerFactory.CreateBoolOptionWithValue(
                             "limitPathSetsOnCacheLookup",
                             (opt, sign) => HandleMaxPathSetsOnCacheLookup(opt, sign, cacheConfiguration)),
+                        // TODO: Remove this flag once pip OOM score raising has seen enough production use.
+                        OptionHandlerFactory.CreateBoolOption(
+                            "linuxEngineOomProtection",
+                            sign => engineConfiguration.LinuxEngineOomProtection = sign),
                         OptionHandlerFactory.CreateBoolOption(
                             "logCachedPipOutputs",
                             sign => loggingConfiguration.LogCachedPipOutputs = sign),

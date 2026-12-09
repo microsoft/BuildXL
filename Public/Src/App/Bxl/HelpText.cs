@@ -748,6 +748,11 @@ namespace BuildXL
                 HelpLevel.Verbose);
 
             hw.WriteOption(
+                "/linuxEngineOomProtection[+|-]",
+                Strings.HelpText_DisplayHelp_LinuxEngineOomProtection,
+                HelpLevel.Verbose);
+
+            hw.WriteOption(
                 "/enableLazyOutputs[+|-]",
                 Strings.HelpText_DisplayHelp_EnableLazyOutputs,
                 HelpLevel.Verbose);

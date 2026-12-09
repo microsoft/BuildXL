@@ -45,6 +45,7 @@ namespace BuildXL.Utilities.Configuration.Mutable
             VerifyJournalForEngineVolumes = true;
             PipSpecificPropertyAndValues = new List<PipSpecificPropertyAndValue>();
             VerifyJunctionsDoNotConflictWithDirectoryTranslations = false;
+            LinuxEngineOomProtection = true;
         }
 
         /// <nodoc />
@@ -98,6 +99,7 @@ namespace BuildXL.Utilities.Configuration.Mutable
                                                p => new PipSpecificPropertyAndValue(p.PropertyName, p.PipSemiStableHash, p.PropertyValue)).ToList();
             VerifyJunctionsDoNotConflictWithDirectoryTranslations = template.VerifyJunctionsDoNotConflictWithDirectoryTranslations;
             BuildTimeoutMins = template.BuildTimeoutMins;
+            LinuxEngineOomProtection = template.LinuxEngineOomProtection;
             PostExecOptimizeThreshold = template.PostExecOptimizeThreshold;
         }
 
@@ -227,6 +229,9 @@ namespace BuildXL.Utilities.Configuration.Mutable
 
         /// <inheritdoc/>
         public int? BuildTimeoutMins { get; set; }
+
+        /// <inheritdoc/>
+        public bool LinuxEngineOomProtection { get; set; }
 
         /// <inheritdoc/>
         public TimeSpan? PostExecOptimizeThreshold { get; set; }

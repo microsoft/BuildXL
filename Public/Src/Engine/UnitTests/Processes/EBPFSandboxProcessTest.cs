@@ -171,6 +171,58 @@ namespace Test.BuildXL.Processes
             }
         }
 
+        /// <summary>
+        /// When enabled, the runner raises the pip's OOM score adjustment before the pip runs, so the whole pip process tree is
+        /// preferred by the kernel OOM killer over the engine. When disabled, an offset inherited from the pip's environment is ignored.
+        /// Either way, the variable carrying the offset does not reach the pip.
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task PipOomScoreIsRaisedOnlyWhenEnabled(bool raisePipOomScore)
+        {
+            int engineScore = ReadOwnOomScoreAdj();
+            int expectedPipScore = raisePipOomScore ? Math.Min(engineScore + SandboxConnectionLinuxEBPF.PipOomScoreAdjOffset, 1000) : engineScore;
+
+            var manifest = new FileAccessManifest(Context.PathTable)
+            {
+                FailUnexpectedFileAccesses = false,
+                PipId = 1,
+            };
+            var info = new SandboxedProcessInfo(
+                Context.PathTable,
+                new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory),
+                "/bin/bash",
+                manifest,
+                disableConHostSharing: false,
+                loggingContext: LoggingContext)
+            {
+                // The nested bash shows that descendants inherit the raised score.
+                Arguments = $"-c \"bash -c 'cat /proc/self/oom_score_adj'; echo ${{{SandboxConnectionLinuxEBPF.BuildXLPipOomScoreAdjOffsetEnvVarName}-unset}}\"",
+                WorkingDirectory = TemporaryDirectory,
+                PipSemiStableHash = manifest.PipId,
+                PipDescription = "EBPF OOM score adjustment test",
+                // A stale offset in the pip's environment must not enable the raise.
+                EnvironmentVariables = BuildParameters.GetFactory().PopulateFromDictionary(new Dictionary<string, string>
+                {
+                    ["PATH"] = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin",
+                    [SandboxConnectionLinuxEBPF.BuildXLPipOomScoreAdjOffsetEnvVarName] = "500",
+                }),
+                SandboxConnection = new SandboxConnectionLinuxEBPF(isInTestMode: true, raisePipOomScore: raisePipOomScore),
+            };
+
+            using var process = await SandboxedProcessFactory.StartAsync(info, forceSandboxing: true);
+            var result = await process.GetResultAsync();
+            AssertExitCode(result, 0);
+
+            string? stdout = await result.StandardOutput!.ReadValueAsync();
+            XAssert.AreEqual($"{expectedPipScore}\nunset", stdout?.Trim());
+            XAssert.AreEqual(engineScore, ReadOwnOomScoreAdj());
+        }
+
+        // Synchronous because File.ReadAllTextAsync is unavailable on net472, which this project also targets.
+        private static int ReadOwnOomScoreAdj() => int.Parse(File.ReadAllText("/proc/self/oom_score_adj").Trim());
+
         [Fact]
         public void ValidateRingBufferExceedCapacity()
         {

@@ -137,6 +137,8 @@ namespace Test.BuildXL.Scheduler
             // Disable currently enabled unsafe option.
             Configuration.Sandbox.UnsafeSandboxConfigurationMutable.IgnoreCreateProcessReport = false;
 
+            Configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind = TestSandboxKind.Resolve(Configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind);
+
             if (OperatingSystemHelper.IsMacOS)
             {
                 Configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind = SandboxKind.None;

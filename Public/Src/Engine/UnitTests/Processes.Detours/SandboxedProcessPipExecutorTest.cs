@@ -2696,6 +2696,10 @@ namespace Test.BuildXL.Processes.Detours
             Func<string, Task<bool>> dummyMakeOutputPrivate = pathStr => Task.FromResult(true);
             var loggingContext = CreateLoggingContextForTest();
 
+            var sandboxConfiguration = (SandboxConfiguration)config;
+            sandboxConfiguration.UnsafeSandboxConfigurationMutable.SandboxKind =
+                TestSandboxKind.Resolve(sandboxConfiguration.UnsafeSandboxConfigurationMutable.SandboxKind);
+
             var directoryTranslator = new DirectoryTranslator();
             if (TryGetSubstSourceAndTarget(out string substSource, out string substTarget))
             {
@@ -2707,7 +2711,7 @@ namespace Test.BuildXL.Processes.Detours
 
             var configuration = new ConfigurationImpl()
             {
-                Sandbox = (SandboxConfiguration) config,
+                Sandbox = sandboxConfiguration,
                 Distribution = new DistributionConfiguration { ValidateDistribution = false },
                 Engine = new EngineConfiguration { DisableConHostSharing = false },
                 Layout = new LayoutConfiguration { ObjectDirectory = AbsolutePath.Create(context.PathTable, TemporaryDirectory)}

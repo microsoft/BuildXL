@@ -104,6 +104,7 @@ namespace Test.BuildXL.Scheduler
             bool enableLazyOutputMaterialization = !disableLazyOutputMaterialization;
 
             m_configuration = ConfigurationHelpers.GetDefaultForTesting(Context.PathTable, AbsolutePath.Create(Context.PathTable, Path.Combine(SourceRoot, "config.ds")));
+            m_configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind = TestSandboxKind.Resolve(m_configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind);
             BuildXLEngine.PopulateLoggingAndLayoutConfiguration(m_configuration, Context.PathTable, bxlExeLocation: null, inTestMode: true);
 
             m_configuration.Schedule.MaxProcesses = maxProcesses;
@@ -2973,6 +2974,7 @@ namespace Test.BuildXL.Scheduler
                 false);
 
             var configuration = ConfigurationHelpers.GetDefaultForTesting(Context.PathTable, AbsolutePath.Create(Context.PathTable, Path.Combine(SourceRoot, "config.ds")));
+            configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind = TestSandboxKind.Resolve(configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind);
             configuration.Schedule.StopOnFirstError = false;
             configuration.Schedule.EnableLazyOutputMaterialization = !disableLazyOutputMaterialization;
 

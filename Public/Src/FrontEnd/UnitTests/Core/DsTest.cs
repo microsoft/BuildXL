@@ -1061,6 +1061,9 @@ namespace Test.BuildXL.FrontEnd.Core
                 collector: null,
                 collectMemoryAsSoonAsPossible: false);
 
+            var unsafeSandboxConfiguration = (UnsafeSandboxConfiguration)config.Sandbox.UnsafeSandboxConfiguration;
+            unsafeSandboxConfiguration.SandboxKind = Test.BuildXL.TestUtilities.Xunit.TestSandboxKind.Resolve(unsafeSandboxConfiguration.SandboxKind);
+
             if (OperatingSystemHelper.IsMacOS)
             {
                 ((UnsafeSandboxConfiguration)config.Sandbox.UnsafeSandboxConfiguration).SandboxKind = SandboxKind.None;

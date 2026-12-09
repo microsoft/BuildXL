@@ -9,6 +9,7 @@ using BuildXL.Utilities.Core;
 using BuildXL.FrontEnd.Script.Constants;
 using BuildXL.Utilities.Configuration.Mutable;
 using Test.BuildXL.TestUtilities;
+using Test.BuildXL.TestUtilities.Xunit;
 
 namespace Test.BuildXL.EngineTestUtilities
 {
@@ -58,7 +59,7 @@ namespace Test.BuildXL.EngineTestUtilities
 
             var configFile = paths.CreateAbsolutePath(configFilePath);
 
-            var result = ConfigurationHelpers.GetDefaultForTesting(pathTable, configFile);
+            var result = GetDefaultForTesting(pathTable, configFile);
             result.Layout.ObjectDirectory = paths.CreateAbsolutePath(tempStorage.GetUniqueDirectory());
             result.Layout.CacheDirectory = paths.CreateAbsolutePath(tempStorage.GetUniqueDirectory());
 
@@ -73,7 +74,7 @@ namespace Test.BuildXL.EngineTestUtilities
             var paths = new Paths(pathTable);
 
             var configFile = paths.CreateAbsolutePath(rootPath, "config.dc");
-            return ConfigurationHelpers.GetDefaultForTesting(pathTable, configFile);
+            return GetDefaultForTesting(pathTable, configFile);
         }
 
         /// <summary>
@@ -84,7 +85,17 @@ namespace Test.BuildXL.EngineTestUtilities
             var paths = new Paths(pathTable);
 
             var configFile = paths.CreateAbsolutePath(rootPath, Names.ConfigDsc);
-            return ConfigurationHelpers.GetDefaultForTesting(pathTable, configFile);
+            return GetDefaultForTesting(pathTable, configFile);
+        }
+
+        /// <summary>
+        /// Creates the default test configuration with the test run's sandbox kind (see <see cref="TestSandboxKind"/>).
+        /// </summary>
+        private static CommandLineConfiguration GetDefaultForTesting(PathTable pathTable, AbsolutePath configFile)
+        {
+            var result = ConfigurationHelpers.GetDefaultForTesting(pathTable, configFile);
+            result.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind = TestSandboxKind.Resolve(result.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind);
+            return result;
         }
     }
 }

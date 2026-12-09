@@ -524,6 +524,8 @@ namespace Test.BuildXL.Processes.Detours
                 EnvironmentVariables = BuildParameters.GetFactory().PopulateFromEnvironment(),
 
                 Timeout = TimeSpan.FromMinutes(1),
+
+                SandboxKind = TestSandboxKind.Resolve(SandboxKind.Default),
             };
         }
 

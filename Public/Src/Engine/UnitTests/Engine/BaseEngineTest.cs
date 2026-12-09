@@ -156,6 +156,8 @@ namespace Test.BuildXL.Engine
                     }
             };
 
+            Configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind = TestSandboxKind.Resolve(Configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind);
+
             if (OperatingSystemHelper.IsMacOS)
             {
                 Configuration.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind = SandboxKind.None;

@@ -1096,6 +1096,8 @@ function processTestArguments(args: Managed.TestArguments) : Managed.TestArgumen
             envVars: [
                 ...(Environment.hasVariable("[Sdk.BuildXL]microsoftInternal") ? [ { name: "[Sdk.BuildXL]microsoftInternal", value: Environment.getStringValue("[Sdk.BuildXL]microsoftInternal") } ] : []),
                 ...(Environment.hasVariable("[Sdk.BuildXL]usePublicDepsOnlyFeed") ? [ { name: "[Sdk.BuildXL]usePublicDepsOnlyFeed", value: Environment.getStringValue("[Sdk.BuildXL]usePublicDepsOnlyFeed") } ] : []),
+                // CODESYNC: Public/Src/Utilities/UnitTests/TestUtilities/TestRequirementsChecker.cs (TestSandboxKind)
+                ...(Environment.hasVariable("BuildXLTestSandboxKind") ? [ { name: "BuildXLTestSandboxKind", value: Environment.getStringValue("BuildXLTestSandboxKind") } ] : []),
             ]
         },
         runtimeContentToSkip: [

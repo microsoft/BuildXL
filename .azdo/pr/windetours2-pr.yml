@@ -1,0 +1,59 @@
+# Pipeline to test ARM64 Detours support (WinDetours2) on ARM64 and x64.
+trigger: none
+
+resources:
+  repositories:
+  - repository: 1esPipelines
+    type: git
+    name: 1ESPipelineTemplates/1ESPipelineTemplates
+    ref: refs/tags/release
+
+variables:
+  - group: "BuildXL Common variables"
+  # We have a separate pipeline that runs clean builds to get full CodeQL coverage.
+  - name: Codeql.Enabled
+    value: "false"
+  # Add CG exclusions
+  - template: /.azdo/common/component-detection-exclusions.yml
+
+extends:
+  template: v1/1ES.Unofficial.PipelineTemplate.yml@1esPipelines
+  parameters:
+    pool:
+      name: BuildXL-DevOpsAgents-Selfhost-BuildCache
+      os: windows
+      image: Windows-SDL-Image-Vanilla-Win2025
+
+    settings:
+      networkIsolationPolicy: Permissive,CFSClean,CFSClean2,CFSClean3
+
+    # All jobs run in the 1ES PT BuildXL workflow.
+    # These two jobs run with /sandboxKind:WinDetours2 and BuildXLTestSandboxKind=WinDetours2, on ARM64 and on the x64 image.
+    # Each job has its own stage so it can be retried independently. The workflow requires an explicit dependsOn.
+    stages:
+    - stage: Arm64_WinDetours2
+      displayName: ARM64 WinDetours2
+      dependsOn: []
+      jobs:
+      - template: /.azdo/pr/windetours2-validation-job.yml@self
+        parameters:
+          name: Arm64_WinDetours2_Validation
+          displayName: ARM64 WinDetours2 Validation
+          pool:
+            name: Buildxl-DevOpsAgents-SelfHost-arm64
+            os: windows
+            image: Windows-Win2025-1ESPT-ARM64
+            hostArchitecture: arm64
+
+    - stage: X64_WinDetours2
+      displayName: x64 WinDetours2
+      dependsOn: []
+      jobs:
+      - template: /.azdo/pr/windetours2-validation-job.yml@self
+        parameters:
+          name: X64_WinDetours2_Validation
+          displayName: x64 WinDetours2 Validation
+          pool:
+            name: BuildXL-DevOpsAgents-Selfhost-BuildCache
+            os: windows
+            image: Windows-SDL-Image-Vanilla-Win2025

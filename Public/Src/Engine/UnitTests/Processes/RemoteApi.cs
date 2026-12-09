@@ -53,6 +53,7 @@ namespace Test.BuildXL.Processes
                     PipDescription = "RemoteApi Test",
                     Arguments = string.Empty,
                     WorkingDirectory = workingDirectory,
+                    SandboxKind = TestSandboxKind.Resolve(SandboxKind.Default),
                 };
 
             info.FileAccessManifest.ReportFileAccesses = false;

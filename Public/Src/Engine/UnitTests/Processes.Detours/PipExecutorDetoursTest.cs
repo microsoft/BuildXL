@@ -134,6 +134,9 @@ namespace Test.BuildXL.Processes.Detours
                 PreserveFileSharingBehaviour = preserveFileSharingBehaviour,
             };
 
+            sandboxConfiguration.UnsafeSandboxConfigurationMutable.SandboxKind =
+                TestSandboxKind.Resolve(sandboxConfiguration.UnsafeSandboxConfigurationMutable.SandboxKind);
+
             var loggingContext = CreateLoggingContextForTest();
 
             var configuration = new ConfigurationImpl()

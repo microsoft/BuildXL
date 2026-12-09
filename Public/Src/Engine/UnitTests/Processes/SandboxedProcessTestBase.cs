@@ -131,6 +131,12 @@ namespace Test.BuildXL.Processes
 
         protected static Task<ISandboxedProcess> StartProcessAsync(SandboxedProcessInfo info, bool forceSandboxing = true)
         {
+            // A sandboxed process that does not request a specific kind uses the test run's sandbox kind.
+            if (forceSandboxing && TestSandboxKind.IsOverridden && (info.SandboxKind == SandboxKind.None || info.SandboxKind == SandboxKind.Default))
+            {
+                info.SandboxKind = TestSandboxKind.Override;
+            }
+
             return SandboxedProcessFactory.StartAsync(info, forceSandboxing);
         }
 

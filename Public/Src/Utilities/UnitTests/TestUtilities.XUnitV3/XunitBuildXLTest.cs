@@ -5,6 +5,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Ipc.Interfaces;
 using BuildXL.Ipc.Common;
@@ -82,6 +83,8 @@ namespace Test.BuildXL.TestUtilities.Xunit
         /// </summary>
         protected virtual bool CaptureAllDiagnosticMessages => true;
 
+        private static int s_sandboxKindOverrideReported;
+
         /// <summary>
         /// Event mask for filtering listener events
         /// </summary>
@@ -133,6 +136,11 @@ namespace Test.BuildXL.TestUtilities.Xunit
             AllowErrorEventMaybeLogged(global::BuildXL.Pips.Tracing.LogEventId.WriteDeclaredOutsideOfKnownMount);
 
             UsingEBPFSandbox = IsUsingEBPFSandbox();
+
+            if (output != null && TestSandboxKind.IsOverridden && Interlocked.Exchange(ref s_sandboxKindOverrideReported, 1) == 0)
+            {
+                output.WriteLine($"Test sandbox kind override active: default SandboxKind resolves to {TestSandboxKind.Override}.");
+            }
         }
 
         /// <summary>

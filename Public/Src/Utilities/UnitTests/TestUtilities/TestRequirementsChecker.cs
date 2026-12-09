@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Threading;
 using BuildXL.Native.IO;
 using BuildXL.Native.Processes;
 using BuildXL.Utilities.Core;
@@ -208,6 +209,75 @@ namespace Test.BuildXL.TestUtilities.Xunit
             if (requiresEBPFEnabled) requirements |= TestRequirements.EBPFEnabled;
             if (requiresSandbox) requirements |= TestRequirements.Sandbox;
             return requirements;
+        }
+    }
+
+    /// <summary>
+    /// Lets a test run select the sandbox kind used by tests that do not request a specific one.
+    /// </summary>
+    /// <remarks>
+    /// CODESYNC: BuildXLSdk.dsc (processTestArguments) passes <see cref="EnvironmentVariableName"/> to test pips only
+    /// when the build sets it, so test pips and test behavior are unchanged when it is unset.
+    /// </remarks>
+    public static class TestSandboxKind
+    {
+        /// <nodoc />
+        public const string EnvironmentVariableName = "BuildXLTestSandboxKind";
+
+        private static readonly Lazy<SandboxKind> s_override = new Lazy<SandboxKind>(ReadOverride);
+
+        private static readonly AsyncLocal<bool> s_useRequestedKind = new AsyncLocal<bool>();
+
+        /// <summary>
+        /// The sandbox kind used in place of <see cref="SandboxKind.Default"/>.
+        /// </summary>
+        public static SandboxKind Override => s_override.Value;
+
+        /// <summary>
+        /// Whether the test run overrides <see cref="SandboxKind.Default"/>.
+        /// </summary>
+        public static bool IsOverridden => Override != SandboxKind.Default;
+
+        /// <summary>
+        /// Returns the override for <see cref="SandboxKind.Default"/>; explicitly requested kinds are returned unchanged.
+        /// </summary>
+        public static SandboxKind Resolve(SandboxKind requested) => requested == SandboxKind.Default && !s_useRequestedKind.Value ? Override : requested;
+
+        /// <summary>
+        /// Until disposed, <see cref="Resolve"/> returns <see cref="SandboxKind.Default"/> unchanged in the current async flow,
+        /// for tests that explicitly request the default sandbox.
+        /// </summary>
+        public static IDisposable UseRequestedKind()
+        {
+            bool previous = s_useRequestedKind.Value;
+            s_useRequestedKind.Value = true;
+            return new RequestedKindScope(previous);
+        }
+
+        private sealed class RequestedKindScope : IDisposable
+        {
+            private readonly bool m_previous;
+
+            public RequestedKindScope(bool previous) => m_previous = previous;
+
+            public void Dispose() => s_useRequestedKind.Value = m_previous;
+        }
+
+        private static SandboxKind ReadOverride()
+        {
+            string value = Environment.GetEnvironmentVariable(EnvironmentVariableName);
+            if (string.IsNullOrEmpty(value))
+            {
+                return SandboxKind.Default;
+            }
+
+            // Fail rather than silently fall back so that a misspelled value cannot pass as coverage.
+            if (!Enum.TryParse(value, ignoreCase: true, out SandboxKind kind) || !Enum.IsDefined(typeof(SandboxKind), kind))
+            {
+                throw new InvalidOperationException($"Unsupported {EnvironmentVariableName} value '{value}'.");
+            }
+
+            return kind;
         }
     }
 }

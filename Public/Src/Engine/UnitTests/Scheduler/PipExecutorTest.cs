@@ -57,6 +57,13 @@ namespace Test.BuildXL.Scheduler
             ? "/tmp/TestPath/test"
             : @"\\TestPath\test";
 
+        private static CommandLineConfiguration GetDefaultTestConfiguration(PathTable pathTable)
+        {
+            var config = ConfigurationHelpers.GetDefaultForTesting(pathTable, AbsolutePath.Create(pathTable, TestPath));
+            config.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind = TestSandboxKind.Resolve(config.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind);
+            return config;
+        }
+
         public PipExecutorTest(ITestOutputHelper output) : base(output)
         {
             RegisterEventSource(global::BuildXL.Scheduler.ETWLogger.Log);
@@ -936,7 +943,7 @@ namespace Test.BuildXL.Scheduler
                 null,
                 (pathTable) =>
                 {
-                    var config2 = ConfigurationHelpers.GetDefaultForTesting(pathTable, AbsolutePath.Create(pathTable, TestPath));
+                    var config2 = GetDefaultTestConfiguration(pathTable);
                     config2.Logging.TreatWarningsAsErrors = true;
                     return config2;
                 });
@@ -2819,7 +2826,7 @@ EXIT /b 3
             bool ignoreReparsePoints = false,
             bool enableEBPFLinuxSandbox = false)
         {
-            var config = ConfigurationHelpers.GetDefaultForTesting(pathTable, AbsolutePath.Create(pathTable, TestPath));
+            var config = GetDefaultTestConfiguration(pathTable);
             config.Sandbox.FileAccessIgnoreCodeCoverage = fileAccessIgnoreCodeCoverage;
             config.Schedule.EnableLazyOutputMaterialization = enableLazyOutputs;
             config.Sandbox.FailUnexpectedFileAccesses = failUnexpectedFileAccesses;
@@ -2847,7 +2854,7 @@ EXIT /b 3
             bool failUnexpectedFileAccesses = true,
             bool unexpectedFileAccessesAreErrors = true)
         {
-            var config = ConfigurationHelpers.GetDefaultForTesting(pathTable, AbsolutePath.Create(pathTable, TestPath));
+            var config = GetDefaultTestConfiguration(pathTable);
             config.Sandbox.FileAccessIgnoreCodeCoverage = fileAccessIgnoreCodeCoverage;
             config.Schedule.EnableLazyOutputMaterialization = enableLazyOutputs;
             config.Sandbox.FailUnexpectedFileAccesses = failUnexpectedFileAccesses;
@@ -2877,7 +2884,7 @@ EXIT /b 3
             Func<PathTable, IConfiguration> config = null,
             FileAccessAllowlist fileAccessAllowlist = null)
         {
-            IConfiguration configInstance = config == null ? ConfigurationHelpers.GetDefaultForTesting(context.PathTable, AbsolutePath.Create(context.PathTable, TestPath)) : config(context.PathTable);
+            IConfiguration configInstance = config == null ? GetDefaultTestConfiguration(context.PathTable) : config(context.PathTable);
 
             EngineCache cacheLayer = new EngineCache(
                         new InMemoryArtifactContentCache(),

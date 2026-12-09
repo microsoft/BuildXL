@@ -125,6 +125,9 @@ namespace Test.DScript.Ast
                 // Make sure we honor EBPF sandboxing settings from the main config.
                 ((SandboxConfiguration)config.Sandbox).EnableEBPFLinuxSandbox = OperatingSystemHelper.IsLinuxOS && UsingEBPFSandbox;
 
+                var unsafeSandboxConfiguration = (UnsafeSandboxConfiguration)config.Sandbox.UnsafeSandboxConfiguration;
+                unsafeSandboxConfiguration.SandboxKind = Test.BuildXL.TestUtilities.Xunit.TestSandboxKind.Resolve(unsafeSandboxConfiguration.SandboxKind);
+
                 if (OperatingSystemHelper.IsMacOS)
                 {
                     // macos-missing: Frontend cache tests cannot use file-access sandboxing on macOS yet.

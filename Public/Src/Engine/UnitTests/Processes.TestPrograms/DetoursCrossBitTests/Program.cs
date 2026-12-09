@@ -199,6 +199,7 @@ namespace DetoursCrossBitTests
                 var fileContentTable = FileContentTable.CreateNew(loggingContext);
                 var config = ConfigurationHelpers.GetDefaultForTesting(context.PathTable, AbsolutePath.Create(context.PathTable, Path.Combine(tempDirectory, "config.dc")));
                 config.Sandbox.LogObservedFileAccesses = true;
+                config.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind = TestSandboxKind.Resolve(config.Sandbox.UnsafeSandboxConfigurationMutable.SandboxKind);
 
                 Pip pip = null;
 

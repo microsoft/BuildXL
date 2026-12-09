@@ -1,0 +1,76 @@
+# Builds and deploys bxl from the source under test, then runs the test suite with it as the 1ES PT BuildXL workflow
+# invocation with /sandboxKind:WinDetours2 and BuildXLTestSandboxKind=WinDetours2.
+parameters:
+- name: name
+  type: string
+- name: displayName
+  type: string
+- name: pool
+  type: object
+
+jobs:
+- job: ${{ parameters.name }}
+  displayName: ${{ parameters.displayName }}
+  timeoutInMinutes: 240
+  cancelTimeoutInMinutes: 1
+  pool: ${{ parameters.pool }}
+  templateContext:
+    workflow: BuildXL
+    sdl:
+      # The workflow publishes its logs with 1ES.PublishPipelineArtifact, which runs BinSkim on them. xUnit log folders
+      # named *.dll make BinSkim fail with ERR997.NoValidAnalysisTargets (Guardian bug 2338825).
+      binskim:
+        enabled: false
+        justificationForDisabling: 'The job only publishes BuildXL logs, whose xUnit folders named *.dll break BinSkim (Guardian bug 2338825).'
+    preBuildSteps:
+    - checkout: self
+    - template: /.azdo/common/journaling.yml@self # Enable journaling
+    - template: /.azdo/common/set-variable-pats.yml@self
+
+    # Builds the engine from the source under test and deploys it to Out\Selfhost\Dev for the workflow's invocation.
+    - script: >-
+        .\bxl.cmd
+        -minimal
+        -deploy Dev
+        -deployconfig Release
+        /p:[Sdk.BuildXL]microsoftInternal=1
+      displayName: BuildXL -Deploy Dev
+      env:
+        1ESSHAREDASSETS_BUILDXL_FEED_PAT: $(1ESSHAREDASSETS_BUILDXL_FEED_PAT)
+        CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT: $(CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT)
+        VSTSPERSONALACCESSTOKEN: $(VSTSPERSONALACCESSTOKEN)
+        ARTIFACT_CREDENTIALPROVIDERS_PATH: $(ARTIFACT_CREDENTIALPROVIDERS_PATH)
+        CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT_B64: $(CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT_B64)
+        VSS_NUGET_EXTERNAL_FEED_ENDPOINTS: $(VSS_NUGET_EXTERNAL_FEED_ENDPOINTS)
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+        ADOBUILDRUNNERINVOCATIONKEY: "WinDetours2PR_${{ parameters.name }}_Deploy"
+
+    # Sets NugetCredentialProviderPath, which the invocation below passes through.
+    - template: /.azdo/common/install-credential-provider.yml@self
+
+    # Runs the tests with the AdoBuildRunner and engine that the Deploy step put in Out\Selfhost\Dev (install: false,
+    # like .azdo/linux/jobs/job-distributed-1espt.yml). The workflow adds /logsDirectory and the invocation key. The jobs
+    # share the remote cache, so the per-job fingerprint salt keeps them from getting cache hits across hosts.
+    buildXL:
+      install: false
+      invocationPrefix: $(Build.SourcesDirectory)\Out\Selfhost\Dev\AdoBuildRunner.exe
+      arguments: >-
+        /unsafe_GlobalPassthroughEnvVars:NUGET_CREDENTIALPROVIDERS_PATH;VSS_NUGET_EXTERNAL_FEED_ENDPOINTS
+        /unsafe_GlobalUntrackedScopes:$(NugetCredentialProviderPath);C:\ProgramData\Microsoft\NetFramework\BreadcrumbStore
+        /c:config.dsc
+        /environment:SelfHostPrivateBuild
+        /sandboxKind:WinDetours2
+        /fingerprintSalt:${{ parameters.name }}
+        /p:BuildXLTestSandboxKind=WinDetours2
+        /p:[Sdk.BuildXL]microsoftInternal=1
+        /p:[Sdk.BuildXL]useQTest=true
+      displayName: BuildXL tests with WinDetours2
+      workingDirectory: $(Build.Repository.LocalPath)
+      env:
+        1ESSHAREDASSETS_BUILDXL_FEED_PAT: $(1ESSHAREDASSETS_BUILDXL_FEED_PAT)
+        CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT: $(CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT)
+        VSTSPERSONALACCESSTOKEN: $(VSTSPERSONALACCESSTOKEN)
+        ARTIFACT_CREDENTIALPROVIDERS_PATH: $(ARTIFACT_CREDENTIALPROVIDERS_PATH)
+        CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT_B64: $(CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT_B64)
+        VSS_NUGET_EXTERNAL_FEED_ENDPOINTS: $(VSS_NUGET_EXTERNAL_FEED_ENDPOINTS)
+        NUGET_CREDENTIALPROVIDERS_PATH: $(NugetCredentialProviderPath)

@@ -1,6 +1,6 @@
 # metadata
 name: Agency schedules configuration
-description: Daily dependency update checks for BuildXL
+description: Scheduled agent jobs for BuildXL
 
 # filters
 resource: repository
@@ -20,3 +20,15 @@ configuration:
               name: "dependency-updates"
               type: Repo
           prompt: "Check every dependency update group defined in your instructions and open a separate pull request for each group that needs an update."
+    # Mondays at 6 a.m. Pacific, so proposals are ready for review at the start of the week.
+    - name: "weekly-instructions-curator"
+      schedule:
+          cron: "0 6 * * 1"
+          timezone: "America/Los_Angeles"
+      identity:
+          clientId: "18f20561-89f1-4aba-99ad-c46ba5d9a97b"
+      job:
+          agent:
+              name: "instructions-curator"
+              type: Repo
+          prompt: "Review last week's pull request feedback and propose instruction updates as described in your instructions."

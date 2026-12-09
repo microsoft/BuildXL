@@ -339,7 +339,7 @@ namespace BuildXL.Interop.Unix
 
         private static ulong ExtractValueFromProcLine(string line)
         {
-            return line != null && ulong.TryParse(line.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)[1], out var val) ? val : 0;
+            return line != null && ulong.TryParse(line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)[1], out var val) ? val : 0;
         }
 
         /// <summary>

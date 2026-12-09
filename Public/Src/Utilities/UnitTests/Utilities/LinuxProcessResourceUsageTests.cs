@@ -21,9 +21,11 @@ namespace Test.BuildXL.Utilities
         }
 
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void CpuAndMemoryDoNotRequireIoAccounting(bool hasIoAccounting)
+        [InlineData(true, 2048, 4096)]
+        [InlineData(false, 2048, 4096)]
+        [InlineData(true, 10009592, 10009593)]
+        [InlineData(false, 10009592, 10009593)]
+        public void CpuAndMemoryDoNotRequireIoAccounting(bool hasIoAccounting, int workingSetSizeKb, int peakWorkingSetSizeKb)
         {
             const int pid = 123;
             var processDirectory = Path.Combine(TemporaryDirectory, pid.ToString());
@@ -38,8 +40,8 @@ namespace Test.BuildXL.Utilities
             File.WriteAllLines(Path.Combine(processDirectory, "status"), new[]
             {
                 "Name:\ttest",
-                "VmRSS:\t    2048 kB",
-                "VmHWM:\t    4096 kB",
+                $"VmRSS:\t{workingSetSizeKb,8} kB",
+                $"VmHWM:\t{peakWorkingSetSizeKb,8} kB",
             });
             if (hasIoAccounting)
             {
@@ -60,8 +62,8 @@ namespace Test.BuildXL.Utilities
             Assert.Equal("test", usage.Name);
             Assert.Equal((ulong)Impl_Linux.TicksToTimeSpan(100).TotalMilliseconds, usage.UserTimeMs);
             Assert.Equal((ulong)Impl_Linux.TicksToTimeSpan(50).TotalMilliseconds, usage.SystemTimeMs);
-            Assert.Equal(2048UL * 1024, usage.WorkingSetSize);
-            Assert.Equal(4096UL * 1024, usage.PeakWorkingSetSize);
+            Assert.Equal((ulong)workingSetSizeKb * 1024, usage.WorkingSetSize);
+            Assert.Equal((ulong)peakWorkingSetSizeKb * 1024, usage.PeakWorkingSetSize);
             Assert.Equal(hasIoAccounting ? 10UL : 0UL, usage.DiskReadOps);
             Assert.Equal(hasIoAccounting ? 4096UL : 0UL, usage.DiskBytesRead);
             Assert.Equal(hasIoAccounting ? 20UL : 0UL, usage.DiskWriteOps);
@@ -167,6 +169,24 @@ namespace Test.BuildXL.Utilities
             File.WriteAllText(ioPath, "syscr: 10");
             Assert.True(probe.Value);
             Assert.True(probe.IsValueCreated);
+        }
+
+        [Fact]
+        public void CurrentProcessReportsMemoryFromRealProcfs()
+        {
+            var pid = System.Diagnostics.Process.GetCurrentProcess().Id;
+
+            // The kernel separates the key from the value with a tab, so parsing must not rely on spaces.
+            var statusLines = File.ReadAllLines($"/proc/{pid}/status");
+            Assert.Contains(statusLines, line => line.StartsWith("VmRSS:\t", StringComparison.Ordinal));
+            Assert.Contains(statusLines, line => line.StartsWith("VmHWM:\t", StringComparison.Ordinal));
+
+            var result = Impl_Linux.CreateProcessResourceUsageForPid(pid);
+            Assert.True(result.HasValue);
+            var usage = result.Value.Usage;
+            Assert.Equal(pid, usage.ProcessId);
+            Assert.True(usage.WorkingSetSize > 0);
+            Assert.True(usage.PeakWorkingSetSize >= usage.WorkingSetSize);
         }
 
         [Fact]

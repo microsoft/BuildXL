@@ -62,5 +62,17 @@ namespace Test.BuildXL.Engine
             var sentinel = new BuildSentinel(Path.Combine(m_tempDir, "doesNotExist"), m_sentinelPath);
             Assert.False(sentinel.HasPriorBuild());
         }
+
+        [Fact]
+        public void MarkingExistingSentinelWhileItIsOpenSucceeds()
+        {
+            var sentinel = new BuildSentinel(m_engineCacheDir, m_sentinelPath);
+            Assert.True(sentinel.TryMarkBuildStarted());
+
+            using (File.Open(m_sentinelPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.True(sentinel.TryMarkBuildStarted());
+            }
+        }
     }
 }

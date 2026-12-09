@@ -77,12 +77,13 @@ namespace BuildXL.Engine
             {
                 var directory = Path.GetDirectoryName(m_sentinelFilePath);
                 Directory.CreateDirectory(directory);
-                File.Create(m_sentinelFilePath).Dispose();
+                File.Open(m_sentinelFilePath, FileMode.CreateNew).Dispose();
                 return true;
             }
             catch (IOException)
             {
-                return false;
+                // Another process may have created the marker; its presence is all this sentinel represents.
+                return File.Exists(m_sentinelFilePath);
             }
             catch (UnauthorizedAccessException)
             {

@@ -18,8 +18,7 @@ Normal invocation applies those edits, then offers an optional archive preparati
 
 The helper reads the .NET download pages for the latest versions and the official release metadata for direct download URLs. Versions can also be checked on NuGet:
 
-- **8.0.x**: `https://api.nuget.org/v3-flatcontainer/microsoft.netcore.app.runtime.win-x64/index.json`
-- **9.0.x**: same URL — look for the highest `9.0.*` entry without `-preview`/`-rc`
+- **9.0.x**: `https://api.nuget.org/v3-flatcontainer/microsoft.netcore.app.runtime.win-x64/index.json` — look for the highest `9.0.*` entry without `-preview`/`-rc`
 - **10.0.x**: same URL — look for the highest `10.0.*` entry without `-preview`/`-rc`
 
 ### Review release notes and breaking changes
@@ -45,11 +44,14 @@ validation; if the notes cannot be accessed, report that gap explicitly.
 Review the constants changed by the helper and manually update the remaining package pins and framework configuration:
 
 ### `config.nuget.dotnetcore.dsc`
-- `core80Version` constant (e.g., `"8.0.26"` → `"8.0.27"`); it only pins the DotNetHostResolver, DotNetHostPolicy, and DotNetAppHost packages used by net9.0+
 - `core90Version` constant (e.g., `"9.0.15"` → `"9.0.16"`)
 - `core100Version` constant (e.g., `"10.0.8"` → `"10.0.9"`)
 - Hardcoded version strings for `System.Formats.Asn1`, `System.Text.Json`, and `System.Collections.Immutable`
-- Update the comment referencing the latest HostResolver/HostPolicy 8.0.x version
+
+The runtime packs supply hostfxr and hostpolicy for each target framework and platform.
+AppHostPatcher uses the .NET 10 `Microsoft.NETCore.App.Host.*` packages pinned by
+`core100Version`. Do not reintroduce the legacy .NET 8 DotNetHostResolver,
+DotNetHostPolicy, or DotNetAppHost packages.
 
 ### `config.nuget.aspNetCore.dsc`
 - `aspVersion`, `asp9RefVersion`, `asp9RuntimeVersion`, `asp10RefVersion`, `asp10RuntimeVersion`
@@ -173,6 +175,6 @@ Confirm the expected tests actually ran or have matching cached results; an empt
 
 - **`ForVBCS` packages**: Some packages have a `ForVBCS` alias pinned to an older version (e.g., `System.Collections.Immutable.ForVBCS` at `8.0.0`). These exist because the VBCSCompiler runs in the context of older VS/MSBuild installations. **Do not update these.**
 - **`msbuild.exe.config`**: This is a custom copy of MSBuild's config with manually maintained binding redirects. It's deployed alongside `MSBuild.exe` for net472 test scenarios. Its redirects must match the deployed assembly versions.
-- **Version constants**: `config.nuget.dotnetcore.dsc` uses `core80Version`, `core90Version`, and `core100Version` constants that are referenced by many package entries. Updating the constant automatically updates all dependent packages.
+- **Version constants**: `config.nuget.dotnetcore.dsc` uses `core90Version`, `core100Version`, and `core110Version` constants that are referenced by many package entries. Updating the constant automatically updates all dependent packages. The helper currently updates only .NET 9 and .NET 10.
 - **`cgmanifest.json`**: This is the Component Governance manifest. It must list the exact versions of all NuGet packages used, for compliance tracking. It will get updated as a side effect of running a validation build.
 - **Download resolver runtime URLs**: These standalone runtime downloads are used for Linux builds and certain test scenarios. They must be kept in sync with the NuGet package versions. The "run build to fail, then update hashes" workflow is the fastest and most reliable approach — BuildXL computes VSO hashes as it downloads and reports mismatches with the exact correct value.

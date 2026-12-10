@@ -11,31 +11,21 @@ export declare const qualifier: {targetFramework: "net11.0"};
 
 const defaultAssemblies: Shared.Assembly[] = createDefaultAssemblies();
 
-// NOTE: runtime.{rid}.Microsoft.NETCore.DotNetHostResolver / DotNetHostPolicy packages are still only
-// published up to the 8.0.x series. We continue to use the .8.0 aliases here (same approach as net9).
-// CODESYNC: config.nuget.dotnetcore.dsc
+// Runtime packs include hostfxr and hostpolicy; apphosts come from AppHostPatcher's .NET 10 host packs.
 const windowsRuntimeFiles = [
     ...importFrom("Microsoft.NETCore.App.Runtime.win-x64.11.0").Contents.all.getContent().filter(f => f.extension === a`.dll`),
-    ...importFrom("runtime.win-x64.Microsoft.NETCore.DotNetHostResolver.8.0").Contents.all.getContent().filter(f => f.extension === a`.dll`),
-    ...importFrom("runtime.win-x64.Microsoft.NETCore.DotNetHostPolicy.8.0").Contents.all.getContent().filter(f => f.extension === a`.dll`),
 ];
 
 const osxRuntimeFiles = [
     ...importFrom("Microsoft.NETCore.App.Runtime.osx-x64.11.0").Contents.all.getContent().filter(f => Helpers.macOSRuntimeExtensions(f)),
-    ...importFrom("runtime.osx-x64.Microsoft.NETCore.DotNetHostResolver.8.0").Contents.all.getContent().filter(f => Helpers.macOSRuntimeExtensions(f)),
-    ...importFrom("runtime.osx-x64.Microsoft.NETCore.DotNetHostPolicy.8.0").Contents.all.getContent().filter(f => Helpers.macOSRuntimeExtensions(f)),
 ];
 
 const osxArm64RuntimeFiles = [
     ...importFrom("Microsoft.NETCore.App.Runtime.osx-arm64.11.0").Contents.all.getContent().filter(f => Helpers.macOSRuntimeExtensions(f)),
-    ...importFrom("runtime.osx-arm64.Microsoft.NETCore.DotNetHostResolver.8.0").Contents.all.getContent().filter(f => Helpers.macOSRuntimeExtensions(f)),
-    ...importFrom("runtime.osx-arm64.Microsoft.NETCore.DotNetHostPolicy.8.0").Contents.all.getContent().filter(f => Helpers.macOSRuntimeExtensions(f)),
 ];
 
 const linuxRuntimeFiles = [
     ...importFrom("Microsoft.NETCore.App.Runtime.linux-x64.11.0").Contents.all.getContent().filter(f => Helpers.linuxRuntimeExtensions(f)),
-    ...importFrom("runtime.linux-x64.Microsoft.NETCore.DotNetHostResolver.8.0").Contents.all.getContent().filter(f => Helpers.linuxRuntimeExtensions(f)),
-    ...importFrom("runtime.linux-x64.Microsoft.NETCore.DotNetHostPolicy.8.0").Contents.all.getContent().filter(f => Helpers.linuxRuntimeExtensions(f)),
 ];
 
 

@@ -1787,44 +1787,8 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Microsoft.NETCore.DotNetAppHost",
-          "Version": "8.0.34"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "Microsoft.NETCore.DotNetHostPolicy",
-          "Version": "8.0.34"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "Microsoft.NETCore.DotNetHostResolver",
-          "Version": "8.0.34"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Microsoft.NETCore.Platforms",
           "Version": "5.0.0"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "Microsoft.NETCore.Platforms",
-          "Version": "8.0.0-preview.7.23375.6"
         }
       }
     },
@@ -4172,24 +4136,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "runtime.linux-x64.Microsoft.NETCore.DotNetHostPolicy",
-          "Version": "8.0.34"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "runtime.linux-x64.Microsoft.NETCore.DotNetHostResolver",
-          "Version": "8.0.34"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "runtime.native.System",
           "Version": "4.3.0"
         }
@@ -4271,44 +4217,8 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "runtime.osx-arm64.Microsoft.NETCore.DotNetHostPolicy",
-          "Version": "8.0.34"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "runtime.osx-arm64.Microsoft.NETCore.DotNetHostResolver",
-          "Version": "8.0.34"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "runtime.osx-x64.BuildXL",
           "Version": "3.8.99"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "runtime.osx-x64.Microsoft.NETCore.DotNetHostPolicy",
-          "Version": "8.0.34"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "runtime.osx-x64.Microsoft.NETCore.DotNetHostResolver",
-          "Version": "8.0.34"
         }
       }
     },
@@ -4372,24 +4282,6 @@
         "NuGet": {
           "Name": "runtime.win-arm64.runtime.native.System.Data.SqlClient.sni",
           "Version": "4.4.0"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "runtime.win-x64.Microsoft.NETCore.DotNetHostPolicy",
-          "Version": "8.0.34"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "runtime.win-x64.Microsoft.NETCore.DotNetHostResolver",
-          "Version": "8.0.34"
         }
       }
     },

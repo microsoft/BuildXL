@@ -1,6 +1,6 @@
 # Mostly Copilot generated. Excuse the quirks..
 #
-# This script queries the .NET 8.0 (host packages only), 9.0, and 10.0 download pages to determine the latest runtime version,
+# This script queries the .NET 9.0 and 10.0 download pages to determine the latest runtime version,
 # updates the constants in config.nuget.aspNetCore.dsc and config.nuget.dotnetcore.dsc,
 # and updates download URLs in config.dsc using the official release metadata.
 
@@ -47,16 +47,14 @@ function Get-DirectDownloadUrl {
     return $directUrl
 }
 
-# URLs for .NET 8.0, 9.0, and 10.0 download pages. .NET 8.0 is only used for the host packages pinned to core80Version.
-$dotnet8Url = "https://dotnet.microsoft.com/en-us/download/dotnet/8.0"
+# URLs for .NET 9.0 and 10.0 download pages.
 $dotnet9Url = "https://dotnet.microsoft.com/en-us/download/dotnet/9.0"
 $dotnet10Url = "https://dotnet.microsoft.com/en-us/download/dotnet/10.0"
 
-$latestDotnet8 = Get-LatestDotNetVersion -Url $dotnet8Url
 $latestDotnet9 = Get-LatestDotNetVersion -Url $dotnet9Url
 $latestDotnet10 = Get-LatestDotNetVersion -Url $dotnet10Url
 
-if (-not $latestDotnet8 -or -not $latestDotnet9 -or -not $latestDotnet10) {
+if (-not $latestDotnet9 -or -not $latestDotnet10) {
     Write-Error "Could not determine latest version(s). Exiting."
     exit 1
 }
@@ -84,8 +82,7 @@ Write-Host "Updating NuGet dotnet core config file: $DotNetCoreNugetFile"
 
 $updatedContent = (Get-Content $DotNetCoreNugetFile -Raw) |
     ForEach-Object {
-        $_ -replace 'const\s+core80Version\s*=\s*".*?"', "const core80Version = `"$latestDotnet8`"" `
-           -replace 'const\s+core90Version\s*=\s*".*?"', "const core90Version = `"$latestDotnet9`"" `
+        $_ -replace 'const\s+core90Version\s*=\s*".*?"', "const core90Version = `"$latestDotnet9`"" `
            -replace 'const\s+core100Version\s*=\s*".*?"', "const core100Version = `"$latestDotnet10`""
     }
 [IO.File]::WriteAllText($DotNetCoreNugetFile, $updatedContent)

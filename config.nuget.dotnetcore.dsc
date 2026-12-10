@@ -1,22 +1,15 @@
 // Copyright (c) Microsoft. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-const coreVersion = "3.1.0";
 const core50Version = "5.0.0";
-const core80Version = "8.0.34";
 const core90Version = "9.0.23";
 const core100Version = "10.0.16";
 const core110Version = "11.0.1";
-
-// Microsoft.NETCore.Platforms has become out of sync with the rest of the packages.
-// Updaters of this file might want to try to restore the sync: for now we are using the latest version we can
-const core80VersionPlatforms = "8.0.0-preview.7.23375.6";
 
 const pkgVersion = "4.3.0";
 const pkgVersionNext = "4.7.0";
 const pkgVersion5 = "5.0.0";
 const pkgVersion6 = "6.0.1";
-const pkgVersion6Preview = "6.0.0-preview.5.21301.5";
 
 const cryptographyOpenSslVersion = "4.3.2";
 
@@ -26,44 +19,20 @@ export const pkgs = [
     { id: "NETStandard.Library", version: "2.0.3", tfm: ".NETStandard2.0" },
     { id: "Microsoft.NETCore.Platforms", version: core50Version },
     
-    // .NET Core Self-Contained Deployment
-    { id: "Microsoft.NETCore.DotNetHostResolver", version: core80Version },
-
-    { id: "Microsoft.NETCore.DotNetAppHost", version: core80Version },
-
     // .NET 9
-    // Note: Microsoft.NETCore.DotNetHostResolver packages are out of sync with the rest of the packages. For now we are using
-    // the latest version we can (core80Version). If version core90Version packages became available, we should use them instead.
-    // CODESYNC: Public\Sdk\Public\Managed\Frameworks\net9\net9.0.dsc
 
     // .NET Core 9.0 Dependencies
     { id: "Microsoft.NETCore.App.Ref", version: core90Version, alias: "Microsoft.NETCore.App.Ref90",
         // This dll has a partial copy of System.Text.Json which causes collisions with real System.Text.Json
         filesToExclude: [r`analyzers/dotnet/cs/System.Text.Json.SourceGeneration.dll`] },
 
-    // See the comment re the version used.
-    { id: "Microsoft.NETCore.Platforms", version: core80VersionPlatforms, alias: "Microsoft.NETCore.Platforms.9.0" },
-    
-    // .NET Core Self-Contained Deployment
-    { id: "Microsoft.NETCore.DotNetHostPolicy", version: core80Version, alias: "Microsoft.NETCore.DotNetHostPolicy.8.0" },
-
     // .NET Core win-x64 runtime deps
     { id: "Microsoft.NETCore.App.Host.win-x64", version: core90Version, osSkip: [ "macOS", "unix" ], alias: "Microsoft.NETCore.App.Host.win-x64.9.0" },
     { id: "Microsoft.NETCore.App.Runtime.win-x64", version: core90Version, osSkip: [ "macOS", "unix" ], alias: "Microsoft.NETCore.App.Runtime.win-x64.9.0" },
-    // See the comment re the version used.
-    { id: "runtime.win-x64.Microsoft.NETCore.DotNetHostResolver", version: core80Version, osSkip: [ "macOS", "unix" ], alias: "runtime.win-x64.Microsoft.NETCore.DotNetHostResolver.8.0" },
-    { id: "runtime.win-x64.Microsoft.NETCore.DotNetHostPolicy", version: core80Version, osSkip: [ "macOS", "unix" ], alias: "runtime.win-x64.Microsoft.NETCore.DotNetHostPolicy.8.0" },
 
     // .NET Core osx-x64 runtime deps
     { id: "Microsoft.NETCore.App.Host.osx-x64", version: core90Version, alias: "Microsoft.NETCore.App.Host.osx-x64.9.0" },
     { id: "Microsoft.NETCore.App.Runtime.osx-x64", version: core90Version, alias: "Microsoft.NETCore.App.Runtime.osx-x64.9.0"},
-    // See the comment re the version used.
-    { id: "runtime.osx-x64.Microsoft.NETCore.DotNetHostResolver", version: core80Version, alias: "runtime.osx-x64.Microsoft.NETCore.DotNetHostResolver.8.0" },
-    { id: "runtime.osx-x64.Microsoft.NETCore.DotNetHostPolicy", version: core80Version, alias: "runtime.osx-x64.Microsoft.NETCore.DotNetHostPolicy.8.0" },
-
-    // .NET Core osx-arm64 host dependencies shared by .NET 9 and .NET 10
-    { id: "runtime.osx-arm64.Microsoft.NETCore.DotNetHostResolver", version: core80Version, alias: "runtime.osx-arm64.Microsoft.NETCore.DotNetHostResolver.8.0" },
-    { id: "runtime.osx-arm64.Microsoft.NETCore.DotNetHostPolicy", version: core80Version, alias: "runtime.osx-arm64.Microsoft.NETCore.DotNetHostPolicy.8.0" },
 
     // .NET Core osx-arm64 runtime deps
     { id: "Microsoft.NETCore.App.Host.osx-arm64", version: core90Version, alias: "Microsoft.NETCore.App.Host.osx-arm64.9.0" },
@@ -72,16 +41,9 @@ export const pkgs = [
     // .NET Core linux-x64 runtime deps
     { id: "Microsoft.NETCore.App.Runtime.linux-x64", version: core90Version, alias: "Microsoft.NETCore.App.Runtime.linux-x64.9.0" },
     { id: "Microsoft.NETCore.App.Host.linux-x64", version: core90Version, alias: "Microsoft.NETCore.App.Host.linux-x64.9.0" },
-    // See the comment re the version used.
-    { id: "runtime.linux-x64.Microsoft.NETCore.DotNetHostResolver", version: core80Version, alias: "runtime.linux-x64.Microsoft.NETCore.DotNetHostResolver.8.0" },
-    { id: "runtime.linux-x64.Microsoft.NETCore.DotNetHostPolicy", version: core80Version, alias: "runtime.linux-x64.Microsoft.NETCore.DotNetHostPolicy.8.0" },
 
 
     // .NET 10
-    // Note: Microsoft.NETCore.DotNetHostResolver/HostPolicy packages are still only published up to the 8.0.x series
-    // (latest published is 8.0.34), so net10 reuses the existing .8.0 aliases registered above (same approach as net9).
-    // The Microsoft.NETCore.Platforms.9.0 alias already pinned to core80VersionPlatforms is similarly reusable for net10.
-    // CODESYNC: Public\Sdk\Public\Managed\Frameworks\net10\net10.0.dsc
 
     // .NET Core 10.0 Dependencies
     { id: "Microsoft.NETCore.App.Ref", version: core100Version, alias: "Microsoft.NETCore.App.Ref100",
@@ -104,7 +66,6 @@ export const pkgs = [
     { id: "Microsoft.NETCore.App.Runtime.linux-x64", version: core100Version, alias: "Microsoft.NETCore.App.Runtime.linux-x64.10.0" },
     { id: "Microsoft.NETCore.App.Host.linux-x64", version: core100Version, alias: "Microsoft.NETCore.App.Host.linux-x64.10.0" },
 
-    // .NET 11 reuses the .8.0 native host aliases, like .NET 9 and .NET 10.
     // .NET Core 11.0 Dependencies
     { id: "Microsoft.NETCore.App.Ref", version: core110Version, alias: "Microsoft.NETCore.App.Ref110",
         // This dll has a partial copy of System.Text.Json which causes collisions with real System.Text.Json

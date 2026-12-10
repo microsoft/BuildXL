@@ -16,7 +16,7 @@ namespace BuildXL.Utilities.Core
 #pragma warning disable SA1139 // Use literal suffix notation instead of casting
         // Magic numbers known to provide good hash distributions.
         // See here: http://www.isthe.com/chongo/tech/comp/fnv/
-        private const int Fnv1Prime32 = 16777619;
+        internal const int Fnv1Prime32 = 16777619;
 
         /// <summary>
         /// Initial hash value when using Fold(int, int).

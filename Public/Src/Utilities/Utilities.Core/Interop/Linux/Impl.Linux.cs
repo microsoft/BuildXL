@@ -10,6 +10,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using BuildXL.Utilities.Core;
 using Microsoft.Win32.SafeHandles;
 using static BuildXL.Interop.Libraries;
 using static BuildXL.Interop.Unix.Constants;
@@ -539,11 +540,9 @@ namespace BuildXL.Interop.Unix
 
         // CODESYNC: NormalizeAndHashPath in StringOperations.cpp
         // TODO: there is no reason for this hash computation to be done in native StringOperations.cpp
-        private const uint Fnv1Prime32 = 16777619;
-        private const uint Fnv1Basis32 = 2166136261;
         private static uint _Fold(uint hash, byte value)
         {
-            unchecked { return (hash * Fnv1Prime32) ^ (uint)value; }
+            unchecked { return (hash * (uint)HashCodeHelper.Fnv1Prime32) ^ (uint)value; }
         }
         private static uint Fold(uint hash, uint value)
         {
@@ -558,7 +557,7 @@ namespace BuildXL.Interop.Unix
             Contract.Requires(pPath.Length == normalizedPath.Length);
             unchecked
             {
-                uint hash = Fnv1Basis32;
+                uint hash = (uint)HashCodeHelper.Fnv1Basis32;
                 int i = 0;
                 for (; i < pPath.Length && pPath[i] != 0; i++)
                 {
@@ -579,7 +578,7 @@ namespace BuildXL.Interop.Unix
             Contract.Requires(pPath.Length == normalizedPath.Length);
             unchecked
             {
-                uint hash = Fnv1Basis32;
+                uint hash = (uint)HashCodeHelper.Fnv1Basis32;
                 int i = 0;
                 for (; i < pPath.Length && pPath[i] != 0; i++)
                 {

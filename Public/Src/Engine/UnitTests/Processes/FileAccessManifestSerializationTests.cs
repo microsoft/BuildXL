@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using BuildXL.Native.IO;
 using BuildXL.Native.Processes;
 using BuildXL.Processes;
@@ -20,6 +21,22 @@ namespace Test.BuildXL.Processes
         public FileAccessManifestSerializationTests(ITestOutputHelper output)
             : base(output)
         {
+        }
+
+        [TheoryIfSupported(requiresMacOperatingSystem: true)]
+        [InlineData("", "", -2128831035)]
+        [InlineData("/tmp/Mixed.Name", "/TMP/MIXED.NAME", -1238686858)]
+        [InlineData("/tmp/pr\u00f3j\u00e9ct-\u65e5\u672c.dll", "/TMP/PR\u00f3J\u00e9CT-\u65e5\u672c.DLL", -367965466)]
+        public void MacNormalizationPreservesNativeManifestEncoding(string path, string normalized, int expectedHash)
+        {
+            // Golden hashes from the historical native UTF-8 byte normalization and WORD folding.
+            Assert.Equal(expectedHash, ProcessUtilities.NormalizeAndHashPath(path, out byte[] bytes));
+            Assert.Equal(Encoding.UTF8.GetBytes(normalized + '\0'), bytes);
+#if NETCOREAPP
+            byte[] inPlace = Encoding.UTF8.GetBytes(path + '\0');
+            Assert.Equal(expectedHash, global::BuildXL.Interop.Unix.Sandbox.NormalizePathAndReturnHash(inPlace.AsSpan(), inPlace.AsSpan()));
+            Assert.Equal(bytes, inPlace);
+#endif
         }
 
         [Theory]

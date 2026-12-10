@@ -94,8 +94,10 @@ namespace Test.BuildXL.Processes
             }
         }
 
-        [FactIfSupported(requiresSymlinkPermission: true)]
-        public void ReadlinkReportDoesNotResolveFinalComponent()
+        [TheoryIfSupported(requiresSymlinkPermission: true)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ReadlinkReportDoesNotResolveFinalComponent(bool useDirectoryFd)
         {
             var tempFiles = new TempFileStorage(canGetFileNames: true);
             var dir = tempFiles.GetDirectory("realDir");
@@ -111,17 +113,20 @@ namespace Test.BuildXL.Processes
                 XAssert.IsTrue(false, createSymlink.Failure.Describe());
             }
 
-            // The test calls readlink(realDir/symlink.txt): we should get a report on this path, with no resolution of the final component
-            RunNativeTest("ReadlinkReportDoesNotResolveFinalComponent", workingDirectory: tempFiles);
+            // Both syscall variants should report the link itself, not its target.
+            var testName = useDirectoryFd ? "ReadlinkAtReportDoesNotResolveFinalComponent" : "ReadlinkReportDoesNotResolveFinalComponent";
+            RunNativeTest(testName, workingDirectory: tempFiles);
             if (UsingEBPFSandbox)
             {
-                AssertLogContains(GetAccessReportRegex(ReportedFileOperation.Readlink, "realDir/symlink.txt"));
-                AssertLogNotContains(GetAccessReportRegex(ReportedFileOperation.Probe, "symlinkDir/file.txt"));
+                AssertLogContains(GetAccessReportRegex(ReportedFileOperation.Readlink, link));
+                AssertLogNotContains(GetAccessReportRegex(ReportedFileOperation.Readlink, file));
+                AssertLogNotContains(GetAccessReportRegex(ReportedFileOperation.Probe, file));
             }
             else
             {
-                AssertLogContains(GetRegex("readlink", "realDir/symlink.txt"));
-                AssertLogNotContains(GetRegex("readlink", "symlinkDir/file.txt"));
+                var syscall = useDirectoryFd ? "readlinkat" : "readlink";
+                AssertLogContains(GetRegex(syscall, link));
+                AssertLogNotContains(GetRegex(syscall, file));
             }
         }
 

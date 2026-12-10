@@ -687,15 +687,6 @@ __attribute__((always_inline)) static inline int track_negative_dentry(struct de
 SEC("?fexit/step_into")
 int BPF_PROG(step_into_exit, struct nameidata *nd, int flags, struct dentry *dentry, const char *ret)
 {
-    // This is the symlink traversal part. Just cleans up the map used to store mounts in step_into_entry.
-    // This is only used in older kernels where pick_link does not have BTF information.
-    // On >= 6.8 the follow_link_mount map is not even created (autocreate disabled in sandbox.cpp).
-    if (LINUX_KERNEL_VERSION < KERNEL_VERSION(6, 8, 0))
-    {
-        u64 pid_tgid = bpf_get_current_pid_tgid();
-        bpf_map_delete_elem(&follow_link_mount, &pid_tgid);
-    }
-
     return track_negative_dentry(dentry);
 }
 
@@ -1340,24 +1331,23 @@ int BPF_PROG(security_inode_getattr_exit, const struct path *path, int ret)
 }
 
 /**
- * do_readlink_entry() - Call for reading a symlink.
- * We cannot hook into an Linux Security Module (LSM) function to do this. See the comment in do_readlink_exit for more details. But we still
- * want to use the path cache for readlink, since it is a common source of file accesses. do_readlinkat just gives us 
- * raw strings and using the string cache is slow (and only used when the ringbuffer is under memory pressure). So this is 
+ * readlink_enter() - Call for reading a symlink.
+ * We cannot hook into a Linux Security Module (LSM) function to do this. See the comment in readlink_exit for more details. But we still
+ * want to use the path cache for readlink, since it is a common source of file accesses. The readlink syscalls just give us 
+ * raw strings and using the string cache is slow (and only used when the ringbuffer is under memory pressure). So this is
  * the way we do it:
- * 1) When we enter do_readlinkat, we add the pid_tgid to should_send_readlink map to signal that the current filename lookup is being done for a readlink operation. 
+ * 1) At readlink/readlinkat syscall entry, mark the current filename lookup as a readlink operation.
  * 2) In filename_lookup_exit (called by readlink to resolve the path), we check whether the pid_tgid is in the map. If it is, this means this filename lookup is being 
  *    done for a readlink operation, so we check the path cache for the struct path corresponding to this filename and update the map entry to signal whether the path is 
  *    in the cache or not.
- * 3) In do_readlinkat_exit, we check should_send_readlink entry to see whether the path was in the cache or not. We later remove the entry from the map since we 
+ * 3) At syscall exit, check whether the path was in the cache and remove the entry from the map since we
  *    don't need it anymore.
  * Check https://github.com/torvalds/linux/blob/05f7e89ab9731565d8a62e3b5d1ec206485eeb0b/fs/stat.c#L563 for the readlink implementation and how it relies on filename_lookup 
  * to resolve the path.
  * This is a bit convoluted, but it allows us to leverage the path cache for readlinks. The same strategy could be applied to other syscalls that take raw strings and
  * are a common source of accesses, but for now we just apply it to readlink since it is the most common one.
  */
-SEC("fentry/do_readlinkat")
-int BPF_PROG(do_readlink_entry, int dfd, const char *pathname, char *buf, int bufsiz)
+__attribute__((always_inline)) static inline int readlink_enter(void)
 {
     pid_t pid = bpf_get_current_ns_pid();
     pid_t runner_pid;
@@ -1380,7 +1370,7 @@ int BPF_PROG(do_readlink_entry, int dfd, const char *pathname, char *buf, int bu
 
 /**
  * filename_lookup_exit() - This is called after the kernel looks up a filename and retrieves the corresponding struct path.
- * Check do_readlinkat_entry for the rationale behind this function and the overall strategy for handling readlink accesses.
+ * Check readlink_enter for the rationale behind this function and the overall strategy for handling readlink accesses.
  */
 SEC("fexit/filename_lookup")
 int BPF_PROG(filename_lookup_exit, int dfd, struct filename *name, unsigned flags,
@@ -1419,15 +1409,14 @@ int BPF_PROG(filename_lookup_exit, int dfd, struct filename *name, unsigned flag
 }
 
 /**
- * do_readlink_exit() - Call for reading a symlink.
+ * readlink_exit() - Call for reading a symlink.
  * Unfortunately we cannot use security_inode_readlink because it only takes a dentry
  * and the mount is missing. Without the mount we cannot successfully resolve a path. In addition to that,
  * readlink can be called for files that are not symlinks. In that case a read is actually performed, but security_inode_readlink is 
  * not called at all, so we would miss those accesses if we relied on that function.
- * Observe that both pathname and buf belong to user space in this case (__user on the kernel side)
+ * The pathname belongs to user space (__user on the kernel side).
  */
-SEC("fexit/do_readlinkat")
-int BPF_PROG(do_readlink_exit, int dfd, const char *pathname, char *buf, int bufsiz, int ret)
+__attribute__((always_inline)) static inline int readlink_exit(long ret, int dfd, const char *pathname)
 {
     pid_t pid = bpf_get_current_ns_pid();
     pid_t runner_pid;
@@ -1519,14 +1508,72 @@ int BPF_PROG(do_readlink_exit, int dfd, const char *pathname, char *buf, int buf
     return 0;
 }
 
+// The readlink hooks attach to the syscall table entry points rather than do_readlinkat, since the compiler is free to
+// clone or inline do_readlinkat (e.g. some kernels only expose do_readlinkat.part.0). Syscall table entries are only
+// invoked indirectly, so they are always attachable. The wrappers receive the saved user registers. The argument
+// registers differ between 64-bit and 32-bit callers.
+SEC("fentry/__x64_sys_readlink")
+int BPF_PROG(x64_sys_readlink_entry, const struct pt_regs *regs)
+{
+    (void)regs;
+    return readlink_enter();
+}
+
+SEC("fexit/__x64_sys_readlink")
+int BPF_PROG(x64_sys_readlink_exit, const struct pt_regs *regs, long ret)
+{
+    return readlink_exit(ret, AT_FDCWD, (const char *)BPF_CORE_READ(regs, di));
+}
+
+SEC("fentry/__x64_sys_readlinkat")
+int BPF_PROG(x64_sys_readlinkat_entry, const struct pt_regs *regs)
+{
+    (void)regs;
+    return readlink_enter();
+}
+
+SEC("fexit/__x64_sys_readlinkat")
+int BPF_PROG(x64_sys_readlinkat_exit, const struct pt_regs *regs, long ret)
+{
+    return readlink_exit(ret, (int)BPF_CORE_READ(regs, di), (const char *)BPF_CORE_READ(regs, si));
+}
+
+// 32-bit callers. These entry points only exist when the kernel is built with CONFIG_IA32_EMULATION, which is the case
+// for all supported distros. On a kernel built without it (e.g. some minimal or hardened kernels), these hooks fail to
+// attach and the sandbox fails to load. Booting with ia32_emulation=false is fine: the functions are still present.
+// 32-bit pointers have to be zero-extended.
+SEC("fentry/__ia32_sys_readlink")
+int BPF_PROG(ia32_sys_readlink_entry, const struct pt_regs *regs)
+{
+    (void)regs;
+    return readlink_enter();
+}
+
+SEC("fexit/__ia32_sys_readlink")
+int BPF_PROG(ia32_sys_readlink_exit, const struct pt_regs *regs, long ret)
+{
+    return readlink_exit(ret, AT_FDCWD, (const char *)(u64)(u32)BPF_CORE_READ(regs, bx));
+}
+
+SEC("fentry/__ia32_sys_readlinkat")
+int BPF_PROG(ia32_sys_readlinkat_entry, const struct pt_regs *regs)
+{
+    (void)regs;
+    return readlink_enter();
+}
+
+SEC("fexit/__ia32_sys_readlinkat")
+int BPF_PROG(ia32_sys_readlinkat_exit, const struct pt_regs *regs, long ret)
+{
+    return readlink_exit(ret, (int)BPF_CORE_READ(regs, bx), (const char *)(u64)(u32)BPF_CORE_READ(regs, cx));
+}
+
 // security_inode_follow_link_exit() - symlink traversal
-// The issue with this function is that it does not take the mount as argument, only the dentry.
-// Therefore we need to store the mount in a map when step_into is called, and retrieve it here.
-// This is only used in older kernels where pick_link does not have BTF information. 
-// We still prefer pick_link_exit when possible as it is a more direct mechanism that does not involve storing state
-// across bpf programs.
-// Autoattach is disabled, user side must attach it manually.
-SEC("?fexit/security_inode_follow_link")
+// security_inode_follow_link only takes the dentry of the link, but the mount is needed to build the path.
+// On every supported kernel, the caller (pick_link, or get_link on older kernels) pushes the link onto the
+// current task's nameidata stack before invoking this hook, so the complete struct path is read from there.
+// Unlike pick_link or step_into, this LSM hook cannot be inlined, so the same hook works on all kernels.
+SEC("fexit/security_inode_follow_link")
 int BPF_PROG(security_inode_follow_link_exit, struct dentry *dentry, struct inode *inode, bool rcu, int ret)
 {
     pid_t pid = bpf_get_current_ns_pid();
@@ -1541,18 +1588,23 @@ int BPF_PROG(security_inode_follow_link_exit, struct dentry *dentry, struct inod
         return 0;
     }
 
-    // Retrieve the mount stored in step_into_entry. We need this because security_inode_follow_link
-    // only provides a dentry, but we need the mount to construct the full path.
-    u64 pid_tgid = bpf_get_current_pid_tgid();
-    struct vfsmount **mount_ptr = bpf_map_lookup_elem(&follow_link_mount, &pid_tgid);
-    if (!mount_ptr) {
-        report_ring_buffer_error(runner_pid, "[ERROR] Could not retrieve mount from follow_link_mount map.");
+    struct task_struct *task = bpf_get_current_task_btf();
+    struct nameidata *nd = BPF_CORE_READ(task, nameidata);
+    if (!nd)
+    {
+        report_ring_buffer_error(runner_pid, "[ERROR] security_inode_follow_link called without a nameidata.");
         return 0;
     }
-    struct vfsmount *mount = *mount_ptr;
 
-    // Build the link with the current dentry and the retrieved mount
-    struct path link = {.dentry = dentry, .mnt = mount};
+    unsigned int depth = BPF_CORE_READ(nd, depth);
+    // stack[depth - 1] is the link being followed. Use the CO-RE size of struct saved since it is kernel-internal.
+    struct saved *last = (struct saved *)((char *)BPF_CORE_READ(nd, stack) + (u64)(depth - 1) * bpf_core_type_size(struct saved));
+    struct path link;
+    if (BPF_CORE_READ_INTO(&link, last, link) != 0 || link.dentry != dentry)
+    {
+        report_ring_buffer_error(runner_pid, "[ERROR] Could not retrieve the link path from the nameidata stack.");
+        return 0;
+    }
 
     if (!should_send_path(runner_pid, kGenericRead, &link))
     {
@@ -1583,88 +1635,6 @@ int BPF_PROG(security_inode_follow_link_exit, struct dentry *dentry, struct inod
 
     return 0;
 }
-
-// step_into_entry() - symlink traversal
-// We cannot use security_inode_follow_link because it only takes a dentry and we are missing the mount.
-// Therefore we store the mount here for retrieval in security_inode_follow_link_exit.
-// This is only used in older kernels where pick_link does not have BTF information.
-// Autoattach is disabled, user side must attach it manually. 
-SEC("?fentry/step_into")
-int BPF_PROG(step_into_entry, struct nameidata *nd, int flags,
-		     struct dentry *dentry)
-{
-    pid_t pid = bpf_get_current_ns_pid();
-    pid_t runner_pid;
-    if (!is_valid_pid(pid, &runner_pid)) {
-        return 0;
-    }
-
-    struct vfsmount* mount = BPF_CORE_READ(nd, path.mnt);
-    u64 pid_tgid = bpf_get_current_pid_tgid();
-    long ret = bpf_map_update_elem(&follow_link_mount, &pid_tgid, &mount, BPF_ANY);
-
-    if (ret != 0) {
-        report_ring_buffer_error(runner_pid, "[ERROR] Could not insert mount into follow_link_mount map");
-    }
-
-    return 0;
-}
-
-/**
- * pick_link_exit() - symlink traversal
- * we cannot use security_inode_follow_link because it only takes a dentry and we are missing the mount.
- * 
- * NOTE: Used for kernels 6.8 and newer, where pick_link() has BTF type information.
- *  Autoattach is disabled, user side must attach it manually.
- */
-SEC("?fexit/pick_link")
-int BPF_PROG(pick_link_exit, struct nameidata *nd, struct path *link,
-    struct inode *inode, int flags, char * ret)
-{
-    pid_t pid = bpf_get_current_ns_pid();
-    pid_t runner_pid;
-    if (!is_valid_pid(pid, &runner_pid)) {
-        return 0;
-    }
-
-    // We don't care about tracing this if it fails. Probes should be caught by lookupat
-    if (IS_ERR(ret))
-    {
-        return 0;
-    }
-
-    if (!should_send_path(runner_pid, kGenericRead, link))
-    {
-        return 0;
-    }
-
-    char* temp_path = bpf_map_lookup_elem(&tmp_paths, &ZERO);
-    if (!temp_path)
-    {
-        return 0;
-    }
-
-    unsigned int path_length = path_to_string(temp_path, link) & (PATH_MAX - 1);
-
-    // See the comment in execve_common() for why we need this bogus declaration
-    struct path dummy_path = {.dentry = link->dentry};
-
-    submit_file_access(
-        runner_pid,
-        kGenericRead,
-        KERNEL_FUNCTION(pick_link_enter),
-        // The path comes from kernel internals, so we don't need to resolve it
-        noResolve,
-        pid,
-        /* child_pid */ 0,
-        /* mode */ get_mode_from_path(link),
-        /* error */ 0,
-        temp_path,
-        path_length
-    );
-    return 0;
-}
-
 /**
  * security_path_chown() - Security hook for chown.
  */

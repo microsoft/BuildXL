@@ -54,6 +54,26 @@ int ReadlinkReportDoesNotResolveFinalComponent()
     return EXIT_SUCCESS;
 }
 
+int ReadlinkAtReportDoesNotResolveFinalComponent()
+{
+    int dirfd = open("realDir", O_RDONLY | O_DIRECTORY);
+    if (dirfd == -1)
+    {
+        std::cerr << "open(realDir) failed with errno " << errno << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    char buf[PATH_MAX];
+    ssize_t result = readlinkat(dirfd, "symlink.txt", buf, sizeof(buf));
+    if (result == -1)
+    {
+        std::cerr << "readlinkat failed with errno " << errno << std::endl;
+    }
+
+    close(dirfd);
+    return result == -1 ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
 // The managed side creates:
 // - a directory symlink realDir -> symlinkDir
 // - a file symlink realDir/symlink.txt -> realDir/real.txt.
@@ -295,6 +315,7 @@ int main(int argc, char **argv)
     IF_COMMAND(TestAnonymousFile);
     IF_COMMAND(FullPathResolutionOnReports);
     IF_COMMAND(ReadlinkReportDoesNotResolveFinalComponent);
+    IF_COMMAND(ReadlinkAtReportDoesNotResolveFinalComponent);
     IF_COMMAND(FileDescriptorAccessesFullyResolvesPath);
     IF_COMMAND(ExecReportsCorrectExecutableAndArgumentsSuccess);
     IF_COMMAND(ExecReportsCorrectExecutableAndArgumentsFailed);

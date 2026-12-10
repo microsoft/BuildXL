@@ -362,8 +362,6 @@ config({
 
                 // Ninja JSON graph generation helper
                 { id: "BuildXL.Tools.Ninjson", version: "1.11.6", osSkip: [ "macOS" ] },
-                { id: "BuildXL.Tools.AppHostPatcher", version: "2.0.0" },
-
                 // ANTLR
                 { id: "Antlr4.Runtime.Standard", version: "4.7.2" },
 

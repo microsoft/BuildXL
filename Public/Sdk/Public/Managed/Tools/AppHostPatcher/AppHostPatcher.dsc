@@ -2,16 +2,13 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 import {Artifact, Cmd, Transformer} from "Sdk.Transformers";
-import {CoreRT} from "Sdk.MacOS";
 import * as Managed from "Sdk.Managed";
-import * as Shared from "Sdk.Managed.Shared";
 import * as Frameworks from "Sdk.Managed.Frameworks";
 import * as Json from "Sdk.Json";
 import * as Csc from "Sdk.Managed.Tools.Csc";
 
 export declare const qualifier: Managed.TargetFrameworks.MachineQualifier.Current;
 
-const pkgContents = importFrom("BuildXL.Tools.AppHostPatcher").Contents.all;
 const currentOs = Context.getCurrentHost().os;
 const isMacOS = currentOs === "macOS";
 const isLinuxOS = currentOs === "unix";
@@ -30,26 +27,19 @@ function contentFilter(file: File): boolean {
             : Contract.fail("Unknown os: " + currentOs);
 }
 
-const patcherExecutable =
-    isWinOS   ? pkgContents.getFile(r`tools/win-x64/AppHostPatcher.exe`) :
-    isMacOS   ? Csc.compile({
-        sources: [f`Program.cs`],
-        references: Managed.Helpers.computeCompileClosure(framework, []),
-        targetType: "exe",
-        platform: "anycpu",
-        out: "AppHostPatcher.dll",
-        defines: framework.conditionalCompileDefines,
-        tags: [],
-    }).binary.binary :
-    isLinuxOS ? pkgContents.getFile(r`tools/linux-x64/AppHostPatcher`) :
-    undefined;
+const patcherExecutable = Csc.compile({
+    sources: [f`Program.cs`],
+    references: Managed.Helpers.computeCompileClosure(framework, []),
+    targetType: "exe",
+    platform: "anycpu",
+    out: "AppHostPatcher.dll",
+    defines: framework.conditionalCompileDefines,
+    tags: [],
+}).binary.binary;
 
 const patcher: Transformer.ToolDefinition = {
     exe: patcherExecutable,
-    dependsOnCurrentHostOSDirectories: true,
-    runtimeDirectoryDependencies: isMacOS ? [] : [
-        pkgContents
-    ]
+    dependsOnCurrentHostOSDirectories: true
 };
 
 @@public
@@ -99,24 +89,22 @@ export function patchBinary(args: Arguments) : Result {
         ]
     };
 
-    if (isMacOS) {
-        const runtimeConfig = Json.write(p`${wd}/AppHostPatcher.runtimeconfig.json`, {
-            runtimeOptions: {
-                tfm: qualifier.targetFramework,
-                framework: {
-                    name: framework.runtimeFrameworkName,
-                    version: framework.runtimeConfigVersion,
-                },
+    const runtimeConfig = Json.write(p`${wd}/AppHostPatcher.runtimeconfig.json`, {
+        runtimeOptions: {
+            tfm: qualifier.targetFramework,
+            framework: {
+                name: framework.runtimeFrameworkName,
+                version: framework.runtimeConfigVersion,
             },
-        }, '"');
-        executeArgs = Frameworks.Helpers.wrapInDotNetExeForCurrentOs(qualifier.targetFramework, executeArgs);
-        executeArgs = executeArgs.merge<Transformer.ExecuteArguments>({
-            arguments: [
-                Cmd.argument("exec"),
-                Cmd.option("--runtimeconfig ", Artifact.input(runtimeConfig)),
-            ].prependWhenMerged(),
-        });
-    }
+        },
+    }, '"');
+    executeArgs = Frameworks.Helpers.wrapInDotNetExeForCurrentOs(qualifier.targetFramework, executeArgs);
+    executeArgs = executeArgs.merge<Transformer.ExecuteArguments>({
+        arguments: [
+            Cmd.argument("exec"),
+            Cmd.option("--runtimeconfig ", Artifact.input(runtimeConfig)),
+        ].prependWhenMerged(),
+    });
 
     const result = Transformer.execute(executeArgs);
 

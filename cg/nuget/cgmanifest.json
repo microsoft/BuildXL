@@ -194,15 +194,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "BuildXL.Tools.AppHostPatcher",
-          "Version": "2.0.0"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "BuildXL.Tools.Ninjson",
           "Version": "1.11.6"
         }

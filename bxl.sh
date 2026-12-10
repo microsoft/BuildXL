@@ -547,9 +547,10 @@ function setAuthenticationTokenInNpmrc() {
     credProviderOutput=$($credProviderPath -U https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json -C -F Json)
 
     # output is in the format '{"Username":"VssSessionToken","Password":"token"}'
-    token=$(echo $credProviderOutput | sed -E -e 's/.*\{"Username":"[a-zA-Z0-9]*","Password":"([a-zA-Z0-9]*)"\}.*/\1/')
+    # The token may be a JWT (containing '.', '-', '_'), so match anything up to the closing quote
+    token=$(echo "$credProviderOutput" | sed -n -E 's/.*"Password":"([^"]*)".*/\1/p')
     lkgCredProviderOutput=$($credProviderPath -U https://pkgs.dev.azure.com/1essharedassets/_packaging/BuildXL/nuget/v3/index.json -C -F Json)
-    lkgToken=$(echo $lkgCredProviderOutput | sed -E -e 's/.*\{"Username":"[a-zA-Z0-9]*","Password":"([a-zA-Z0-9]*)"\}.*/\1/')
+    lkgToken=$(echo "$lkgCredProviderOutput" | sed -n -E 's/.*"Password":"([^"]*)".*/\1/p')
     b64token=$(echo -ne "$token" | base64 -w 0)
 
     # Download resolver pips do not read .npmrc. Pass the same cached token through the

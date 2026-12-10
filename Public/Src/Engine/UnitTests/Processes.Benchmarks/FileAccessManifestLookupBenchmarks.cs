@@ -16,7 +16,7 @@ namespace Test.BuildXL.Processes.Benchmarks
 {
     /// <summary>
     /// Measures the serialized FAM fragment and indexed lookup paths, including the cost to build the index.
-    /// Run with: bxl Test.BuildXL.Processes.Benchmarks.dsc /p:[Sdk.BuildXL]runBenchmarks=1 /q:ReleaseNet8 /server-
+    /// Run with: bxl Test.BuildXL.Processes.Benchmarks.dsc /p:[Sdk.BuildXL]runBenchmarks=1 /q:ReleaseNet10 /server-
     /// </summary>
     public sealed class FileAccessManifestLookupBenchmarks
     {

@@ -130,7 +130,7 @@ function parseArgs() {
         --vs)
             arg_Positional+=(
                 "/vs"
-                "/vsTargetFramework:net8.0"
+                "/vsTargetFramework:net10.0"
                 "/vsTargetFramework:net9.0"
                 "/vsTargetFramework:netstandard2.0"
                 "/vsTargetFramework:netstandard2.1")

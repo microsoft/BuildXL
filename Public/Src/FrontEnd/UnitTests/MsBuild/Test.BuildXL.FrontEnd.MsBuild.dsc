@@ -8,7 +8,7 @@ import * as XUnitV3 from "Sdk.Managed.Testing.XUnitV3";
 
 namespace Test.MsBuild {
     // The MSBuild integration tests require sandboxed process execution, which is not supported on macOS.
-    export declare const qualifier : BuildXLSdk.Net8PlusQualifierWithoutMacOS;
+    export declare const qualifier : BuildXLSdk.DefaultQualifierWithoutMacOS;
 
     @@public
     export const dll = BuildXLSdk.test({

@@ -1,6 +1,6 @@
 # Mostly Copilot generated. Excuse the quirks..
 #
-# This script queries the .NET 8.0, 9.0, and 10.0 download pages to determine the latest runtime version,
+# This script queries the .NET 8.0 (host packages only), 9.0, and 10.0 download pages to determine the latest runtime version,
 # updates the constants in config.nuget.aspNetCore.dsc and config.nuget.dotnetcore.dsc,
 # and updates download URLs in config.dsc using the official release metadata.
 
@@ -47,7 +47,7 @@ function Get-DirectDownloadUrl {
     return $directUrl
 }
 
-# URLs for .NET 8.0, 9.0, and 10.0 download pages
+# URLs for .NET 8.0, 9.0, and 10.0 download pages. .NET 8.0 is only used for the host packages pinned to core80Version.
 $dotnet8Url = "https://dotnet.microsoft.com/en-us/download/dotnet/8.0"
 $dotnet9Url = "https://dotnet.microsoft.com/en-us/download/dotnet/9.0"
 $dotnet10Url = "https://dotnet.microsoft.com/en-us/download/dotnet/10.0"
@@ -71,8 +71,6 @@ Write-Host "Updating NuGet config file: $NugetFile"
 $updatedContent = (Get-Content $NugetFile -Raw) |
     ForEach-Object {
         $_ -replace 'const\s+aspVersion\s*=\s*".*?"', "const aspVersion = `"$latestDotnet10`"" `
-           -replace 'const\s+asp8RefVersion\s*=\s*".*?"', "const asp8RefVersion = `"$latestDotnet8`"" `
-           -replace 'const\s+asp8RuntimeVersion\s*=\s*".*?"', "const asp8RuntimeVersion = `"$latestDotnet8`"" `
            -replace 'const\s+asp9RefVersion\s*=\s*".*?"', "const asp9RefVersion = `"$latestDotnet9`"" `
            -replace 'const\s+asp9RuntimeVersion\s*=\s*".*?"', "const asp9RuntimeVersion = `"$latestDotnet9`"" `
            -replace 'const\s+asp10RefVersion\s*=\s*".*?"', "const asp10RefVersion = `"$latestDotnet10`"" `
@@ -98,7 +96,7 @@ Write-Host "Updating config file: $ConfigFile"
 
 $osList = @("windows-x64", "macos-x64", "macos-arm64", "linux-x64")
 
-foreach ($latestDotnet in @($latestDotnet10, $latestDotnet9, $latestDotnet8))
+foreach ($latestDotnet in @($latestDotnet10, $latestDotnet9))
 {
     foreach ($os in $osList)
     {

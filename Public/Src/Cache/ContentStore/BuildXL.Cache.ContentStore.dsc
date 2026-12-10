@@ -265,7 +265,7 @@ namespace Default {
 
 // TODO: Merge into Default.deployment when all of CloudStore builds on DotNetCore
 namespace DotNetCore {
-    export declare const qualifier: BuildXLSdk.Net8PlusQualifier;
+    export declare const qualifier: BuildXLSdk.DefaultQualifier;
 
     @@public
     export const deployment: Deployment.NestedDefinition =

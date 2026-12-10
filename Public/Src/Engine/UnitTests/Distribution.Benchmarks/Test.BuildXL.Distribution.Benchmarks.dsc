@@ -4,7 +4,7 @@
 import * as XUnitV3 from "Sdk.Managed.Testing.XUnitV3";
 
 namespace Distribution.Benchmarks {
-    export declare const qualifier: BuildXLSdk.Net8PlusQualifier;
+    export declare const qualifier: BuildXLSdk.DefaultQualifier;
 
     // Compile in normal builds, but run only when explicitly requested.
     const runBenchmarks = Environment.getFlag("[Sdk.BuildXL]runBenchmarks");

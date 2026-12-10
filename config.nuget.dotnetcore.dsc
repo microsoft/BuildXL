@@ -31,35 +31,9 @@ export const pkgs = [
 
     { id: "Microsoft.NETCore.DotNetAppHost", version: core80Version },
 
-    // .NET 8
-
-    // .NET Core 8.0 Dependencies
-    { id: "Microsoft.NETCore.App.Ref", version: core80Version, alias: "Microsoft.NETCore.App.Ref80",
-        // This dll has a partial copy of System.Text.Json which causes collisions with real System.Text.Json
-        filesToExclude: [r`analyzers/dotnet/cs/System.Text.Json.SourceGeneration.dll`] },
-
-    // .NET Core win-x64 runtime deps
-    { id: "Microsoft.NETCore.App.Host.win-x64", version: core80Version, osSkip: [ "macOS", "unix" ], alias: "Microsoft.NETCore.App.Host.win-x64.8.0" },
-    { id: "Microsoft.NETCore.App.Runtime.win-x64", version: core80Version, osSkip: [ "macOS", "unix" ], alias: "Microsoft.NETCore.App.Runtime.win-x64.8.0" },
-
-    // .NET Core osx-x64 runtime deps
-    { id: "Microsoft.NETCore.App.Host.osx-x64", version: core80Version, alias: "Microsoft.NETCore.App.Host.osx-x64.8.0" },
-    { id: "Microsoft.NETCore.App.Runtime.osx-x64", version: core80Version, alias: "Microsoft.NETCore.App.Runtime.osx-x64.8.0"},
-
-    // .NET Core osx-arm64 runtime deps
-    { id: "Microsoft.NETCore.App.Host.osx-arm64", version: core80Version, alias: "Microsoft.NETCore.App.Host.osx-arm64.8.0" },
-    { id: "Microsoft.NETCore.App.Runtime.osx-arm64", version: core80Version, alias: "Microsoft.NETCore.App.Runtime.osx-arm64.8.0"},
-
-
-    // .NET Core linux-x64 runtime deps
-    { id: "Microsoft.NETCore.App.Runtime.linux-x64", version: core80Version, alias: "Microsoft.NETCore.App.Runtime.linux-x64.8.0" },
-    { id: "Microsoft.NETCore.App.Host.linux-x64", version: core80Version, alias: "Microsoft.NETCore.App.Host.linux-x64.8.0" },
-
-
     // .NET 9
     // Note: Microsoft.NETCore.DotNetHostResolver packages are out of sync with the rest of the packages. For now we are using
-    // the latest version we can. If version core90Version packages became available, we should use them instead. In such a case,
-    // we should also but preserve core80Version packages for .Net 8.
+    // the latest version we can (core80Version). If version core90Version packages became available, we should use them instead.
     // CODESYNC: Public\Sdk\Public\Managed\Frameworks\net9\net9.0.dsc
 
     // .NET Core 9.0 Dependencies

@@ -64,7 +64,6 @@ function getSymstoreX64Libs() : File[] {
     
     switch (qualifier.targetFramework)
     {
-        case "net8.0":
         case "net9.0":
         case "net10.0":
         case "net11.0":

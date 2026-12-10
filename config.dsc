@@ -421,7 +421,6 @@ config({
         importFile(f`config.microsoftInternal.dsc`).resolver,
 
         // .NET Runtimes.
-        { kind: "SourceResolver", modules: [f`Public\Sdk\SelfHost\Libraries\Dotnet-Runtime-8-External\module.config.dsc`] },
         { kind: "SourceResolver", modules: [f`Public\Sdk\SelfHost\Libraries\Dotnet-Runtime-9-External\module.config.dsc`] },
         { kind: "SourceResolver", modules: [f`Public\Sdk\SelfHost\Libraries\Dotnet-Runtime-10-External\module.config.dsc`] },
         { kind: "SourceResolver", modules: [f`Public\Sdk\SelfHost\Libraries\Dotnet-Runtime-11-External\module.config.dsc`] },
@@ -528,36 +527,6 @@ config({
                     requiredFiles: [r`dotnet`],
                 },
 
-                // DotNet Core Runtime 8.0.34
-                {
-                    moduleName: "DotNet-Runtime.win-x64.8.0", 
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/8.0.34/dotnet-runtime-8.0.34-win-x64.zip",
-                    hash: "VSO0:46B0CDF7F1F5D2540360D6F6CDD5248A1579C3DFBA9383E71E31D244D43868FF00",
-                    archiveType: "zip",
-                    requiredFiles: [r`dotnet.exe`],
-                },
-                {
-                    moduleName: "DotNet-Runtime.osx-x64.8.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/8.0.34/dotnet-runtime-8.0.34-osx-x64.tar.gz",
-                    hash: "VSO0:B37493523B0182B63D83361DB622B72672760CF4A5EC755285E5A9C64AD644DD00",
-                    archiveType: "tgz",
-                    requiredFiles: [r`dotnet`],
-                },
-                {
-                    moduleName: "DotNet-Runtime.osx-arm64.8.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/8.0.34/dotnet-runtime-8.0.34-osx-arm64.tar.gz",
-                    hash: "VSO0:E5DFCCAD2C023026F16FAC1392DAB98A5D9D74C91A0074B22125FA8DADBE16EE00",
-                    archiveType: "tgz",
-                    requiredFiles: [r`dotnet`],
-                },
-                {
-                    moduleName: "DotNet-Runtime.linux-x64.8.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/8.0.34/dotnet-runtime-8.0.34-linux-x64.tar.gz",
-                    hash: "VSO0:DEF07FDE31B6FD73789A2E68E0275E087058E4D417A6867A0C48AE7CE4EB36E200",
-                    archiveType: "tgz",
-                    requiredFiles: [r`dotnet`],
-                },
-
                 // NodeJs
                 {
                     moduleName: "NodeJs.win-x64",
@@ -659,11 +628,6 @@ config({
                 targetFramework: "net9.0",
                 targetRuntime: "win-x64",
             },
-            DebugNet8: {
-                configuration: "debug",
-                targetFramework: "net8.0",
-                targetRuntime: "win-x64",
-            },
             DebugNet10: {
                 configuration: "debug",
                 targetFramework: "net10.0",
@@ -682,11 +646,6 @@ config({
             DebugDotNetCoreMacNet9: {
                 configuration: "debug",
                 targetFramework: "net9.0",
-                targetRuntime: "osx-x64",
-            },
-            DebugDotNetCoreMacNet8: {
-                configuration: "debug",
-                targetFramework: "net8.0",
                 targetRuntime: "osx-x64",
             },
             DebugDotNetCoreMacNet10: {
@@ -719,11 +678,6 @@ config({
                 targetFramework: "net9.0",
                 targetRuntime: "linux-x64",
             },
-            DebugLinuxNet8: {
-                configuration: "debug",
-                targetFramework: "net8.0",
-                targetRuntime: "linux-x64",
-            },
             DebugLinuxNet10: {
                 configuration: "debug",
                 targetFramework: "net10.0",
@@ -750,11 +704,6 @@ config({
                 targetFramework: "net9.0",
                 targetRuntime: "win-x64",
             },
-            ReleaseNet8: {
-                configuration: "release",
-                targetFramework: "net8.0",
-                targetRuntime: "win-x64",
-            },
             ReleaseNet10: {
                 configuration: "release",
                 targetFramework: "net10.0",
@@ -773,11 +722,6 @@ config({
             ReleaseDotNetCoreMacNet9: {
                 configuration: "release",
                 targetFramework: "net9.0",
-                targetRuntime: "osx-x64",
-            },
-            ReleaseDotNetCoreMacNet8: {
-                configuration: "release",
-                targetFramework: "net8.0",
                 targetRuntime: "osx-x64",
             },
             ReleaseDotNetCoreMacNet10: {
@@ -808,11 +752,6 @@ config({
             ReleaseLinuxNet9: {
                 configuration: "release",
                 targetFramework: "net9.0",
-                targetRuntime: "linux-x64",
-            },
-            ReleaseLinuxNet8: {
-                configuration: "release",
-                targetFramework: "net8.0",
                 targetRuntime: "linux-x64",
             },
             ReleaseLinuxNet10: {

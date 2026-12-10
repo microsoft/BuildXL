@@ -45,14 +45,14 @@ validation; if the notes cannot be accessed, report that gap explicitly.
 Review the constants changed by the helper and manually update the remaining package pins and framework configuration:
 
 ### `config.nuget.dotnetcore.dsc`
-- `core80Version` constant (e.g., `"8.0.26"` → `"8.0.27"`)
+- `core80Version` constant (e.g., `"8.0.26"` → `"8.0.27"`); it only pins the DotNetHostResolver, DotNetHostPolicy, and DotNetAppHost packages used by net9.0+
 - `core90Version` constant (e.g., `"9.0.15"` → `"9.0.16"`)
 - `core100Version` constant (e.g., `"10.0.8"` → `"10.0.9"`)
 - Hardcoded version strings for `System.Formats.Asn1`, `System.Text.Json`, and `System.Collections.Immutable`
 - Update the comment referencing the latest HostResolver/HostPolicy 8.0.x version
 
 ### `config.nuget.aspNetCore.dsc`
-- `aspVersion`, `asp8RefVersion`, `asp8RuntimeVersion`, `asp9RefVersion`, `asp9RuntimeVersion`, `asp10RefVersion`, `asp10RuntimeVersion`
+- `aspVersion`, `asp9RefVersion`, `asp9RuntimeVersion`, `asp10RefVersion`, `asp10RuntimeVersion`
 
 ### `config.dsc`
 - Serviced pins: `System.Diagnostics.DiagnosticSource`, `System.Reflection.Metadata`, `System.Formats.Nrbf`, `System.Threading.Tasks.Dataflow`, `System.IO.Hashing`, `Microsoft.Bcl.AsyncInterfaces`, `System.Threading.Channels`, `System.Security.Cryptography.Xml`, `System.Text.Encodings.Web`, `System.Security.Cryptography.Pkcs`, `Microsoft.Bcl.Cryptography`, `System.Reflection.MetadataLoadContext`, `System.Resources.Extensions`, `System.IO.Pipelines`, `System.CodeDom`, `System.Text.Encoding.CodePages`, and `Microsoft.Extensions.Logging.Abstractions`
@@ -60,9 +60,6 @@ Review the constants changed by the helper and manually update the remaining pac
 - **Do NOT change** packages with the `ForVBCS` alias — those stay at their pinned older versions intentionally.
 
 Check the published versions of supporting packages separately; they do not necessarily publish every runtime patch. Keep each changed package and its corresponding redirect aligned, and do not upgrade unrelated packages.
-
-### `Public/Sdk/Public/Managed/Frameworks/net8/net8.0.dsc`
-- `runtimeConfigVersion` (e.g., `"8.0.26"` → `"8.0.27"`)
 
 ### `Public/Sdk/Public/Managed/Frameworks/net9/net9.0.dsc`
 - `runtimeConfigVersion` (e.g., `"9.0.15"` → `"9.0.16"`)
@@ -96,13 +93,12 @@ This is the **custom MSBuild config for net472 tests**. Keep its metadata/resour
 
 ## Step 4: Update Download resolver runtime URLs and hashes
 
-The `config.dsc` file contains Download resolver entries for standalone .NET runtimes (used for Linux builds and certain test scenarios). Update the URLs and content hashes for all **12 entries** (four platforms × three versions):
+The `config.dsc` file contains Download resolver entries for standalone .NET runtimes (used for Linux builds and certain test scenarios). Update the URLs and content hashes for all **8 entries** (four platforms × two versions):
 
 ### Update URLs
 The helper updates the version in each runtime URL:
 - `DotNet-Runtime.win-x64.10.0`, `DotNet-Runtime.osx-x64.10.0`, `DotNet-Runtime.osx-arm64.10.0`, `DotNet-Runtime.linux-x64.10.0`
 - `DotNet-Runtime.win-x64.9.0`, `DotNet-Runtime.osx-x64.9.0`, `DotNet-Runtime.osx-arm64.9.0`, `DotNet-Runtime.linux-x64.9.0`
-- `DotNet-Runtime.win-x64.8.0`, `DotNet-Runtime.osx-x64.8.0`, `DotNet-Runtime.osx-arm64.8.0`, `DotNet-Runtime.linux-x64.8.0`
 
 Also update the comment line above each group (e.g., `// DotNet Core Runtime 10.0.8` → `// DotNet Core Runtime 10.0.9`).
 
@@ -121,7 +117,7 @@ The error output will show lines like:
 Invalid content for url '...dotnet-runtime-10.0.9-win-x64.zip'. The content hash was expected to be: 'VSO0:OLD_HASH' but the downloaded files hash was 'VSO0:NEW_HASH'.
 ```
 
-Match each URL to its `config.dsc` entry and manually copy the `NEW_HASH` into that entry's `hash:` field. Check all 12 entries; unchanged archives need no new hash.
+Match each URL to its `config.dsc` entry and manually copy the `NEW_HASH` into that entry's `hash:` field. Check all 8 entries; unchanged archives need no new hash.
 
 After updating the reported hashes, verify with:
 ```powershell

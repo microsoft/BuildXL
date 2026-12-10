@@ -4,7 +4,7 @@
 import * as XUnitV3 from "Sdk.Managed.Testing.XUnitV3";
 
 namespace Benchmarks {
-    export declare const qualifier: BuildXLSdk.Net8PlusQualifier;
+    export declare const qualifier: BuildXLSdk.DefaultQualifier;
 
     // Benchmarks use xUnit as a manual runner but must not be scheduled by automation unless explicitly enabled.
     const runBenchmarks = Environment.getFlag("[Sdk.BuildXL]runBenchmarks");

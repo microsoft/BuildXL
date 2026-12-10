@@ -26,7 +26,7 @@ See the [Developer Guide](DeveloperGuide.md#macos) for setup and bootstrap instr
 
 Search the repository for these patterns when reviewing or updating macOS support:
 
-- `BuildXLSdk.AllSupportedQualifiersWithoutMacOS`, `BuildXLSdk.Net8PlusQualifierWithoutMacOS`, and `BuildXLSdk.Net10QualifierWithoutMacOS` exclude macOS during DScript evaluation. `BuildXLSdk.DefaultQualifierWithoutMacOSArm64`, `BuildXLSdk.DefaultQualifierWithNet472WithoutMacOSArm64`, and `BuildXLSdk.AllSupportedQualifiersWithoutMacOSArm64` exclude only Apple Silicon.
+- `BuildXLSdk.AllSupportedQualifiersWithoutMacOS`, `BuildXLSdk.DefaultQualifierWithoutMacOS`, and `BuildXLSdk.Net10QualifierWithoutMacOS` exclude macOS during DScript evaluation. `BuildXLSdk.DefaultQualifierWithoutMacOSArm64`, `BuildXLSdk.DefaultQualifierWithNet472WithoutMacOSArm64`, and `BuildXLSdk.AllSupportedQualifiersWithoutMacOSArm64` exclude only Apple Silicon.
 - `Context.getCurrentHost().os === "macOS"` and `OperatingSystemHelper.IsMacOS` select host-specific build or runtime behavior.
 - `TestClassIfSupported`, `FactIfSupported`, and `TheoryIfSupported` skip tests whose declared requirements are unavailable on the current platform.
 - `macos-missing` comments mark localized workarounds for functionality that is not currently implemented. Include a short reason after the marker so repository searches remain actionable.

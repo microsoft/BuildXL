@@ -6,7 +6,7 @@ import {Transformer} from "Sdk.Transformers";
 import * as XUnitV3 from "Sdk.Managed.Testing.XUnitV3";
 
 namespace Core {
-    export declare const qualifier: BuildXLSdk.Net8PlusQualifier;
+    export declare const qualifier: BuildXLSdk.DefaultQualifier;
 
     @@public
     export const dll = BuildXLSdk.test({

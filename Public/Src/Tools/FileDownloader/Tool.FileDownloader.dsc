@@ -11,7 +11,7 @@ import * as Shared from "Sdk.Managed.Shared";
 
 namespace FileDownloader {
 
-    export declare const qualifier: BuildXLSdk.Net8PlusQualifier;
+    export declare const qualifier: BuildXLSdk.DefaultQualifier;
     
     @@public
     export const downloader = BuildXLSdk.executable({

@@ -6,7 +6,7 @@ import * as BuildXLSdk from "Sdk.BuildXL";
 
 namespace Test.Ninja {
     // The Ninja integration tests require sandboxing and a macOS-specific Ninja tool package.
-    export declare const qualifier : BuildXLSdk.Net8PlusQualifierWithoutMacOS;
+    export declare const qualifier : BuildXLSdk.DefaultQualifierWithoutMacOS;
 
     @@public
     export const dll = BuildXLSdk.test({

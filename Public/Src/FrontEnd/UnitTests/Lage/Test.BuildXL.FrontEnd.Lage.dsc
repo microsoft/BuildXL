@@ -8,7 +8,7 @@ import {Node} from "Sdk.NodeJs";
 import {Transformer} from "Sdk.Transformers";
 
 namespace Test.Lage {
-    export declare const qualifier: BuildXLSdk.Net8PlusQualifierWithoutMacOS;
+    export declare const qualifier: BuildXLSdk.DefaultQualifierWithoutMacOS;
     
     // Running for internal only
     const isRunningOnSupportedSystem = 

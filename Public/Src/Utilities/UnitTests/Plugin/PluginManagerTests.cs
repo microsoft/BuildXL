@@ -131,7 +131,7 @@ namespace Test.BuildXL.Plugin
                 {
                     try
                     {
-                        using (var pluginServer = new MockPluginServer(m_port, new MockLogger(), useGrpcDotNet: OperatingSystemHelper.IsMacOS))
+                        using (var pluginServer = new MockPluginServer(m_port, new MockLogger()))
                         {
                             pluginServer.Start();
 

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Ipc.Common;
+using BuildXL.Ipc.Common.Connectivity;
 using BuildXL.Ipc.Interfaces;
 using BuildXL.Ipc.MultiplexingSocketBasedIpc;
 using BuildXL.Ipc.SocketBasedIpc;
@@ -312,6 +313,21 @@ namespace Test.BuildXL.Ipc
             XAssert.AreNotEqual(moniker.GetHashCode(), differentMoniker.GetHashCode());
 
         }
+
+#if NET6_0_OR_GREATER
+        [Fact]
+        public void TestGrpcServerWithoutConnectionStringReportsBoundPort()
+        {
+            IIpcProvider provider = new GrpcIpcProvider();
+            using (var server = provider.GetServer(new ServerConfig()))
+            {
+                server.Start(EchoingExecutor);
+                Assert.NotEqual(0, TcpIpConnectivity.ParsePortNumber(server.ConnectionString.GetAwaiter().GetResult()));
+                server.RequestStop();
+                WaitServerDone(server);
+            }
+        }
+#endif
 
         public static IEnumerable<object[]> ProvidersData()
         {

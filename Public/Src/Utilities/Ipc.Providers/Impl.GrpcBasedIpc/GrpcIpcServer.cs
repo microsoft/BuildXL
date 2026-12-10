@@ -17,7 +17,9 @@ using BuildXL.Utilities.Core.Tasks;
 using Grpc.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -32,7 +34,6 @@ namespace BuildXL.Ipc.GrpcBasedIpc
     internal sealed class GrpcIpcServer : IpcServer.IpcServerBase, IServer
     {
         private IIpcOperationExecutor m_executor;
-        private Server m_grpcCoreServer;
         private IHost m_grpcDotNetServer;
         private readonly int m_port;
         private int m_lastOperationId = -1;
@@ -49,8 +50,6 @@ namespace BuildXL.Ipc.GrpcBasedIpc
         }
 
         public IServerConfig Config { get; }
-
-        private bool UseGrpcDotNet => Config is ServerConfig { UseGrpcDotNet: true };
 
         public Task<string> ConnectionString => m_connectionString.Task;
 
@@ -108,7 +107,7 @@ namespace BuildXL.Ipc.GrpcBasedIpc
         void IDisposable.Dispose()
         {
             Logger.Verbose("Disposing...");
-            if ((m_grpcCoreServer is not null || m_grpcDotNetServer is not null) && !Completion.IsCompleted)
+            if (m_grpcDotNetServer is not null && !Completion.IsCompleted)
             {
                 throw new IpcException(IpcException.IpcExceptionKind.DisposeBeforeCompletion);
             }
@@ -125,14 +124,10 @@ namespace BuildXL.Ipc.GrpcBasedIpc
             try
             {
                 Logger.Verbose("[GrpcIpcServer] Stopping....");
-                if (UseGrpcDotNet && m_grpcDotNetServer is not null)
+                if (m_grpcDotNetServer is not null)
                 {
                     await m_grpcDotNetServer.StopAsync();
                     m_grpcDotNetServer.Dispose();
-                }
-                else if (m_grpcCoreServer is not null)
-                {
-                    await m_grpcCoreServer.ShutdownAsync();
                 }
             }
             catch (InvalidOperationException)
@@ -158,24 +153,15 @@ namespace BuildXL.Ipc.GrpcBasedIpc
             }
 
             m_executor = executor;
-            if (!UseGrpcDotNet)
-            {
-                var serviceDefinition = IpcServer.BindService(this);
-                var channelOptions = new[]
+            m_grpcDotNetServer = Host.CreateDefaultBuilder()
+                .ConfigureAppConfiguration((context, config) =>
                 {
-                    new ChannelOption(ChannelOptions.MaxSendMessageLength, -1),
-                    new ChannelOption(ChannelOptions.MaxReceiveMessageLength, -1),
-                };
-
-                m_grpcCoreServer = new Server(channelOptions)
-                {
-                    Services = { serviceDefinition },
-                    Ports = { new ServerPort(IPAddress.Loopback.ToString(), m_port, ServerCredentials.Insecure) },
-                };
-            }
-            else
-            {
-                m_grpcDotNetServer = Host.CreateDefaultBuilder()
+                    // Disable reloadOnChange for file-based configuration sources to avoid potential deadlocks
+                    foreach (var source in config.Sources.OfType<FileConfigurationSource>())
+                    {
+                        source.ReloadOnChange = false;
+                    }
+                })
                 .ConfigureWebHostDefaults(webBuilder =>
                 {
                     webBuilder.ConfigureLogging(logging => logging.ClearProviders());
@@ -200,26 +186,27 @@ namespace BuildXL.Ipc.GrpcBasedIpc
                     });
                 })
                 .Build();
-            }
 
             try
             {
-                if (UseGrpcDotNet)
-                {
-                    m_grpcDotNetServer.StartAsync().GetAwaiter().GetResult();
-                    m_connectionString.TrySetResult(m_port.ToString());
-                }
-                else
-                {
-                    m_grpcCoreServer.Start();
-                    m_connectionString.TrySetResult(m_grpcCoreServer.Ports.Single().BoundPort.ToString());
-                }
+                m_grpcDotNetServer.StartAsync().GetAwaiter().GetResult();
+                m_connectionString.TrySetResult(GetBoundPort().ToString());
             }
             catch (IOException e)
             {
                 m_connectionString.TrySetException(e);
                 throw;
             }
+        }
+
+        // Kestrel picks the port when asked to listen on port 0, so read back the actual one.
+        private int GetBoundPort()
+        {
+            var address = m_grpcDotNetServer.Services
+                .GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()
+                .Features.Get<IServerAddressesFeature>()
+                .Addresses.Single();
+            return new Uri(address).Port;
         }
     }
 }

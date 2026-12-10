@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.ContractsLight;
 using System.Net;
 using System.Threading.Tasks;
 using BuildXL.Plugin.Grpc;
@@ -11,14 +10,12 @@ using BuildXL.Utilities.Core.Tasks;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
 using GrpcLogger = Grpc.Core.Logging.ILogger;
-#if NET8_0_OR_GREATER
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-#endif
 
 namespace BuildXL.Plugin
 {
@@ -28,11 +25,7 @@ namespace BuildXL.Plugin
     /// </summary>
     public abstract class PluginServiceServer : PluginService.PluginServiceBase, IDisposable
     {
-#if NET8_0_OR_GREATER
         private IHost m_grpcDotNetServer;
-#endif
-        private readonly Server m_grpcCoreServer;
-        private readonly bool m_useGrpcDotNet;
 
         private readonly TaskSourceSlim<Unit> m_shutdownTask = TaskSourceSlim.Create<Unit>();
 
@@ -53,36 +46,19 @@ namespace BuildXL.Plugin
         /// </summary>
         /// <param name="port"></param>
         /// <param name="logger"></param>
-        /// <param name="useGrpcDotNet">Whether to host the service with gRPC.NET instead of gRPC Core.</param>
-        public PluginServiceServer(int port, GrpcLogger logger, bool useGrpcDotNet = false)
+        public PluginServiceServer(int port, GrpcLogger logger)
         {
             Port = port;
             Logger = logger;
-            m_useGrpcDotNet = useGrpcDotNet;
 
             Interceptor = new PluginGrpcInterceptor(Logger);
-
-#if !NET8_0_OR_GREATER
-            Contract.Requires(!useGrpcDotNet, "gRPC.NET requires .NET 8 or newer.");
-#endif
-            if (!useGrpcDotNet)
-            {
-                m_grpcCoreServer = new Server(GrpcPluginSettings.GetChannelOptions())
-                {
-                    Services = { PluginService.BindService(this).Intercept(Interceptor) },
-                    Ports = { new ServerPort(IPAddress.Loopback.ToString(), Port, ServerCredentials.Insecure) },
-                };
-            }
         }
 
         /// <nodoc />
         public void Start()
         {
             Logger.Info("Server started");
-#if NET8_0_OR_GREATER
-            if (m_useGrpcDotNet)
-            {
-                m_grpcDotNetServer = Host.CreateDefaultBuilder()
+            m_grpcDotNetServer = Host.CreateDefaultBuilder()
                 .ConfigureWebHostDefaults(webBuilder =>
                 {
                     webBuilder.ConfigureLogging(logging => logging.ClearProviders());
@@ -109,11 +85,7 @@ namespace BuildXL.Plugin
                     });
                 })
                     .Build();
-                m_grpcDotNetServer.StartAsync().GetAwaiter().GetResult();
-                return;
-            }
-#endif
-            m_grpcCoreServer.Start();
+            m_grpcDotNetServer.StartAsync().GetAwaiter().GetResult();
         }
 
         /// <nodoc />
@@ -127,15 +99,8 @@ namespace BuildXL.Plugin
         public void Dispose()
         {
             Logger.Info("Server Shutdown");
-#if NET8_0_OR_GREATER
-            if (m_useGrpcDotNet)
-            {
-                m_grpcDotNetServer?.StopAsync().GetAwaiter().GetResult();
-                m_grpcDotNetServer?.Dispose();
-                return;
-            }
-#endif
-            m_grpcCoreServer.ShutdownAsync().Wait();
+            m_grpcDotNetServer?.StopAsync().GetAwaiter().GetResult();
+            m_grpcDotNetServer?.Dispose();
         }
 
         /// <nodoc />

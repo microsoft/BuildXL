@@ -56,8 +56,9 @@ export namespace DropDaemon {
             "Test.Tool.DropDaemon",
         ],
         // Keep the pinned JSON packages, including Pipelines when the selected JSON asset requires its package.
+        // Except on net11, where ASP.NET Core 11 needs the runtime's newer JSON.
         deploymentOptions: {
-            ignoredSelfContainedRuntimeFilenames: [
+            ignoredSelfContainedRuntimeFilenames: qualifier.targetFramework === "net11.0" ? [] : [
                 a`System.Text.Encodings.Web.dll`,
                 a`System.Text.Json.dll`,
                 ...addIf(importFrom("System.Text.Json").pkg.dependencies.some(p => p === importFrom("System.IO.Pipelines").pkg),

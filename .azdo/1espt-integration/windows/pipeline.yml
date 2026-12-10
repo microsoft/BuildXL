@@ -27,6 +27,12 @@ extends:
       sourceAnalysisPool:
         name: Windows-SDL-Agents
         os: windows
+      componentDetection:
+        enabled: false
+        justificationForDisabling: "This pipeline is a canary for the 1ES Pipeline Templates and does not publish binaries. BuildXL dependency scanning runs in the dedicated validation and release pipelines."
+      componentgovernance:
+        enabled: false
+        justificationForDisabling: "This pipeline is a canary for the 1ES Pipeline Templates and does not publish binaries. Component governance scanning runs in the dedicated validation and release pipelines."
       codeql:
         compiled:
           enabled: false

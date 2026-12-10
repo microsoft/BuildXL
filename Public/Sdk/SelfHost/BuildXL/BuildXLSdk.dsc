@@ -610,8 +610,8 @@ export function cacheBindingRedirects() : Managed.AssemblyBindingRedirect[] {
                 name: "Microsoft.Bcl.AsyncInterfaces",
                 publicKeyToken: "cc7b13ffcd2ddd51",
                 culture: "neutral",
-                oldVersion: "0.0.0.0-10.0.0.15",
-                newVersion: "10.0.0.15", // Corresponds to: { id: "Microsoft.Bcl.AsyncInterfaces", version: "10.0.15" },
+                oldVersion: "0.0.0.0-10.0.0.16",
+                newVersion: "10.0.0.16", // Corresponds to: { id: "Microsoft.Bcl.AsyncInterfaces", version: "10.0.16" },
             },
             {
                 name: "System.Threading.Tasks.Extensions", // Version=4.2.0.1, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51

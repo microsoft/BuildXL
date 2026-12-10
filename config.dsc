@@ -79,7 +79,7 @@ config({
 
                 { id: "Microsoft.NETFramework.ReferenceAssemblies.net472", version: "1.0.0" },
 
-                { id: "System.Diagnostics.DiagnosticSource", version: "10.0.14" },
+                { id: "System.Diagnostics.DiagnosticSource", version: "10.0.16" },
 
                 // Roslyn
                 // The old compiler used by integration tests only.
@@ -140,13 +140,13 @@ config({
                 { id: "Newtonsoft.Json", version: "13.0.4" },
                 // Transitive dependency of Microsoft.AspNet.WebApi.Client
                 { id: "Newtonsoft.Json.Bson", version: "1.0.1" },
-                { id: "System.Reflection.Metadata", version: "10.0.15" },
-                { id: "System.Formats.Nrbf", version: "10.0.15" },
+                { id: "System.Reflection.Metadata", version: "10.0.16" },
+                { id: "System.Formats.Nrbf", version: "10.0.16" },
                 // The VBCS logger is used by QuickBuild and runs in the context of old VS installations, so it cannot use a higher version
                 // Please do not upgrade this dll (or if you do, make sure this happens in coordination with the QuickBuild team)
                 { id: "System.Reflection.Metadata", version: "5.0.0", alias: "System.Reflection.Metadata.ForVBCS" },
 
-                { id: "System.Threading.Tasks.Dataflow", version: "10.0.15" },
+                { id: "System.Threading.Tasks.Dataflow", version: "10.0.16" },
                 // VBCSCompiler is used in CB against older versions of MSBuild that don't have binding redirects for the newer versions of System.Threading.Tasks.Dataflow.
                 { id: "System.Threading.Tasks.Dataflow", alias: "System.Threading.Tasks.Dataflow.ForVBCS", version: "8.0.0" },
 
@@ -267,7 +267,7 @@ config({
                 // CloudStore dependencies
                 // Transitive dependencies of Microsoft.Net.Http
                 { id: "Microsoft.Bcl", version: "1.1.10" },
-                { id: "Microsoft.Bcl.AsyncInterfaces", version: "10.0.15" },
+                { id: "Microsoft.Bcl.AsyncInterfaces", version: "10.0.16" },
 
                 { id: "Microsoft.Bcl.Build", version: "1.0.14" },
                 // Transitive dependency of System.Formats.Nrbf
@@ -288,9 +288,9 @@ config({
                 { id: "BuildXL.Azurite.Executables", version: "1.0.0-CI-20230614-171424" },
 
                 // Testing
-                { id: "System.Security.Cryptography.ProtectedData", version: "10.0.15" },
-                { id: "System.Configuration.ConfigurationManager", version: "10.0.15" },
-                { id: "System.Diagnostics.EventLog", version: "10.0.15" },
+                { id: "System.Security.Cryptography.ProtectedData", version: "10.0.16" },
+                { id: "System.Configuration.ConfigurationManager", version: "10.0.16" },
+                { id: "System.Diagnostics.EventLog", version: "10.0.16" },
 
                 // WARNING: FluentAssertions moved to a commercial license starting from V8.0.0
                 // NEVER EVER UPDATE THIS PACKAGE BEYOND V7
@@ -308,14 +308,14 @@ config({
                 { id: "Microsoft.ApplicationInsights.WindowsServer.TelemetryChannel", version: "2.22.0" },
                 { id: "Microsoft.Extensions.Caching.Memory", version: "1.0.0" },
                 { id: "Microsoft.Extensions.Caching.Abstractions", version: "1.0.0" },
-                { id: "System.Security.Cryptography.Xml", version: "10.0.15" },
-                { id: "System.Text.Encodings.Web", version: "10.0.15" },
+                { id: "System.Security.Cryptography.Xml", version: "10.0.16" },
+                { id: "System.Text.Encodings.Web", version: "10.0.16" },
                 { id: "System.Security.Permissions", version: "7.0.0" },
                 { id: "System.Windows.Extensions", version: "7.0.0" },
                 { id: "System.Drawing.Common", version: "7.0.0" },
                 { id: "Microsoft.Win32.SystemEvents", version: "7.0.0" },
-                { id: "System.Security.Cryptography.Pkcs", version: "10.0.15" },
-                { id: "Microsoft.Bcl.Cryptography", version: "10.0.15" },
+                { id: "System.Security.Cryptography.Pkcs", version: "10.0.16" },
+                { id: "Microsoft.Bcl.Cryptography", version: "10.0.16" },
 
                 { id: "ILRepack", version: "2.0.16" },
 
@@ -333,21 +333,21 @@ config({
                 { id: "Microsoft.Build.Framework", version: "18.9.6" },
                 { id: "Microsoft.NET.StringTools", version: "18.9.6" },
                 { id: "Microsoft.Build.Locator", version: "1.5.5" },
-                { id: "System.Reflection.MetadataLoadContext", version: "10.0.15"},
+                { id: "System.Reflection.MetadataLoadContext", version: "10.0.16"},
 
-                { id: "System.Resources.Extensions", version: "10.0.15",
+                { id: "System.Resources.Extensions", version: "10.0.16",
                     dependentPackageIdsToSkip: ["System.Memory"]},
 
                 // Buffers and Memory
                 { id: "System.Buffers", version: "4.6.1" }, /* Change Sync: BuildXLSdk.cacheBindingRedirects() */ // A different version, because StackExchange.Redis uses it.
                 { id: "System.Memory", version: "4.6.3" }, /* Change Sync: BuildXLSdk.cacheBindingRedirects() */
                 { id: "System.Runtime.CompilerServices.Unsafe", version: "6.1.2" }, /* Change Sync: BuildXLSdk.cacheBindingRedirects() */
-                { id: "System.IO.Pipelines", version: "10.0.15" },
+                { id: "System.IO.Pipelines", version: "10.0.16" },
                 { id: "System.Numerics.Vectors", version: "4.6.1" }, /* Change Sync: BuildXLSdk.cacheBindingRedirects() */
 
                 // Extra dependencies to make MSBuild work
                 { id: "Microsoft.VisualStudio.Setup.Configuration.Interop", version: "3.2.2146"},
-                { id: "System.CodeDom", version: "10.0.15"},
+                { id: "System.CodeDom", version: "10.0.16"},
                 { id: "System.Text.Encoding.CodePages", version: "9.0.23" },
 
                 // Used for MSBuild input/output prediction
@@ -369,7 +369,7 @@ config({
                 { id: "boost", version: "1.71.0.0" },
 
                 // Needed for SBOM Generation
-                { id: "Microsoft.Extensions.Logging.Abstractions", version: "10.0.14" },
+                { id: "Microsoft.Extensions.Logging.Abstractions", version: "10.0.16" },
                 { id: "packageurl-dotnet", version: "2.0.0" },
                 { id: "System.Reactive", version: "6.1.0" },
 
@@ -438,62 +438,62 @@ config({
                     archiveType: "tgz",
                 },
 
-                // DotNet Core Runtime 11.0.0
+                // DotNet Core Runtime 11.0.1
                 {
                     moduleName: "DotNet-Runtime.win-x64.11.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.0/dotnet-runtime-11.0.0-win-x64.zip",
-                    hash: "VSO0:0B2549BA0497FA206B32F4B7EC99BD05FA24B2E5ED0B4BE732EAB26A813D186900",
+                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-win-x64.zip",
+                    hash: "VSO0:B7CF8BAECB2004F6A360C31CD9914001C866BDFE707181CC0513C8D6D47DB4CE00",
                     archiveType: "zip",
                     requiredFiles: [r`dotnet.exe`],
                 },
                 {
                     moduleName: "DotNet-Runtime.osx-x64.11.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.0/dotnet-runtime-11.0.0-osx-x64.tar.gz",
-                    hash: "VSO0:A30BCE12CD0C42D19FEF633E971B734675425C962D653D40EF1C3D2816C0B5DF00",
+                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-osx-x64.tar.gz",
+                    hash: "VSO0:B4136A9240D4A13D2C79EA1BF40BD269EA12F521BEA298377F618ED9AE48BEEB00",
                     archiveType: "tgz",
                     requiredFiles: [r`dotnet`],
                 },
                 {
                     moduleName: "DotNet-Runtime.osx-arm64.11.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.0/dotnet-runtime-11.0.0-osx-arm64.tar.gz",
-                    hash: "VSO0:92E2FA49B60E0F34ED893389B07C2238F09790DAEBE28C31B1AB870D94247E6C00",
+                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-osx-arm64.tar.gz",
+                    hash: "VSO0:E0CF9692CD49B21D825FAE3EBDF4E3F4E95AF371CC1B661BFE0CC13459F5CBC200",
                     archiveType: "tgz",
                     requiredFiles: [r`dotnet`],
                 },
                 {
                     moduleName: "DotNet-Runtime.linux-x64.11.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.0/dotnet-runtime-11.0.0-linux-x64.tar.gz",
-                    hash: "VSO0:A892D613662D76848A3820EF5AFB54832D6537F097E65BEF56D4241C52A3368000",
+                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-linux-x64.tar.gz",
+                    hash: "VSO0:F7AC9197243AB30AE4916CA0EDB43522A0C9E8DE2323D719B747ED3FC80E395000",
                     archiveType: "tgz",
                     requiredFiles: [r`dotnet`],
                 },
 
-                // DotNet Core Runtime 10.0.15
+                // DotNet Core Runtime 10.0.16
                 {
                     moduleName: "DotNet-Runtime.win-x64.10.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.15/dotnet-runtime-10.0.15-win-x64.zip",
-                    hash: "VSO0:84EFE0380C74C08C869078E52B5FEA342A0C1C29CB2CFCB0A2AAA4829EDD374300",
+                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip",
+                    hash: "VSO0:2F1D831AFBBC3B1033754B6E36DEC50AD5C05F38395789B616D03E0F0469A4DA00",
                     archiveType: "zip",
                     requiredFiles: [r`dotnet.exe`],
                 },
                 {
                     moduleName: "DotNet-Runtime.osx-x64.10.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.15/dotnet-runtime-10.0.15-osx-x64.tar.gz",
-                    hash: "VSO0:3207A600DE22C8D113E1D4E314A78F5266E5F0A1E6BC9D854CAA047554B7C41200",
+                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-osx-x64.tar.gz",
+                    hash: "VSO0:2551D6ED5BFB1613D8A9CC91F5FA818A7E097A3C3AC514B1DA992E3CDB70656F00",
                     archiveType: "tgz",
                     requiredFiles: [r`dotnet`],
                 },
                 {
                     moduleName: "DotNet-Runtime.osx-arm64.10.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.15/dotnet-runtime-10.0.15-osx-arm64.tar.gz",
-                    hash: "VSO0:0F2F4DC6F70DBFB0439EF4B90FF83FA8E73FD5427C22EAE2AB0166EB2336237200",
+                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-osx-arm64.tar.gz",
+                    hash: "VSO0:A408594CE5621FE86AD65626918009D9394BE40E2E071B74F4E5B2486894685B00",
                     archiveType: "tgz",
                     requiredFiles: [r`dotnet`],
                 },
                 {
                     moduleName: "DotNet-Runtime.linux-x64.10.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.15/dotnet-runtime-10.0.15-linux-x64.tar.gz",
-                    hash: "VSO0:0FAB77C66C10226D5561897F9E8756E61DB5E6D6732F7883CCEE4341BFD8EDE000",
+                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-linux-x64.tar.gz",
+                    hash: "VSO0:0CFFC96FFB39508079E4180C590B075333060D6E55781870BBC51B1916BCB99000",
                     archiveType: "tgz",
                     requiredFiles: [r`dotnet`],
                 },

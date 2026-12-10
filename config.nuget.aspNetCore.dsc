@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-const aspVersion = "10.0.14";
+const aspVersion = "10.0.16";
 
 // Versions used by framework reference packages for reference assemblies
 // and runtime assemblies respectively
@@ -11,11 +11,11 @@ const asp8RuntimeVersion = "8.0.34";
 const asp9RefVersion = "9.0.23";
 const asp9RuntimeVersion = "9.0.23";
 
-const asp10RefVersion = "10.0.15";
-const asp10RuntimeVersion = "10.0.15";
+const asp10RefVersion = "10.0.16";
+const asp10RuntimeVersion = "10.0.16";
 
-const asp11RefVersion = "11.0.0";
-const asp11RuntimeVersion = "11.0.0";
+const asp11RefVersion = "11.0.1";
+const asp11RuntimeVersion = "11.0.1";
 
 export const pkgs = [
     // aspnet web api

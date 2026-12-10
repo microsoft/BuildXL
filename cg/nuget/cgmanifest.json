@@ -4217,15 +4217,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "runtime.osx-x64.BuildXL",
-          "Version": "3.8.99"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "runtime.osx.10.10-x64.runtime.native.System.Security.Cryptography.Apple",
           "Version": "4.3.1"
         }

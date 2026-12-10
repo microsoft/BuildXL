@@ -15,8 +15,6 @@ export const pkgs = isMicrosoftInternal ? [
     { id: "BuildXL.DeviceMap", version: "0.0.1" },
     { id: "BuildXL.ML.Models", version: "0.0.32159160-dev" },
 
-    // Runtime dependencies used for macOS deployments
-    { id: "runtime.osx-x64.BuildXL", version: "3.8.99" },
     { id: "Aria.Cpp.SDK.win-x64", version: "8.5.6", osSkip: [ "macOS", "unix" ] },
     // cross-plat Aria SDK and its dependencies
     { id: "Microsoft.Applications.Events.Server", version: "1.1.3.308", dependentPackageIdsToIgnore: [ "Microsoft.Data.SQLite" ] },

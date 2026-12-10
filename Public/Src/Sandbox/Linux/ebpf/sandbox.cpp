@@ -9,13 +9,16 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/version.h>
+#include <linux/magic.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#include <sys/mount.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/utsname.h>
+#include <sys/vfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <thread>
@@ -49,6 +52,7 @@
 
 /** Constants */
 const int PINNED_MAPS_SIZE = 11;
+const char *const BPF_MOUNT_POINT = "/sys/fs/bpf";
 
 /** Globals */
 BxlObserver *g_bxl;
@@ -90,6 +94,33 @@ static int LogWarning(const char *fmt, ...) {
     va_end(args);
 
     return 1;
+}
+
+bool IsBpfFileSystemMounted() {
+    struct statfs fileSystemInfo = {};
+    if (statfs(BPF_MOUNT_POINT, &fileSystemInfo) != 0) {
+        return false;
+    }
+
+    return fileSystemInfo.f_type == BPF_FS_MAGIC;
+}
+
+bool EnsureBpfFileSystemMounted() {
+    if (IsBpfFileSystemMounted()) {
+        return true;
+    }
+
+    if (mount("bpf", BPF_MOUNT_POINT, "bpf", 0, nullptr) == 0) {
+        return true;
+    }
+
+    int savedErrno = errno;
+    if (savedErrno == EBUSY && IsBpfFileSystemMounted()) {
+        return true;
+    }
+
+    LogError("Failed to mount the BPF filesystem at '%s': %s\n", BPF_MOUNT_POINT, strerror(savedErrno));
+    return false;
 }
 
 /**
@@ -1457,6 +1488,13 @@ int Start(sandbox_bpf *skel, char **argv) {
     // runner instance is capable of loading EBPF if that's not already loaded.
     if (g_ebpf_should_force_ebpf_loading || !g_ebpf_already_loaded)
     {
+        // Check whether the bpf filesystem is mounted. In some distros (e.g. WSL), it might not be mounted by default.
+        // This runner should have enough capabilities set already to mount the bpf filesystem if needed.
+        if (!EnsureBpfFileSystemMounted()) {
+            Cleanup(skel);
+            return -1;
+        }
+
         g_bxl->LogDebug(getpid(), "Loading EBPF programs");
 
         // Configure the per-pip maps sizes based on the maximum concurrency

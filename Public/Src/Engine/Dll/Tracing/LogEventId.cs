@@ -451,8 +451,8 @@ namespace BuildXL.Engine.Tracing
         DynamicGraphModeEnabled = 7160,
         DynamicGraphConfigurationIncompatible = 7161,
         DynamicGraphConfigurationOptionDisabled = 7162,
-        EBPFBpfFileSystemSudoPrompt = 7163,
-        CannotMountEBPFBpfFileSystem = 7164,
+        // WAS: EBPFBpfFileSystemSudoPrompt = 7163,
+        // WAS: CannotMountEBPFBpfFileSystem = 7164,
         DistributionWorkerStoppedBeforeAttachment = 7165,
         InvalidPipTelemetrySamplePercentages = 7166,
 

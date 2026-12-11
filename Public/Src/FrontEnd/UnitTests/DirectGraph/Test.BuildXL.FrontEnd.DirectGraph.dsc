@@ -13,13 +13,14 @@ namespace Test.DirectGraph {
         references: [
             importFrom("BuildXL.Engine").DirectGraph.dll,
             importFrom("Newtonsoft.Json").pkg,
-            ...importFrom("BuildXL.Cache.ContentStore").getGrpcPackages(true),
+            ...importFrom("BuildXL.Cache.ContentStore").getGrpcDotNetPackages(),
+            importFrom("Grpc.Core.Api").pkg,
+            ...importFrom("BuildXL.Cache.ContentStore").getProtobufPackages(),
         ],
     });
 
-    // Not on macOS: Grpc.Core, which the DirectGraph server uses, has no macOS arm64 native library.
     @@public
-    export const dll = !BuildXLSdk.isTargetRuntimeOsx && BuildXLSdk.test({
+    export const dll = BuildXLSdk.test({
         assemblyName: "Test.BuildXL.FrontEnd.DirectGraph",
         sources: [
             ...globR(d`SchedulingTests`, "*.cs"),
@@ -51,7 +52,9 @@ namespace Test.DirectGraph {
             importFrom("BuildXL.Utilities.UnitTests").TestUtilities.XUnitV3.dll,
             Script.dll,
             Core.dll,
-            ...importFrom("BuildXL.Cache.ContentStore").getGrpcPackages(true),
+            ...importFrom("BuildXL.Cache.ContentStore").getGrpcDotNetPackages(),
+            importFrom("Grpc.Core.Api").pkg,
+            ...importFrom("BuildXL.Cache.ContentStore").getProtobufPackages(),
         ],
         runtimeContent: [
             {

@@ -21,7 +21,9 @@ namespace DirectGraph {
             importFrom("BuildXL.Utilities").Configuration.dll,
             importFrom("BuildXL.Utilities").Utilities.Core.dll,
             importFrom("BuildXL.Utilities.Instrumentation").AriaCommon.dll,
-            ...importFrom("BuildXL.Cache.ContentStore").getGrpcPackages(true),
+            ...importFrom("BuildXL.Cache.ContentStore").getGrpcAspNetCorePackages(),
+            importFrom("Grpc.Core.Api").pkg,
+            ...importFrom("BuildXL.Cache.ContentStore").getProtobufPackages(),
         ],
         tools: {
             csc: {

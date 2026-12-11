@@ -6,10 +6,12 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Engine.DirectGraph;
 using Grpc.Core;
+using Grpc.Net.Client;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -22,10 +24,14 @@ namespace GraphEmitter
         // Messages larger than gRPC's 4 MB default are possible, for example a process with a long argument list.
         private const int MaxMessageLengthBytes = 256 * 1024 * 1024;
 
-        private static readonly ChannelOption[] s_channelOptions =
+        private static readonly GrpcChannelOptions s_channelOptions = new()
         {
-            new ChannelOption(Grpc.Core.ChannelOptions.MaxReceiveMessageLength, MaxMessageLengthBytes),
-            new ChannelOption(Grpc.Core.ChannelOptions.MaxSendMessageLength, MaxMessageLengthBytes),
+            MaxReceiveMessageSize = MaxMessageLengthBytes,
+            MaxSendMessageSize = MaxMessageLengthBytes,
+
+            // BuildXL's server is on loopback, which an ambient HTTP proxy must not get in the way of.
+            HttpHandler = new SocketsHttpHandler { UseProxy = false },
+            DisposeHttpClient = true,
         };
 
         public static int Main(string[] args)
@@ -67,7 +73,8 @@ namespace GraphEmitter
             var moduleNames = new HashSet<string>(StringComparer.Ordinal);
             ulong operationId = 1;
 
-            var channel = new Channel(endpoint, ChannelCredentials.Insecure, s_channelOptions);
+            // The endpoint is host:port, which BuildXL's server serves as plaintext HTTP/2.
+            var channel = GrpcChannel.ForAddress($"http://{endpoint}", s_channelOptions);
             try
             {
                 var client = new DirectGraphService.DirectGraphServiceClient(channel);
@@ -122,7 +129,7 @@ namespace GraphEmitter
             }
             finally
             {
-                await channel.ShutdownAsync();
+                channel.Dispose();
             }
 
             return 0;

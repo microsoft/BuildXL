@@ -19,6 +19,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
     /// <summary>
     /// Runs the engine end to end, with the mock emitter streaming the graph to the DirectGraph resolver.
     /// </summary>
+    [TestClassIfSupported(requiresSandbox: true)]
     public sealed class DirectGraphIntegrationTests : DsTestWithCacheBase
     {
         // CODESYNC: Public/Src/FrontEnd/UnitTests/DirectGraph/Test.BuildXL.FrontEnd.DirectGraph.dsc

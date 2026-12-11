@@ -4,10 +4,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Engine.DirectGraph;
 using Grpc.Core;
+using Grpc.Net.Client;
 using Test.BuildXL.TestUtilities.Xunit;
 using Xunit;
 
@@ -67,7 +69,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             using var hanging = new DirectGraphServer(new RecordingGraphBuilder(rejected: 0));
             hanging.Start();
 
-            var hangingChannel = new Channel(hanging.Endpoint, ChannelCredentials.Insecure, DirectGraphServer.MessageLengthChannelOptions);
+            var hangingChannel = CreateChannel(hanging);
             try
             {
                 // Nothing ends this call but the test, so a dispose that waits for it cannot meet the bound below.
@@ -84,13 +86,57 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             }
             finally
             {
-                await hangingChannel.ShutdownAsync();
+                hangingChannel.Dispose();
             }
         }
 
+        [Fact]
+        public async Task AnOperationOverTheDefaultGrpcMessageLimitIsHandled()
+        {
+            using var server = new DirectGraphServer(new RecordingGraphBuilder(rejected: 0));
+            server.Start();
+
+            using var channel = CreateChannel(server);
+            using var call = new DirectGraphService.DirectGraphServiceClient(channel).BuildGraph();
+
+            // Over the 4 MB that gRPC accepts unless told otherwise.
+            await call.RequestStream.WriteAsync(new GraphOperation
+            {
+                OperationId = 1,
+                ProtocolVersion = DirectGraphProtocol.Version,
+                NewStrings = { new Registration { Id = 0, Value = new string('x', 5 * 1024 * 1024) } },
+                AddWriteFile = new AddWriteFileRequest(),
+            });
+
+            Assert.True(await call.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(CallTimeout));
+            Assert.Equal(GraphOperationResponseStatus.Success, call.ResponseStream.Current.Status);
+        }
+
+        [Fact]
+        public void AmbientKestrelConfigurationAddsNoListener()
+        {
+            // A default ASP.NET Core host takes Kestrel endpoints from the environment, and from an appsettings.json in the
+            // working directory, and would listen there as well, which makes Start fail.
+            Environment.SetEnvironmentVariable("Kestrel__Endpoints__Ambient__Url", "http://127.0.0.1:0");
+            try
+            {
+                using var server = new DirectGraphServer(new RecordingGraphBuilder(rejected: 0));
+                server.Start();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("Kestrel__Endpoints__Ambient__Url", null);
+            }
+        }
+
+        // The server is on loopback, which an ambient HTTP proxy must not get in the way of.
+        private static GrpcChannel CreateChannel(DirectGraphServer server) => GrpcChannel.ForAddress(
+            $"http://{server.Endpoint}",
+            new GrpcChannelOptions { HttpHandler = new SocketsHttpHandler { UseProxy = false }, DisposeHttpClient = true });
+
         private static async Task<List<GraphOperationResponse>> SendThenReadAsync(DirectGraphServer server, int operations, bool sendComplete)
         {
-            var channel = new Channel(server.Endpoint, ChannelCredentials.Insecure, DirectGraphServer.MessageLengthChannelOptions);
+            var channel = CreateChannel(server);
             try
             {
                 using var timeout = new CancellationTokenSource(CallTimeout);
@@ -131,7 +177,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             }
             finally
             {
-                await channel.ShutdownAsync();
+                channel.Dispose();
             }
         }
 

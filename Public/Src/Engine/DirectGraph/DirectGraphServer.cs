@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
 using System.Linq;
 using System.Net;
@@ -11,6 +10,12 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Grpc.Core;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace BuildXL.Engine.DirectGraph
 {
@@ -33,19 +38,9 @@ namespace BuildXL.Engine.DirectGraph
         /// </remarks>
         public const int MaxMessageLengthBytes = 256 * 1024 * 1024;
 
-        /// <summary>
-        /// Channel options carrying the message limits. Used by the server, and exposed so a client can configure its
-        /// channel with the same values.
-        /// </summary>
-        public static IEnumerable<ChannelOption> MessageLengthChannelOptions { get; } = new[]
-        {
-            new ChannelOption(Grpc.Core.ChannelOptions.MaxReceiveMessageLength, MaxMessageLengthBytes),
-            new ChannelOption(Grpc.Core.ChannelOptions.MaxSendMessageLength, MaxMessageLengthBytes),
-        };
-
-        private readonly Server m_server;
         private readonly ServiceImplementation m_service;
         private readonly Lazy<Task> m_shutdown;
+        private IHost m_host;
 
         /// <summary>
         /// Bound TCP port. Valid after <see cref="Start"/>.
@@ -74,11 +69,7 @@ namespace BuildXL.Engine.DirectGraph
             Contract.Requires(graphBuilder != null);
 
             m_service = new ServiceImplementation(graphBuilder, onOperationReceived);
-            m_server = new Server(MessageLengthChannelOptions)
-            {
-                Services = { DirectGraphService.BindService(m_service) },
-            };
-            m_shutdown = new Lazy<Task>(() => m_server.KillAsync());
+            m_shutdown = new Lazy<Task>(StopHostAsync);
         }
 
         /// <summary>
@@ -86,10 +77,40 @@ namespace BuildXL.Engine.DirectGraph
         /// </summary>
         public void Start(int port = 0)
         {
-            var serverPort = new ServerPort(IPAddress.Loopback.ToString(), port, ServerCredentials.Insecure);
-            m_server.Ports.Add(serverPort);
-            m_server.Start();
-            Port = m_server.Ports.Single().BoundPort;
+            // Host.CreateDefaultBuilder is deliberately not used: its configuration, such as an appsettings.json in BuildXL's
+            // working directory, can add Kestrel endpoints next to the loopback one.
+            m_host = new HostBuilder()
+                .ConfigureWebHost(webBuilder =>
+                {
+                    webBuilder.UseKestrel(options =>
+                    {
+                        options.Listen(IPAddress.Loopback, port, listenOptions => listenOptions.Protocols = HttpProtocols.Http2);
+                    });
+                    webBuilder.ConfigureServices(services =>
+                    {
+                        services.AddSingleton(m_service);
+                        services.AddGrpc(options =>
+                        {
+                            options.MaxReceiveMessageSize = MaxMessageLengthBytes;
+                            options.MaxSendMessageSize = MaxMessageLengthBytes;
+                        });
+                    });
+                    webBuilder.Configure(app =>
+                    {
+                        app.UseRouting();
+                        app.UseEndpoints(endpoints => endpoints.MapGrpcService<ServiceImplementation>());
+                    });
+                })
+                .Build();
+
+            m_host.StartAsync().GetAwaiter().GetResult();
+
+            // Kestrel picks the port when asked to listen on port 0, so read back the actual one.
+            var address = m_host.Services
+                .GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()
+                .Features.Get<IServerAddressesFeature>()
+                .Addresses.Single();
+            Port = new Uri(address).Port;
             if (Port == 0)
             {
                 throw new InvalidOperationException("The DirectGraph gRPC server started without a valid bound port.");
@@ -104,6 +125,25 @@ namespace BuildXL.Engine.DirectGraph
 
         /// <inheritdoc />
         public void Dispose() => ShutdownAsync().GetAwaiter().GetResult();
+
+        private async Task StopHostAsync()
+        {
+            if (m_host == null)
+            {
+                return;
+            }
+
+            try
+            {
+                // Stopping with a token that is already canceled makes the host abort the calls still open instead of
+                // waiting for them to end.
+                await m_host.StopAsync(new CancellationToken(canceled: true));
+            }
+            finally
+            {
+                m_host.Dispose();
+            }
+        }
 
         private sealed class ServiceImplementation : DirectGraphService.DirectGraphServiceBase
         {

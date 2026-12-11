@@ -6,6 +6,8 @@ using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using BuildXL.Engine.Cache.Artifacts;
 using BuildXL.Native.IO;
 using BuildXL.Pips.Graph;
@@ -130,6 +132,97 @@ namespace Test.BuildXL.Scheduler
         public void InitializationWorkerCountIsBounded(int requestedDegree, int artifactCount, int processorCount, int expected)
         {
             Assert.Equal(expected, FileSystemView.GetInitializationWorkerCount(requestedDegree, artifactCount, processorCount));
+        }
+
+        [Fact]
+        public void ConcurrentUncachedProbesAreCoalescedAndNotPersistentlyCached()
+        {
+            const int requestCount = 32;
+            var harness = new Harness(Context.PathTable);
+            var path = harness.GetPath(A("c", "opaque", "missing.txt"));
+            using var ready = new CountdownEvent(requestCount);
+            using var start = new ManualResetEventSlim();
+            using var physicalProbeStarted = new ManualResetEventSlim();
+            using var releasePhysicalProbe = new ManualResetEventSlim();
+            int physicalProbeCount = 0;
+
+            harness.FileSystemView.UncachedRealFileSystemProbe = _ =>
+            {
+                Interlocked.Increment(ref physicalProbeCount);
+                physicalProbeStarted.Set();
+                releasePhysicalProbe.Wait();
+                return PathExistence.Nonexistent;
+            };
+
+            var requests = Enumerable.Range(0, requestCount)
+                .Select(
+                    _ => Task.Factory.StartNew(
+                        () =>
+                        {
+                            ready.Signal();
+                            start.Wait();
+                            return harness.FileSystemView.GetExistence(path, FileSystemViewMode.Real, cachePathExistence: false);
+                        },
+                        CancellationToken.None,
+                        TaskCreationOptions.LongRunning,
+                        TaskScheduler.Default))
+                .ToArray();
+
+            ready.Wait();
+            start.Set();
+            physicalProbeStarted.Wait();
+            Assert.True(
+                SpinWait.SpinUntil(
+                    () => harness.FileSystemView.Counters.GetCounterValue(FileSystemViewCounters.UncachedRealFileSystemProbeRequests) == requestCount,
+                    TimeSpan.FromSeconds(10)));
+            releasePhysicalProbe.Set();
+            Task.WaitAll(requests);
+
+            Assert.All(requests, request => Assert.Equal(PathExistence.Nonexistent, request.Result.Result));
+            Assert.Equal(1, physicalProbeCount);
+            Assert.Equal(requestCount, harness.FileSystemView.Counters.GetCounterValue(FileSystemViewCounters.UncachedRealFileSystemProbeRequests));
+            Assert.Equal(1, harness.FileSystemView.Counters.GetCounterValue(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbes));
+            Assert.Equal(requestCount - 1, harness.FileSystemView.Counters.GetCounterValue(FileSystemViewCounters.UncachedRealFileSystemCoalescedRequests));
+
+            var subsequentProbe = harness.FileSystemView.GetExistence(path, FileSystemViewMode.Real, cachePathExistence: false);
+            Assert.Equal(PathExistence.Nonexistent, subsequentProbe.Result);
+            Assert.Equal(2, physicalProbeCount);
+            Assert.Equal(2, harness.FileSystemView.Counters.GetCounterValue(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbes));
+
+            using var failureProbeStarted = new ManualResetEventSlim();
+            using var releaseFailureProbe = new ManualResetEventSlim();
+            harness.FileSystemView.UncachedRealFileSystemProbe = _ =>
+            {
+                Interlocked.Increment(ref physicalProbeCount);
+                failureProbeStarted.Set();
+                releaseFailureProbe.Wait();
+                return new NativeFailure(5, "Test failure");
+            };
+
+            var failureProbe1 = Task.Factory.StartNew(
+                () => harness.FileSystemView.GetExistence(path, FileSystemViewMode.Real, cachePathExistence: false),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+            failureProbeStarted.Wait();
+            var failureProbe2 = Task.Factory.StartNew(
+                () => harness.FileSystemView.GetExistence(path, FileSystemViewMode.Real, cachePathExistence: false),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+            Assert.True(
+                SpinWait.SpinUntil(
+                    () => harness.FileSystemView.Counters.GetCounterValue(FileSystemViewCounters.UncachedRealFileSystemProbeRequests) == requestCount + 3,
+                    TimeSpan.FromSeconds(10)));
+            releaseFailureProbe.Set();
+            Task.WaitAll(failureProbe1, failureProbe2);
+
+            Assert.False(failureProbe1.Result.Succeeded);
+            Assert.False(failureProbe2.Result.Succeeded);
+            Assert.Equal(3, physicalProbeCount);
+            Assert.Equal(3, harness.FileSystemView.Counters.GetCounterValue(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbes));
+            Assert.Equal(requestCount, harness.FileSystemView.Counters.GetCounterValue(FileSystemViewCounters.UncachedRealFileSystemCoalescedRequests));
+            Assert.Equal(1, harness.FileSystemView.Counters.GetCounterValue(FileSystemViewCounters.UncachedRealFileSystemPhysicalProbeFailures));
         }
 
         private FileOrDirectoryArtifact File(string path)

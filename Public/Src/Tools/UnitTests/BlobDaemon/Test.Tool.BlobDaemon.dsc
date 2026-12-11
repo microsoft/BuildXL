@@ -5,7 +5,7 @@ import {Cmd} from "Sdk.Transformers";
 import * as BuildXLSdk from "Sdk.BuildXL";
 
 namespace Test.Tool.BlobDaemon {
-    export declare const qualifier: BuildXLSdk.DefaultQualifier;
+    export declare const qualifier: BuildXLSdk.Net11Qualifier;
 
     export const dll = !BuildXLSdk.Flags.isMicrosoftInternal ? undefined : BuildXLSdk.test({
         assemblyName: "Test.Tool.BlobDaemon",

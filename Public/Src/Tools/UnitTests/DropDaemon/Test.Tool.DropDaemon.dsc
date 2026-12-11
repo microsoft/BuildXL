@@ -5,7 +5,7 @@ import {Cmd} from "Sdk.Transformers";
 import * as BuildXLSdk from "Sdk.BuildXL";
 
 namespace Test.Tool.DropDaemon {
-    export declare const qualifier: BuildXLSdk.DefaultQualifier;
+    export declare const qualifier: BuildXLSdk.Net11Qualifier;
 
     export const dll = !(BuildXLSdk.Flags.isMicrosoftInternal && Context.getCurrentHost().os === "win") ? undefined : BuildXLSdk.test({
         assemblyName: "Test.Tool.DropDaemon",
@@ -41,16 +41,5 @@ namespace Test.Tool.DropDaemon {
             ...importFrom("BuildXL.Tools.DropDaemon").dropDaemonSbomPackages(),
             importFrom("Serilog.Sinks.Console").pkg, // This is an SBOM specific dependency, but it is only needed for tests
         ],
-
-        // Keep the pinned JSON packages, including Pipelines when the selected JSON asset requires its package.
-        // Except on net11, where ASP.NET Core 11 needs the runtime's newer JSON.
-        deploymentOptions: {
-            ignoredSelfContainedRuntimeFilenames: qualifier.targetFramework === "net11.0" ? [] : [
-                a`System.Text.Encodings.Web.dll`,
-                a`System.Text.Json.dll`,
-                ...addIf(importFrom("System.Text.Json").pkg.dependencies.some(p => p === importFrom("System.IO.Pipelines").pkg),
-                    a`System.IO.Pipelines.dll`),
-            ],
-        },
     });
 }

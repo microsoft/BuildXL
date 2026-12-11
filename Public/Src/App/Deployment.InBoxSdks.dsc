@@ -75,7 +75,7 @@ function createSdkDeploymentDefinition(serverDeployment: boolean, minimalDeploym
                             subfolder: "Sdk.Drop",
                             contents: [ 
                                 importFrom("BuildXL.Tools.DropDaemon").withQualifier({
-                                    targetFramework: "net9.0"
+                                    targetFramework: "net11.0"
                                 }).selectDeployment(evaluationOnly)
                             ]
                         },
@@ -93,7 +93,7 @@ function createSdkDeploymentDefinition(serverDeployment: boolean, minimalDeploym
                                 subfolder: "Sdk.Symbols",
                                 contents: [
                                     importFrom("BuildXL.Tools.SymbolDaemon").withQualifier({
-                                        targetFramework: "net9.0",
+                                        targetFramework: "net11.0",
                                         targetRuntime: "win-x64"
                                     }).selectDeployment(true)
                                 ]
@@ -102,7 +102,7 @@ function createSdkDeploymentDefinition(serverDeployment: boolean, minimalDeploym
                                 subfolder: "Sdk.Materialization",
                                 contents: [
                                     importFrom("BuildXL.Tools.MaterializationDaemon").withQualifier({
-                                        targetFramework: "net9.0",
+                                        targetFramework: "net11.0",
                                         targetRuntime: "win-x64"
                                     }).selectDeployment(true)
                                 ]
@@ -111,7 +111,7 @@ function createSdkDeploymentDefinition(serverDeployment: boolean, minimalDeploym
                                 subfolder: "Sdk.BlobDaemon",
                                 contents: [
                                     importFrom("BuildXL.Tools.BlobDaemon").withQualifier({
-                                        targetFramework: "net9.0",
+                                        targetFramework: "net11.0",
                                         targetRuntime: "win-x64"
                                     }).selectDeployment(true)
                                 ]
@@ -126,11 +126,11 @@ function createSdkDeploymentDefinition(serverDeployment: boolean, minimalDeploym
                                 // self-contained .NET runtime and keep the package small (see PR 863740).
                                 ...addIf(qualifier.targetRuntime === "win-x64",
                                     importFrom("BuildXL.Tools.SymbolDaemon").withQualifier({
-                                        targetFramework: "net9.0",
+                                        targetFramework: "net11.0",
                                         targetRuntime: "win-x64"
                                     }).exe,
                                     importFrom("BuildXL.Tools.MaterializationDaemon").withQualifier({
-                                        targetFramework: "net9.0",
+                                        targetFramework: "net11.0",
                                         targetRuntime: "win-x64"
                                     }).exe
                                 ),
@@ -138,7 +138,7 @@ function createSdkDeploymentDefinition(serverDeployment: boolean, minimalDeploym
                                 // that the matching self-contained runtime (e.g., libhostpolicy.so on Linux) is deployed
                                 // next to the application host.
                                 importFrom("BuildXL.Tools.BlobDaemon").withQualifier({
-                                    targetFramework: "net9.0",
+                                    targetFramework: "net11.0",
                                     targetRuntime: qualifier.targetRuntime
                                 }).exe
                             ]

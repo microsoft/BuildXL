@@ -8,7 +8,7 @@ import * as Managed from "Sdk.Managed";
 import * as Deployment from "Sdk.Deployment";
 import { NetFx } from "Sdk.BuildXL";
 
-export declare const qualifier : BuildXLSdk.DefaultQualifier;
+export declare const qualifier : BuildXLSdk.Net11Qualifier;
 
 const symstoreX64Libs : Deployment.DeployableItem[] = getSymstoreX64Libs();
 
@@ -41,6 +41,10 @@ export const exe = !BuildXLSdk.isSymbolToolingEnabled ? undefined : BuildXLSdk.e
         importFrom("Newtonsoft.Json").pkg,
         importFrom("Microsoft.VisualStudio.Services.Symbol.App.Core").pkg,
         importFrom("Microsoft.VisualStudio.Services.Symbol.App.Indexer").pkg,
+        // The indexer binds against System.Linq.Async 4.0.0.0, which BuildXLSdk.bclAsyncPackages omits on net10.0 and later.
+        // Versions built for net10.0 (e.g., 0.2.592) use the BCL's System.Linq.AsyncEnumerable instead, so remove this reference
+        // when the indexer is upgraded.
+        importFrom("System.Linq.Async").pkg,
 
         importFrom("Symbol.Client").pkg,
         importFrom("Microsoft.Azure.Storage.Common").pkg,
@@ -64,8 +68,6 @@ function getSymstoreX64Libs() : File[] {
     
     switch (qualifier.targetFramework)
     {
-        case "net9.0":
-        case "net10.0":
         case "net11.0":
             return importFrom("Microsoft.Windows.Debuggers.SymstoreInterop").Contents.all.getFiles(
                 [

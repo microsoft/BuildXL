@@ -721,6 +721,69 @@ SubFolder/symlink -> ../../{inputDirName}/";
             RunScheduler().AssertSuccess();
         }
 
+        [FactIfSupported(requiresLinuxBasedOperatingSystem: true)]
+        public void HardlinkSourceContentChangesInvalidateDirectoryConsumer()
+        {
+            var source = CreateSourceFile();
+            var sourcePath = ArtifactToString(source);
+            File.WriteAllText(sourcePath, "first");
+            var unrelated = CreateSourceFile();
+            var sourceDirectory = SealDirectory(source.Path.GetParent(Context.PathTable), SealDirectoryKind.SourceAllDirectories);
+            var output = CreateOutputFileArtifact();
+            var builder = CreatePipBuilder(new[]
+            {
+                Operation.CreateHardlink(source, output, doNotInfer: true),
+            });
+            builder.AddInputDirectory(sourceDirectory);
+            builder.AddOutputFile(output.Path);
+            var producer = SchedulePipBuilder(builder).Process;
+            var consumer = CreateAndSchedulePipBuilder(new[]
+            {
+                Operation.ReadFile(output),
+                Operation.WriteFile(CreateOutputFileArtifact()),
+            }).Process;
+
+            RunScheduler().AssertSuccess().AssertCacheMiss(producer.PipId, consumer.PipId);
+            RunScheduler().AssertSuccess().AssertCacheHit(producer.PipId, consumer.PipId);
+            File.WriteAllText(ArtifactToString(unrelated), "unrelated change");
+            RunScheduler().AssertSuccess().AssertCacheHit(producer.PipId, consumer.PipId);
+
+            // Replace the prepared input without modifying an inode shared with cached outputs.
+            File.Delete(sourcePath);
+            File.WriteAllText(sourcePath, "final");
+            RunScheduler().AssertSuccess().AssertCacheMiss(producer.PipId, consumer.PipId);
+            XAssert.AreEqual("final", File.ReadAllText(ArtifactToString(output)));
+            RunScheduler().AssertSuccess().AssertCacheHit(producer.PipId, consumer.PipId);
+        }
+
+        [FactIfSupported(requiresLinuxBasedOperatingSystem: true)]
+        public void HardlinkInSharedOpaqueIsRestoredFromCacheOnFreshAgent()
+        {
+            // Arrange
+            Configuration.Engine.UseHardlinks = true;
+            var source = CreateSourceFile();
+            File.WriteAllText(ArtifactToString(source), "content");
+            var sharedOpaque = DirectoryArtifact.CreateWithZeroPartialSealId(CreateUniqueObjPath("sod"));
+            var output = CreateOutputFileArtifact(root: sharedOpaque.Path);
+            var builder = CreatePipBuilder(new[]
+            {
+                Operation.CreateDir(sharedOpaque, doNotInfer: true),
+                Operation.CreateHardlink(source, output, doNotInfer: true),
+            });
+            builder.AddInputFile(source);
+            builder.AddOutputDirectory(sharedOpaque, SealDirectoryKind.SharedOpaque);
+            var pip = SchedulePipBuilder(builder).Process;
+            RunScheduler().AssertSuccess().AssertCacheMiss(pip.PipId);
+
+            // Act: a fresh agent has the shared cache but none of the outputs.
+            File.Delete(ArtifactToString(output));
+            var result = RunScheduler();
+
+            // Assert
+            result.AssertSuccess().AssertCacheHit(pip.PipId);
+            XAssert.AreEqual("content", File.ReadAllText(ArtifactToString(output)));
+        }
+
         [FactIfSupported(requiresSymlinkPermission: true)]
         public void ConcurrentAccessToHardlinksPointingToSameFileViaSymlink()
         {

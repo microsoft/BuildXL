@@ -54,36 +54,19 @@ namespace Test.eBPFSandbox {
         })
     : undefined;
 
-    const incrementalPathTest = [
-        f`incremental_path_test.cpp`,
+    const syntheticEventTestSources = [
+        f`synthetic_event_test.cpp`,
     ];
 
-    const sendProbeObj = incrementalPathTest.map(compile);
+    const syntheticEventTestObj = syntheticEventTestSources.map(compile);
 
     @@public
-    export const sendProbe = EBPF.eBPFSandbox.hostSupportsBuildingEBPF
+    export const syntheticEventTest = EBPF.eBPFSandbox.hostSupportsBuildingEBPF
     ?
         Native.Linux.Compilers.link({
-            outputName: a`incremental_path_test`,
+            outputName: a`synthetic_event_test`,
             tool: Native.Linux.Compilers.gxxTool,
-            objectFiles: [...utilsObj, ...sendProbeObj, EBPF.eBPFSandbox.libbpfa],
-            libraries: [ "rt", "dl", "pthread", "m", "elf", "z", "numa" ]
-        })
-    : undefined;
-
-    const pathCanonicalizationTest = [
-        f`path_canonicalization_test.cpp`,
-    ];
-
-    const pathCanonicalizationObj = pathCanonicalizationTest.map(compile);
-
-    @@public
-    export const pathCanonicalization = EBPF.eBPFSandbox.hostSupportsBuildingEBPF
-    ?
-        Native.Linux.Compilers.link({
-            outputName: a`path_canonicalization_test`,
-            tool: Native.Linux.Compilers.gxxTool,
-            objectFiles: [...utilsObj, ...pathCanonicalizationObj, EBPF.eBPFSandbox.libbpfa],
+            objectFiles: [...utilsObj, ...syntheticEventTestObj, EBPF.eBPFSandbox.libbpfa],
             libraries: [ "rt", "dl", "pthread", "m", "elf", "z", "numa" ]
         })
     : undefined;

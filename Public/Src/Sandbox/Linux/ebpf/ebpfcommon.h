@@ -71,6 +71,8 @@ typedef enum operation_type {
     kBreakAway,
     kRenameSource, // Only used for distinguishing source vs target in the event cache, has no consumers outside of that
     kRenameTarget, // Same as above
+    kLinkSource, // Same as above, for hardlinks
+    kLinkTarget, // Same as above, for hardlinks
     kMax // Not a valid event type
 } operation_type;
 

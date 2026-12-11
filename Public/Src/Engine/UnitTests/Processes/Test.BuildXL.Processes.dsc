@@ -108,8 +108,7 @@ namespace Processes {
                     subfolder: a`RingBufferTest`,
                     contents: [
                         importFrom("BuildXL.Sandbox.Linux.UnitTests").Test.eBPFSandbox.ringbufferTest,
-                        importFrom("BuildXL.Sandbox.Linux.UnitTests").Test.eBPFSandbox.sendProbe,
-                        importFrom("BuildXL.Sandbox.Linux.UnitTests").Test.eBPFSandbox.pathCanonicalization,
+                        importFrom("BuildXL.Sandbox.Linux.UnitTests").Test.eBPFSandbox.syntheticEventTest,
                         importFrom("BuildXL.Sandbox.Linux.UnitTests").Test.eBPFSandbox.pidNamespaceTest,
                     ]
                 }

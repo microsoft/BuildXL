@@ -286,10 +286,10 @@ namespace Test.BuildXL.Processes
             }
 
             // CODESYNC: Public/Src/Engine/UnitTests/Processes/Test.BuildXL.Processes.dsc
-            string incrementalPathTest = SandboxedProcessUnix.EnsureDeploymentFile("RingBufferTest/incremental_path_test");
+            string syntheticEventTest = SandboxedProcessUnix.EnsureDeploymentFile("RingBufferTest/synthetic_event_test");
 
             // The test needs the ability to retrieve a pinned EBPF map
-            var setCapResult = UnixGetCapUtils.TrySetEBPFCapabilitiesIfNeeded(incrementalPathTest, interactive: false, out _);
+            var setCapResult = UnixGetCapUtils.TrySetEBPFCapabilitiesIfNeeded(syntheticEventTest, interactive: false, out _);
             // This test only runs on ADO, and therefore we should be able to set the capabilities without an interactive prompt.
             XAssert.IsTrue(setCapResult);
 
@@ -306,13 +306,13 @@ namespace Test.BuildXL.Processes
                 new SandboxedProcessInfo(
                     Context.PathTable,
                     new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory),
-                    incrementalPathTest,
+                    syntheticEventTest,
                     fileAccessManifest,
                     disableConHostSharing: false,
                     loggingContext: LoggingContext,
                     useGentleKill: true)
                 {
-                    Arguments = $"{path1} {path2}",
+                    Arguments = $"incremental {CommandLineEscaping.EscapeAsCommandLineWord(path1)} {CommandLineEscaping.EscapeAsCommandLineWord(path2)}",
                     WorkingDirectory = TemporaryDirectory,
                     PipSemiStableHash = fileAccessManifest.PipId,
                     PipDescription = "EBPF incremental test",
@@ -952,10 +952,10 @@ namespace Test.BuildXL.Processes
             }
 
             // CODESYNC: Public/Src/Engine/UnitTests/Processes/Test.BuildXL.Processes.dsc
-            string pathCanonicalizationTest = SandboxedProcessUnix.EnsureDeploymentFile("RingBufferTest/path_canonicalization_test");
+            string syntheticEventTest = SandboxedProcessUnix.EnsureDeploymentFile("RingBufferTest/synthetic_event_test");
 
             // The test needs the ability to find an EBPF program by name
-            var setCapResult = UnixGetCapUtils.TrySetEBPFCapabilitiesIfNeeded(pathCanonicalizationTest, interactive: false, out _);
+            var setCapResult = UnixGetCapUtils.TrySetEBPFCapabilitiesIfNeeded(syntheticEventTest, interactive: false, out _);
             // This test only runs on ADO, and therefore we should be able to set the capabilities without an interactive prompt.
             XAssert.IsTrue(setCapResult);
 
@@ -972,13 +972,13 @@ namespace Test.BuildXL.Processes
                 new SandboxedProcessInfo(
                     Context.PathTable,
                     new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory),
-                    pathCanonicalizationTest,
+                    syntheticEventTest,
                     fileAccessManifest,
                     disableConHostSharing: false,
                     loggingContext: LoggingContext,
                     useGentleKill: true)
                 {
-                    Arguments = path,
+                    Arguments = $"canonicalize {CommandLineEscaping.EscapeAsCommandLineWord(path)}",
                     WorkingDirectory = TemporaryDirectory,
                     PipSemiStableHash = fileAccessManifest.PipId,
                     PipDescription = "EBPF path canonicalization test",

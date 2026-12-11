@@ -93,6 +93,7 @@ GEN_TEST_FN(renameat);
 GEN_TEST_FN(renameat2);
 GEN_TEST_FN(link);
 GEN_TEST_FN(linkat);
+GEN_TEST_FN(linkatTmpfile);
 GEN_TEST_FN(unlink);
 GEN_TEST_FN(unlinkat);
 GEN_TEST_FN(symlink);

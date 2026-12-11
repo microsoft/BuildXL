@@ -262,6 +262,7 @@ int main(int argc, char **argv)
     IF_COMMAND_STR(renameat2);
     IF_COMMAND_STR(link);
     IF_COMMAND_STR(linkat);
+    IF_COMMAND_STR(linkatTmpfile);
     IF_COMMAND_STR(unlink);
     IF_COMMAND_STR(unlinkat);
     IF_COMMAND_STR(symlink);

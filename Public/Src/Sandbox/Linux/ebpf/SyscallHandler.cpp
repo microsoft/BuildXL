@@ -431,6 +431,24 @@ bool SyscallHandler::HandleDoubleEvent(const ebpf_event_double *event) {
     kernel_function kernel_function = RetrieveKernelFunctionIfAvailable(event->metadata);
 
     switch (event->metadata.operation_type) {
+        case kLink:
+        {
+            // The destination is absent when security_path_link is called.
+            ReportFirstAllowWriteCheck(m_bxl, kCreate, destinationPath, /* mode */ 0, event->metadata.pid);
+
+            auto sandboxEvent = SandboxEvent::AbsolutePathSandboxEvent(
+                /* system_call */   kernel_function_to_string(kernel_function),
+                /* event_type */    EventType::kLink,
+                /* pid */           event->metadata.pid,
+                /* ppid */          0,
+                /* error */         0,
+                /* src_path */      sourcePath,
+                /* dst_path */      destinationPath);
+            sandboxEvent.SetMode(FromEBPFMode(event->metadata.mode));
+            sandboxEvent.SetRequiredPathResolution(RequiredPathResolution::kDoNotResolve);
+            CreateAndReportAccess(m_bxl, sandboxEvent, /* check_cache */ false);
+            break;
+        }
         case kRename:
         {
             // Handling for this event is different based on whether it's a file or directory.

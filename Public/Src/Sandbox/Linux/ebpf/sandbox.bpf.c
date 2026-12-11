@@ -589,41 +589,82 @@ int BPF_PROG(security_path_link_entry, struct dentry *old_dentry, const struct p
     }
 
     const unsigned char *new_name = BPF_CORE_READ(new_dentry, d_name.name);
-    if (!new_name) {
+    char* src_path = bpf_map_lookup_elem(&tmp_paths, &ZERO);
+    char* dst_path = bpf_map_lookup_elem(&tmp_paths, &ONE);
+    if (!new_name || !src_path || !dst_path) {
         return 0;
     }
 
+    // As in other handlers, drop the event if the destination path cannot be resolved.
+    unsigned int dst_path_length = path_to_string(dst_path, new_dir);
+    if (dst_path_length <= 1 || dst_path_length >= PATH_MAX) {
+        return 0;
+    }
+    dst_path_length = combine_paths(dst_path, (const char *)new_name);
+    if (dst_path_length <= 1 || dst_path_length >= PATH_MAX) {
+        return 0;
+    }
+
+    // A source inode with no links is an anonymous O_TMPFILE (or an already deleted file, which linkat rejects).
+    // Its dentry only has a synthetic name such as '#<inode>', so there is no named source file to report as read.
+    // Report only the destination, as a newly created file. Deduplicate it with the link-specific destination key used
+    // below, so earlier ordinary writes to the path do not suppress it.
     struct path new_path = {.dentry = new_dentry, .mnt = BPF_CORE_READ(new_dir, mnt)};
-
-    if (!should_send_path(runner_pid, kGenericWrite, &new_path))
+    bool anonymous_source = BPF_CORE_READ(old_dentry, d_inode, i_nlink) == 0;
+    if (anonymous_source)
     {
+        if (!should_send_path(runner_pid, kLinkTarget, &new_path)) {
+            return 0;
+        }
+
+        // Keep the mask visible to the verifier despite the preceding path validation.
+        barrier_var(dst_path_length);
+        submit_file_access(
+            runner_pid,
+            kCreate,
+            KERNEL_FUNCTION(security_path_link),
+            // A path coming from a dentry is always fully resolved
+            noResolve,
+            pid,
+            /* child_pid */ 0,
+            /* mode */ get_mode(old_dentry),
+            /* error */ 0,
+            dst_path,
+            dst_path_length & (PATH_MAX - 1));
         return 0;
     }
-    
-    char* temp_path = bpf_map_lookup_elem(&tmp_paths, &ZERO);
-    if (!temp_path)
-    {
+
+    // linkat rejects cross-mount links before this hook, so both paths share this mount.
+    struct path old_path = {.dentry = old_dentry, .mnt = BPF_CORE_READ(new_dir, mnt)};
+
+    // As in other handlers, drop the event if the source path cannot be resolved.
+    unsigned int src_path_length = path_to_string(src_path, &old_path);
+    if (src_path_length <= 1 || src_path_length >= PATH_MAX) {
         return 0;
     }
-    path_to_string(temp_path, new_dir);
-    unsigned int path_length = combine_paths(temp_path, (const char *)new_name) & (PATH_MAX - 1);
 
-    // The link operation involves a write on the newly created link
-    // Observe this operation involves a probe on the source as well (old_dentry). But that
-    // access is going to get catch by path_lookupat (and reporting it here is harder because
-    // we have the old dentry but not the old mount)
-    submit_file_access(
+    // As with rename, use link-specific cache keys so earlier reads or writes of either path do not suppress the link.
+    // Drop the event only when both endpoints were already reported, so linking the same destination from a different
+    // source still reports the new source read.
+    bool send_source = should_send_path(runner_pid, kLinkSource, &old_path);
+    bool send_destination = should_send_path(runner_pid, kLinkTarget, &new_path);
+    if (!send_source && !send_destination) {
+        return 0;
+    }
+
+    // Keep the masks visible to the verifier despite the preceding path validation.
+    barrier_var(src_path_length);
+    barrier_var(dst_path_length);
+    submit_file_access_double(
         runner_pid,
-        kGenericWrite,
+        kLink,
         KERNEL_FUNCTION(security_path_link),
-        // A path coming from a dentry is always fully resolved
-        noResolve,
         pid,
-        /* child_pid */ 0,
-        /* mode */ get_mode(new_dentry),
-        /* error */ 0,
-        temp_path,
-        path_length);
+        /* mode */ get_mode(old_dentry),
+        src_path,
+        src_path_length & (PATH_MAX - 1),
+        dst_path,
+        dst_path_length & (PATH_MAX - 1));
 
 	return 0;
 }

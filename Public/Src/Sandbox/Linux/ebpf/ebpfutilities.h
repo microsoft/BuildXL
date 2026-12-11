@@ -1596,7 +1596,7 @@ __attribute__((always_inline)) static void submit_file_access_double(
     metadata->pid = pid;
     metadata->operation_type = operation_type;
     metadata->mode = to_ebpf_mode(mode);
-    // The only case where we use double events is rename, which does not need any resolution
+    // Rename and hardlink events carry paths already resolved by the kernel.
     metadata->symlink_resolution = noResolve;
     metadata->is_cacheable = true;
 

@@ -1085,6 +1085,26 @@ GEN_TEST_FN(linkat)
     return EXIT_SUCCESS;
 }
 
+GEN_TEST_FN(linkatTmpfile)
+{
+    GET_CWD;
+    std::string newPath(cwd);
+    newPath.append("/testfile2");
+
+    // Materialize an anonymous O_TMPFILE: the link source has no name of its own.
+    int fd = open(cwd, O_TMPFILE | O_RDWR, 0600);
+    CHECK_RESULT(fd, open);
+
+    std::string fdPath = "/proc/self/fd/" + std::to_string(fd);
+    int result = linkat(AT_FDCWD, fdPath.c_str(), AT_FDCWD, newPath.c_str(), AT_SYMLINK_FOLLOW);
+    CHECK_RESULT(result, linkat);
+
+    close(fd);
+    remove(newPath.c_str());
+
+    return EXIT_SUCCESS;
+}
+
 GEN_TEST_FN(unlink)
 {
     TEMPORARY_FILE

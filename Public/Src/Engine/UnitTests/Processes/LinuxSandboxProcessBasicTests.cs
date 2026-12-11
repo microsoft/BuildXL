@@ -584,16 +584,32 @@ namespace Test.BuildXL.Processes
         public void CallTestlink()
         {
             var result = RunNativeTest(GetNativeTestName(MethodBase.GetCurrentMethod().Name));
-            AssertLogContains(GetAccessReportRegex(UsingEBPFSandbox? ReportedFileOperation.WriteFile : ReportedFileOperation.CreateHardlinkSource, Path.Combine(result.rootDirectory, "testfile")));
-            AssertLogContains(GetAccessReportRegex(UsingEBPFSandbox? ReportedFileOperation.WriteFile : ReportedFileOperation.CreateHardlinkDest, Path.Combine(result.rootDirectory, "testfile2")));
+            AssertLogContains(GetAccessReportRegex(ReportedFileOperation.CreateHardlinkSource, Path.Combine(result.rootDirectory, "testfile")));
+            AssertLogContains(GetAccessReportRegex(ReportedFileOperation.CreateHardlinkDest, Path.Combine(result.rootDirectory, "testfile2")));
         }
 
         [Fact]
         public void CallTestlinkat()
         {
             var result = RunNativeTest(GetNativeTestName(MethodBase.GetCurrentMethod().Name));
-            AssertLogContains(GetAccessReportRegex(UsingEBPFSandbox? ReportedFileOperation.WriteFile : ReportedFileOperation.CreateHardlinkSource, Path.Combine(result.rootDirectory, "testfile")));
-            AssertLogContains(GetAccessReportRegex(UsingEBPFSandbox? ReportedFileOperation.WriteFile : ReportedFileOperation.CreateHardlinkDest, Path.Combine(result.rootDirectory, "testfile2")));
+            AssertLogContains(GetAccessReportRegex(ReportedFileOperation.CreateHardlinkSource, Path.Combine(result.rootDirectory, "testfile")));
+            AssertLogContains(GetAccessReportRegex(ReportedFileOperation.CreateHardlinkDest, Path.Combine(result.rootDirectory, "testfile2")));
+        }
+
+        [Fact]
+        public void CallTestlinkatTmpfile()
+        {
+            // Only the eBPF sandbox reports hardlink sources from the kernel's dentry.
+            if (!UsingEBPFSandbox)
+            {
+                return;
+            }
+
+            // The anonymous source has no name to report as read, so only the destination is reported, as a created file.
+            var result = RunNativeTest(GetNativeTestName(MethodBase.GetCurrentMethod().Name));
+            AssertLogContains(GetAccessReportRegex(ReportedFileOperation.CreateFile, Path.Combine(result.rootDirectory, "testfile2")));
+            AssertLogNotContains(new Regex($@".*Access report received: {ReportedFileOperation.CreateHardlinkSource}:.*", RegexOptions.IgnoreCase));
+            AssertLogNotContains(new Regex($@".*Access report received: {ReportedFileOperation.CreateHardlinkDest}:.*", RegexOptions.IgnoreCase));
         }
 
         [Fact]

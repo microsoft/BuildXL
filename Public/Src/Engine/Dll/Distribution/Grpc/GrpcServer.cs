@@ -2,14 +2,11 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
-using Grpc.Core;
-using Grpc.Core.Interceptors;
 using BuildXL.Engine.Tracing;
 using BuildXL.Cache.ContentStore.Grpc;
 using BuildXL.Utilities.Configuration;
@@ -37,8 +34,6 @@ namespace BuildXL.Engine.Distribution.Grpc
         private readonly DistributedInvocationId m_invocationId;
         private readonly GrpcEncryptionSettings m_encryptionSettings;
 
-        private Server m_server;
-
         private readonly CancellationTokenSource m_cancellationSource = new CancellationTokenSource();
 
         private Microsoft.Extensions.Hosting.IHost m_kestrelServer;
@@ -48,11 +43,6 @@ namespace BuildXL.Engine.Distribution.Grpc
         {
             get
             {
-                if (m_server != null)
-                {
-                    return m_server.Ports.FirstOrDefault().BoundPort;
-                }
-
                 // Get the bound addresses from Kestrel
                 var server = m_kestrelServer.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
                 if (server != null)
@@ -80,44 +70,8 @@ namespace BuildXL.Engine.Distribution.Grpc
         /// <nodoc/>
         public abstract void Start(int port);
 
-        /// <nodoc/>
-        internal void Start(int port, ServerServiceDefinition serverService)
-        {
-            var interceptor = new ServerInterceptor(m_loggingContext, m_invocationId, m_encryptionSettings.AuthenticationEnabled);
-
-            ServerCredentials serverCreds = null;
-
-            if (m_encryptionSettings.EncryptionEnabled)
-            {
-                string certSubjectName = m_encryptionSettings.CertificateSubjectName;
-                if (GrpcEncryptionUtils.TryGetPublicAndPrivateKeys(certSubjectName, out string publicCertificate, out string privateKey, out var _, out string errorMessage) &&
-                    publicCertificate != null &&
-                    privateKey != null)
-                {
-                    serverCreds = new SslServerCredentials(
-                        new List<KeyCertificatePair> { new KeyCertificatePair(publicCertificate, privateKey) },
-                        null,
-                        SslClientCertificateRequestType.RequestAndRequireButDontVerify);
-
-                    Logger.Log.GrpcServerTrace(m_loggingContext, $"Server auth is enabled: {certSubjectName}");
-                }
-                else
-                {
-                    Logger.Log.GrpcServerTraceWarning(m_loggingContext, $"Could not extract public certificate and private key from '{certSubjectName}'. Server will be started without ssl. Error message: '{errorMessage}'");
-                }
-            }
-
-            m_server = new Server(ClientConnectionManager.ServerChannelOptions)
-            {
-                Services = { serverService.Intercept(interceptor) },
-                Ports = { new ServerPort(IPAddress.Any.ToString(), port, serverCreds ?? ServerCredentials.Insecure) },
-            };
-
-            m_server.Start();
-        }
-
         /// <summary>
-        /// Running a kestrel server instead of grpc.core server if it is enabled.
+        /// Starts a Kestrel-hosted gRPC server listening on the given port.
         /// </summary>
         public Task StartKestrel(int port, Action<IServiceCollection> configureGrpcServices, Action<IEndpointRouteBuilder> configureEndpointRouteBuilder)
         {
@@ -186,11 +140,11 @@ namespace BuildXL.Engine.Distribution.Grpc
                                         
                                         httpsOptions.ServerCertificate = cert;
                                         
-                                        // Require client certificates but don't verify them (equivalent to RequestAndRequireButDontVerify)
+                                        // Require client certificates but don't verify them
                                         httpsOptions.ClientCertificateMode = Microsoft.AspNetCore.Server.Kestrel.Https.ClientCertificateMode.RequireCertificate;
                                         httpsOptions.ClientCertificateValidation = (certificate, chain, policyErrors) =>
                                         {
-                                            // Always return true to skip validation, matching the legacy server behavior
+                                            // Always return true to skip validation
                                             return true;
                                         };
                                     });
@@ -208,10 +162,10 @@ namespace BuildXL.Engine.Distribution.Grpc
 
                     webBuilder.ConfigureServices(services =>
                     {
-                        // Register the interceptor so we get the same logging/tracing behavior as the legacy Grpc.Core path (serverService.Intercept(interceptor))
+                        // Register the interceptor that logs each call and validates its invocation id and authentication token
                         services.AddSingleton(new ServerInterceptor(m_loggingContext, m_invocationId, m_encryptionSettings.AuthenticationEnabled));
 
-                        // Configure gRPC with unlimited message sizes to match legacy server and add interceptor
+                        // Configure gRPC with unlimited message sizes and add the interceptor
                         services.AddGrpc(options =>
                         {
                             options.MaxReceiveMessageSize = int.MaxValue;
@@ -247,18 +201,6 @@ namespace BuildXL.Engine.Distribution.Grpc
         /// <nodoc />
         public async Task ShutdownAsync()
         {
-            if (m_server != null)
-            {
-                try
-                {
-                    await m_server.ShutdownAsync();
-                }
-                catch (InvalidOperationException)
-                {
-                    // Shutdown was already requested
-                }
-            }
-
             if (m_kestrelServer != null)
             {
                 try

@@ -3,7 +3,6 @@
 #pragma warning disable 0414
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.ContractsLight;
 using System.Net.Http;
@@ -70,13 +69,6 @@ namespace BuildXL.Engine.Distribution.Grpc
                 }
             }
         }
-
-        /// <summary>
-        /// Default channel options for clients/servers to send/receive unlimited messages.
-        /// </summary>
-        private static readonly ChannelOption[] s_defaultChannelOptions = new ChannelOption[] { new ChannelOption(ChannelOptions.MaxSendMessageLength, int.MaxValue), new ChannelOption(ChannelOptions.MaxReceiveMessageLength, int.MaxValue) };
-
-        public static readonly IEnumerable<ChannelOption> ServerChannelOptions = GetServerChannelOptions();
 
         private readonly LoggingContext m_loggingContext;
         private readonly DistributedInvocationId m_invocationId;
@@ -320,24 +312,6 @@ namespace BuildXL.Engine.Distribution.Grpc
 
                 return Task.CompletedTask;
             });
-        }
-
-        private static IEnumerable<ChannelOption> GetServerChannelOptions()
-        {
-            List<ChannelOption> channelOptions = new List<ChannelOption>();
-            channelOptions.AddRange(s_defaultChannelOptions);
-            if (EngineEnvironmentSettings.GrpcKeepAliveEnabled)
-            {
-                // Pings are sent from client to server, and we do not want server to send pings to client due to the overhead concerns.
-                // We just need to make server accept the pings.
-                channelOptions.Add(new ChannelOption(ExtendedChannelOptions.KeepAlivePermitWithoutCalls, 1)); // enable receiving pings with no data
-                channelOptions.Add(new ChannelOption(ExtendedChannelOptions.KeepAliveTimeMs, 300000)); // 5m-frequent pings
-                channelOptions.Add(new ChannelOption(ExtendedChannelOptions.KeepAliveTimeoutMs, 60000)); // wait for 1m to receive ack for the ping before closing connection.
-                channelOptions.Add(new ChannelOption(ExtendedChannelOptions.MaxPingsWithoutData, 0)); // no limit for pings with no header/data
-                channelOptions.Add(new ChannelOption(ExtendedChannelOptions.MinSentPingIntervalWithoutDataMs, 300000)); // expecting 5m-frequent pings with no header/data. 
-            }
-
-            return channelOptions;
         }
 
         private async Task MonitorConnectionAsync()

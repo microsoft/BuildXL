@@ -2,8 +2,6 @@
 // Licensed under the MIT License.
 
 using System;
-using BuildXL.Distribution.Grpc;
-using BuildXL.Utilities.Configuration;
 using BuildXL.Utilities.Instrumentation.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
@@ -28,17 +26,9 @@ namespace BuildXL.Engine.Distribution.Grpc
         /// <inheritdoc/>
         public override void Start(int port)
         {
-            if (EngineEnvironmentSettings.GrpcKestrelServerEnabled)
-            {
-                _ = StartKestrel(port, 
-                    services => services.AddSingleton(m_grpcOrchestrator), 
-                    endpoints => endpoints.MapGrpcService<GrpcOrchestrator>());
-            }
-            else
-            {
-                var serviceDefinition = Orchestrator.BindService(m_grpcOrchestrator);
-                Start(port, serviceDefinition);
-            }
+            _ = StartKestrel(port,
+                services => services.AddSingleton(m_grpcOrchestrator),
+                endpoints => endpoints.MapGrpcService<GrpcOrchestrator>());
         }
     }
 }

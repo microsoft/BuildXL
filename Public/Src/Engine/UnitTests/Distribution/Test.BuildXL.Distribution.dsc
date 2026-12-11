@@ -11,7 +11,8 @@ namespace Distribution {
         assemblyName: "Test.BuildXL.Distribution",
         sources: globR(d`.`, "*.cs"),
         references: [
-            ...importFrom("BuildXL.Cache.ContentStore").getGrpcPackages(true),
+            importFrom("Grpc.Core.Api").pkg,
+            ...importFrom("BuildXL.Cache.ContentStore").getProtobufPackages(),
             importFrom("BuildXL.Cache.ContentStore").Hashing.dll,
             importFrom("BuildXL.Utilities").Storage.dll,
             importFrom("BuildXL.Engine").Cache.dll,

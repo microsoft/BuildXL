@@ -41,6 +41,6 @@ export const pkgs = [
     { id: "System.Private.ServiceModel", version: "4.10.0" },
     { id: "Microsoft.Extensions.ObjectPool", version: "10.0.9" },
 
-    { id: "Microsoft.Extensions.Hosting.Abstractions", version: "8.0.0" },
-    { id: "Microsoft.Extensions.FileProviders.Abstractions", version: "8.0.0" },
+    { id: "Microsoft.Extensions.Hosting.Abstractions", version: "10.0.16" },
+    { id: "Microsoft.Extensions.FileProviders.Abstractions", version: "10.0.16" },
 ];

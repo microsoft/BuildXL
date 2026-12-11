@@ -39,14 +39,12 @@ export namespace DropDaemon {
             importFrom("Microsoft.AspNet.WebApi.Client").pkg,
             importFrom("Microsoft.VisualStudio.Services.ArtifactServices.Shared").pkg,
             importFrom("Microsoft.VisualStudio.Services.BlobStore.Client").pkg,
+            importFrom("Microsoft.Azure.DedupStorage.Content.WebApi").pkg,
             importFrom("Microsoft.VisualStudio.Services.Client").pkg,
             importFrom("Microsoft.VisualStudio.Services.InteractiveClient").pkg,
             importFrom("Microsoft.Azure.Storage.Common").pkg,
             importFrom("Microsoft.Extensions.Logging.Abstractions").pkg,
 
-            // We need to reference this even though the codepath which uses the path is never activated
-            // because of the way that runtime assemblies are loaded into memory.
-            importFrom("Microsoft.VisualStudio.Services.BlobStore.Client.Cache").pkg,
             ...BuildXLSdk.systemThreadingTasksDataflowPackageReference,
 
             // SBOM related

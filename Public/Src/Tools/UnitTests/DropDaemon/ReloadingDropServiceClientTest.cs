@@ -308,7 +308,17 @@ namespace Test.Tool.DropDaemon
             throw new NotImplementedException();
         }
 
-        public Task<ClientSettingsInfo> TryGetDropSettingsAsync(CancellationToken cancellationToken)
+        public Task<MultiDomainInfo> GetDynamicDomainAsync(string region, string durability, CancellationToken cancellationToken)
+        {
+            throw new NotImplementedException();
+        }
+
+        public Task RecoverSoftDeletedDrop(string dropNamePrefix, DateTime? expirationTime, CancellationToken cancellationToken)
+        {
+            throw new NotImplementedException();
+        }
+
+        public Task<ClientSettingsInfo> TryGetDropSettingsAsync()
         {
             throw new NotImplementedException();
         }

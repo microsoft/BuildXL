@@ -47,11 +47,11 @@ config({
             repositories: importFile(f`config.microsoftInternal.dsc`).isMicrosoftInternal
                 ? {
                     // If nuget resolver failed to download VisualCpp tool, then download it
-                    // manually from "BuildXL.Selfhost" feed into some folder, and specify
+                    // manually from "BuildXL.Internal.Dependencies" feed into some folder, and specify
                     // that folder as the value of "MyInternal" feed below.
                     // "MyInternal": "E:/BuildXLInternalRepos/NuGetInternal",
                     // CODESYNC: bxl.sh, Shared\Scripts\bxl.ps1
-                    "BuildXL.Selfhost": "https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json",
+                    "BuildXL.Internal.Dependencies": "https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json",
                     // Note: From a compliance point of view it is important that MicrosoftInternal has a single feed.
                     // If you need to consume packages make sure they are upstreamed in that feed.
                   }
@@ -185,18 +185,19 @@ config({
                 // Key Vault
                 { id: "Azure.Security.KeyVault.Secrets", version: "4.5.0" },
                 { id: "Azure.Security.KeyVault.Certificates", version: "4.5.1" },
-                { id: "Azure.Identity", version: "1.17.1" },
-                { id: "Microsoft.Identity.Client", version: "4.78.0" },
+                { id: "Azure.Identity", version: "1.21.0" },
+                { id: "Microsoft.Identity.Client", version: "4.85.2" },
                 { id: "Microsoft.IdentityModel.Abstractions", version: "8.25.0" },
-                { id: "Microsoft.Identity.Client.Extensions.Msal", version: "4.78.0" },
-                { id: "Azure.Core", version: "1.50.0" },
-                { id: "Azure.Identity.Broker", version: "1.1.0" },
-                { id: "System.Memory.Data", version: "8.0.1" },
-                { id: "System.ClientModel", version: "1.8.0" },
+                { id: "Microsoft.Identity.Client.Extensions.Msal", version: "4.85.2" },
+                { id: "Azure.Core", version: "1.62.0" },
+                { id: "Azure.Identity.Broker", version: "1.7.0" },
+                { id: "System.Memory.Data", version: "10.0.16" },
+                { id: "System.ClientModel", version: "1.15.0" },
+                { id: "System.Net.ServerSentEvents", version: "10.0.16" },
 
                 // Authentication
-                { id: "Microsoft.Identity.Client.Broker", version: "4.78.0" },
-                { id: "Microsoft.Identity.Client.NativeInterop", version: "0.19.4" },
+                { id: "Microsoft.Identity.Client.Broker", version: "4.85.2" },
+                { id: "Microsoft.Identity.Client.NativeInterop", version: "0.20.6" },
                 { id: "Azure.ResourceManager", version: "1.13.0"},
                 
                 // Package sets
@@ -288,9 +289,9 @@ config({
                 { id: "BuildXL.Azurite.Executables", version: "1.0.0-CI-20230614-171424" },
 
                 // Testing
-                { id: "System.Security.Cryptography.ProtectedData", version: "10.0.16" },
-                { id: "System.Configuration.ConfigurationManager", version: "10.0.16" },
-                { id: "System.Diagnostics.EventLog", version: "10.0.16" },
+                { id: "System.Security.Cryptography.ProtectedData", version: "11.0.1" },
+                { id: "System.Configuration.ConfigurationManager", version: "11.0.1" },
+                { id: "System.Diagnostics.EventLog", version: "11.0.1" },
 
                 // WARNING: FluentAssertions moved to a commercial license starting from V8.0.0
                 // NEVER EVER UPDATE THIS PACKAGE BEYOND V7
@@ -314,8 +315,8 @@ config({
                 { id: "System.Windows.Extensions", version: "7.0.0" },
                 { id: "System.Drawing.Common", version: "7.0.0" },
                 { id: "Microsoft.Win32.SystemEvents", version: "7.0.0" },
-                { id: "System.Security.Cryptography.Pkcs", version: "10.0.16" },
-                { id: "Microsoft.Bcl.Cryptography", version: "10.0.16" },
+                { id: "System.Security.Cryptography.Pkcs", version: "11.0.1" },
+                { id: "Microsoft.Bcl.Cryptography", version: "11.0.1" },
 
                 { id: "ILRepack", version: "2.0.16" },
 
@@ -394,7 +395,7 @@ config({
                 { id: "Microsoft.Extensions.Diagnostics", version: "8.0.0" },
                 { id: "Microsoft.Extensions.Logging.Configuration", version: "8.0.0" },
                 { id: "Microsoft.Extensions.Diagnostics.ExceptionSummarization", version: "8.0.0" },
-                { id: "Microsoft.Extensions.Diagnostics.Abstractions", version: "8.0.0" },
+                { id: "Microsoft.Extensions.Diagnostics.Abstractions", version: "10.0.16" },
                 { id: "Microsoft.Extensions.Compliance.Abstractions", version: "8.0.0" },
                 { id: "Microsoft.Extensions.DependencyInjection.AutoActivation", version: "8.0.0"},
                 { id: "Microsoft.Extensions.Telemetry", version: "8.0.0" },
@@ -525,7 +526,7 @@ config({
                     moduleName: "YarnTool",
                     extractedValueName: "yarnPackage",
                     url: importFile(f`config.microsoftInternal.dsc`).isMicrosoftInternal
-                        ? 'https://cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/yarn/-/yarn-1.22.19.tgz'
+                        ? 'https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/yarn/-/yarn-1.22.19.tgz'
                         : Environment.getFlag("[Sdk.BuildXL]usePublicDepsOnlyFeed")
                             // CODESYNC: .azdo/scripts/SetVariablePats.ps1
                             ? 'https://1essharedassets.pkgs.visualstudio.com/1esPkgs/_packaging/BuildXL.Internal.PublicDepsOnly/npm/registry/yarn/-/yarn-1.22.19.tgz'

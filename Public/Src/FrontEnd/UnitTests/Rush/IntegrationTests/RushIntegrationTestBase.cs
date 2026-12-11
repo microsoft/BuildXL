@@ -485,7 +485,7 @@ config({{
                         .Where(line => !line.TrimStart().StartsWith("registry=", StringComparison.OrdinalIgnoreCase)
                                     && !line.TrimStart().StartsWith("always-auth=", StringComparison.OrdinalIgnoreCase));
                     File.WriteAllText(defaultNpmRcPath,
-                        $"registry=https://cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/{Environment.NewLine}" +
+                        $"registry=https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/{Environment.NewLine}" +
                         $"always-auth=true{Environment.NewLine}" +
                         string.Join(Environment.NewLine, authLines));
                 }

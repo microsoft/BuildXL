@@ -17,7 +17,7 @@ namespace Contents {
 @@public
 export const pkg: Managed.ManagedNugetPackage =
     Managed.Factory.createNugetPackage(
-        "Microsoft.VisualStudio.Services.BlobStore.Client.Cache",
+        "Microsoft.Azure.DedupStorage.Content.WebApi",
         "0.0.0",
         Contents.all,
         [],

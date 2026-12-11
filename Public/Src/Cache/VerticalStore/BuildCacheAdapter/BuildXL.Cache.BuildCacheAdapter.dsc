@@ -19,6 +19,7 @@ namespace BuildCacheAdapter {
             importFrom("Microsoft.VisualStudio.Services.InteractiveClient").pkg,
             importFrom("Microsoft.VisualStudio.Services.Client").pkg,
             importFrom("Microsoft.VisualStudio.Services.BlobStore.Client").pkg,
+            importFrom("Microsoft.Azure.DedupStorage.Content.WebApi").pkg,
 
             ...addIf(BuildXLSdk.isDotNetCoreOrStandard,
                 Managed.Factory.createBinary(importFrom("Microsoft.Net.Http").Contents.all, r`lib/portable-net40+sl4+win8+wp71+wpa81/System.Net.Http.Primitives.dll`)

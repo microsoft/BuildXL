@@ -61,11 +61,11 @@ $endpointCredentials = @(
         password = $OneEsPat
     },
     @{
-        endpoint = "https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json"
+        endpoint = "https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json"
         password = $CbPat
     },
     @{
-        endpoint = "https://cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/yarn/-/yarn-1.22.19.tgz"
+        endpoint = "https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/yarn/-/yarn-1.22.19.tgz"
         password = $CbPat
     },
     # BuildXL.Internal.PublicDepsOnly feed. CODESYNC: config.dsc

@@ -127,7 +127,7 @@ namespace BuildXL.Utilities.Tracing
                         break;
                     case UserRequestedAuthenticationMethod.ManagedIdentity:
                         // Managed identity: resolve via IMDS on the current VM.
-                        credential = new ManagedIdentityCredential(clientId);
+                        credential = new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(clientId));
                         break;
                     case UserRequestedAuthenticationMethod.InteractiveAuthentication:
                         credential = new InteractiveClientTokenCredential(

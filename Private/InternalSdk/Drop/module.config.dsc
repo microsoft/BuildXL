@@ -37,11 +37,6 @@ module({
 });
 
 module({
-    name: "Microsoft.VisualStudio.Services.BlobStore.Client.Cache",
-	projects: [f`Microsoft.VisualStudio.Services.BlobStore.Client.Cache.dsc`]
-});
-
-module({
     name: "Microsoft.VisualStudio.Services.Symbol.App.Core",
 	projects: [f`Microsoft.VisualStudio.Services.Symbol.App.Core.dsc`]
 });

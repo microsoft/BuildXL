@@ -807,7 +807,7 @@ if ($isMicrosoftInternal -and (-not $isRunningOnADO)) {
     $credProvider = Get-ChildItem $Nuget_CredentialProviders_Path\* -File -Include CredentialProvider*.exe | Select-Object -First 1
 
     # CODESYNC: config.dsc. The URI needs to match the (single) feed used for the internal build
-    $internalFeed = "https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json"
+    $internalFeed = "https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json"
 
     Log "Launching the credential provider with (maybe required) user interaction."
     # Launch the provider making sure we allow for UI (C option) and that the token gets redacted from the console (R option)
@@ -851,7 +851,7 @@ if ($isMicrosoftInternal -and (-not $isRunningOnADO)) {
     $statusCode = 0;
 
     try {
-        $response = Invoke-WebRequest -Uri "https://feeds.dev.azure.com/cloudbuild/CloudBuild/_apis/packaging/feeds?api-version=7.1-preview.1" -UseBasicParsing -Method GET -Headers $headers
+        $response = Invoke-WebRequest -Uri "https://feeds.dev.azure.com/mseng/Domino/_apis/packaging/feeds?api-version=7.1-preview.1" -UseBasicParsing -Method GET -Headers $headers
         $statusCode = $response.StatusCode
     }
     catch {
@@ -869,16 +869,16 @@ if ($isMicrosoftInternal -and (-not $isRunningOnADO)) {
         New-Item -Path "$env:USERPROFILE/.npmrc" -ItemType File
     }
     else {
-        Set-Content -Path "$env:USERPROFILE/.npmrc" -Value (Get-Content "$env:USERPROFILE/.npmrc" | Select-String -Pattern '.*\/\/cloudbuild\.pkgs\.visualstudio\.com\/_packaging\/BuildXL\.Selfhost\/npm\/registry.*' -NotMatch)
+        Set-Content -Path "$env:USERPROFILE/.npmrc" -Value (Get-Content "$env:USERPROFILE/.npmrc" | Select-String -Pattern '.*\/\/pkgs\.dev\.azure\.com\/mseng\/Domino\/_packaging\/BuildXL\.Internal\.Dependencies\/npm\/registry.*' -NotMatch)
     }
 
     # base64 encode the token
     $b64token = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($token))
 
     # add new lines with token to npmrc
-    Add-Content -Path "$env:USERPROFILE/.npmrc" -Value "//cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/:username=VssSessionToken" -Encoding UTF8
-    Add-Content -Path "$env:USERPROFILE/.npmrc" -Value "//cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/:_password=$b64token" -Encoding UTF8
-    Add-Content -Path "$env:USERPROFILE/.npmrc" -Value "//cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/:email=not-used@example.com" -Encoding UTF8
+    Add-Content -Path "$env:USERPROFILE/.npmrc" -Value "//pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/:username=VssSessionToken" -Encoding UTF8
+    Add-Content -Path "$env:USERPROFILE/.npmrc" -Value "//pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/:_password=$b64token" -Encoding UTF8
+    Add-Content -Path "$env:USERPROFILE/.npmrc" -Value "//pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/:email=not-used@example.com" -Encoding UTF8
 }
 
 $executable = $useDeployment.domino;

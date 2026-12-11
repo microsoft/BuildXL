@@ -187,7 +187,7 @@ export const pkgs = [
     { id: "System.Threading", version: pkgVersion },
     { id: "System.Threading.Overlapped", version: pkgVersion },
     { id: "System.Threading.Tasks", version: pkgVersion },
-    { id: "System.Formats.Asn1", version: "10.0.16"},
+    { id: "System.Formats.Asn1", version: "11.0.1"},
     
     { id: "System.Threading.Tasks.Parallel", version: pkgVersion },
     { id: "System.Threading.Thread", version: pkgVersion },

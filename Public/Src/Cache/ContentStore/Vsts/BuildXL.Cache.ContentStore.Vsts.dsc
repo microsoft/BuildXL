@@ -23,6 +23,7 @@ namespace Vsts {
             importFrom("BuildXL.Utilities").Utilities.Core.dll,
             ...getAzureBlobStorageSdkPackages(true),
             importFrom("Microsoft.VisualStudio.Services.BlobStore.Client").pkg,
+            importFrom("Microsoft.Azure.DedupStorage.Content.WebApi").pkg,
             importFrom("Microsoft.VisualStudio.Services.Client").pkg,
             importFrom("Microsoft.VisualStudio.Services.InteractiveClient").pkg,
             ...BuildXLSdk.systemThreadingTasksDataflowPackageReference,

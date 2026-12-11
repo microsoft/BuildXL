@@ -12,13 +12,13 @@ The NUGET_CREDENTIALPROVIDERS_PATH should be updated to point to the latest Cred
 ## Notes for future changes
 After making code changes, please test your newly generated CredentialProviderBuildXL.exe
 nuget.exe calls the nuget credential provider by passing uri via command line. Sample command:
-CredentialProviderBuildXL.exe -uri https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json -verbosity detailed
+CredentialProviderBuildXL.exe -uri https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json -verbosity detailed
 
 Sample valid output on the console:
 { "Username":"DoesNotReallyMatterForPATs","Password":"<PAT_HERE>","Message":""}
 
 Sample error output on the console:
-Error:  The value of the env var 'CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT' is not set, so the credentials for 'https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json' cannot be retrieved.
+Error:  The value of the env var 'CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT' is not set, so the credentials for 'https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json' cannot be retrieved.
 
 Please modify the url in the example above to check if your newly added nuget uri is returning expected json output on the console.
 

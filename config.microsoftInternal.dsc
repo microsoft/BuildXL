@@ -3,8 +3,8 @@
 
 const isMicrosoftInternal = Environment.getFlag("[Sdk.BuildXL]microsoftInternal");
 
-const artifactNugetVersion = "19.254.35907-buildid29691232";
-const azureDevopsNugetVersion = "19.254.0-internal202503071";
+const artifactNugetVersion = "20.284.38007-buildid32924847";
+const azureDevopsNugetVersion = "20.284.20261207.1-ci";
 const qTestVersion = "26.12.5-ga8a3ed55";
 
 // These packages are Microsoft internal packages.
@@ -38,6 +38,8 @@ export const pkgs = isMicrosoftInternal ? [
         "Mono.Unix",
         "Microsoft.Identity.Client.Desktop" ] },
     { id: "Microsoft.VisualStudio.Services.BlobStore.Client", version: artifactNugetVersion, dependentPackageIdsToSkip: ["*"], dependentPackageIdsToIgnore: ["Microsoft.BuildXL.Cache.Hashing", "Microsoft.BuildXL.Cache.ContentStore.Hashing", "Microsoft.BuildXL.Cache.Interfaces", "Microsoft.BuildXL.Cache.ContentStore.UtilitiesCore", "DotNetFxRefAssemblies.Corext"] },
+    { id: "Microsoft.Azure.DedupStorage.Content.WebApi", version: "20261119.1.0" },
+    { id: "Microsoft.Azure.DedupStorage.Common.WebApi", version: "20261119.1.0" },
     { id: "Microsoft.VisualStudio.Services.Client", version: azureDevopsNugetVersion, dependentPackageIdsToSkip: [ "Microsoft.Net.Http", "Microsoft.AspNet.WebApi.Client", "Microsoft.Data.SqlClient", "System.Security.Cryptography.OpenSsl", "System.Security.Principal.Windows" ] },
     { id: "Microsoft.VisualStudio.Services.InteractiveClient", version: azureDevopsNugetVersion, dependentPackageIdsToSkip: [ "Ben.Demystifier" ], dependentPackageIdsToIgnore: [ "Ben.Demystifier" ] },
     { id: "Microsoft.Azure.Storage.Common", version: "11.2.3" },
@@ -55,7 +57,6 @@ export const pkgs = isMicrosoftInternal ? [
     { id: "Drop.App.Core", version: artifactNugetVersion, dependentPackageIdsToSkip: ["*"], dependentPackageIdsToIgnore: ["Microsoft.BuildXL.Cache.Hashing", "Microsoft.BuildXL.Cache.Interfaces", "Microsoft.BuildXL.Cache.Libraries", "Microsoft.BuildXL.Utilities", "Microsoft.BuildXL.Utilities.Core", "Microsoft.BuildXL.Native", "Microsoft.BuildXL.Cache.ContentStore.Hashing", "Microsoft.BuildXL.Cache.ContentStore.Interfaces", "Microsoft.BuildXL.Cache.ContentStore.UtilitiesCore", "DotNetFxRefAssemblies.Corext", "System.Data.SQLite.Core"] },
     { id: "Drop.Client", version: artifactNugetVersion, dependentPackageIdsToSkip: ["*"], dependentPackageIdsToIgnore: ["Microsoft.BuildXL.Cache.Hashing", "Microsoft.BuildXL.Cache.ContentStore.Hashing", "Microsoft.BuildXL.Cache.ContentStore.UtilitiesCore", "DotNetFxRefAssemblies.Corext"] },
     { id: "ItemStore.Shared", version: artifactNugetVersion, dependentPackageIdsToSkip: ["*"], dependentPackageIdsToIgnore: ["Microsoft.BuildXL.Cache.Hashing", "Microsoft.BuildXL.Cache.Interfaces", "Microsoft.BuildXL.Cache.ContentStore.Hashing", "Microsoft.BuildXL.Cache.ContentStore.UtilitiesCore", "DotNetFxRefAssemblies.Corext"] },
-    { id: "Microsoft.VisualStudio.Services.BlobStore.Client.Cache", version: artifactNugetVersion, dependentPackageIdsToSkip: ["*"], dependentPackageIdsToIgnore: ["Microsoft.BuildXL.Cache.Hashing", "Microsoft.BuildXL.Cache.Interfaces", "Microsoft.BuildXL.Cache.Libraries", "Microsoft.BuildXL.Cache.ContentStore.Hashing", "Microsoft.BuildXL.Cache.ContentStore.Interfaces", "Microsoft.BuildXL.Cache.ContentStore.UtilitiesCore", "DotNetFxRefAssemblies.Corext"] },
     { id: "Microsoft.Windows.Debuggers.SymstoreInterop", version: "1.0.1-netstandard2.0" },
     { id: "Symbol.Client", version: artifactNugetVersion, dependentPackageIdsToSkip: ["*"], dependentPackageIdsToIgnore: ["Microsoft.BuildXL.Cache.Hashing", "Microsoft.BuildXL.Cache.ContentStore.Hashing", "Microsoft.BuildXL.Cache.ContentStore.UtilitiesCore", "DotNetFxRefAssemblies.Corext"] },
     { id: "TransientFaultHandling.Core", version: "5.1.1209.1" },

@@ -156,7 +156,7 @@ namespace Test.BuildXL.FrontEnd.Yarn
             {
                 File.WriteAllText(
                     Path.Combine(config.Layout.SourceDirectory.ToString(PathTable), ".npmrc"),
-                    $"registry=https://cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/{Environment.NewLine}always-auth=true");
+                    $"registry=https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/{Environment.NewLine}always-auth=true");
             }
 
             // This bootstraps the 'repo'

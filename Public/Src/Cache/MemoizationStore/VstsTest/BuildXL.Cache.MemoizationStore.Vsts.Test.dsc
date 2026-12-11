@@ -41,7 +41,8 @@ namespace VstsTest {
         ],
         runtimeContent: [
             ...addIf(BuildXLSdk.isFullFramework,
-                importFrom("Microsoft.VisualStudio.Services.BlobStore.Client").pkg
+                importFrom("Microsoft.VisualStudio.Services.BlobStore.Client").pkg,
+                importFrom("Microsoft.Azure.DedupStorage.Content.WebApi").pkg
             ),
         ],
     });

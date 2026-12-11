@@ -33,7 +33,7 @@ case finish quickly without creating branches, pull requests, or work items.
 - Only move versions forward. Compare versions using NuGet version semantics, never string
   comparison.
 - Packages are consumed through the single internal feed
-  `https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json`
+  `https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json`
   (see `config.dsc`). A version is eligible only if it is available from that feed. Never add
   feeds to the build configuration to make an update resolve.
 - If a package lookup fails (authentication, network, or feed errors), do not treat it as "no
@@ -58,16 +58,16 @@ Determine whether every group needs an update before creating any branch, editin
 running a build. On days with nothing to update, the job should only perform these lookups.
 
 1. Read each package's currently pinned version from the file listed for its group.
-2. List the versions available in `BuildXL.Selfhost` with the NuGet flat container endpoint,
+2. List the versions available in `BuildXL.Internal.Dependencies` with the NuGet flat container endpoint,
    using the lowercase package ID:
-   `https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/flat2/<lowercase-package-id>/index.json`.
+   `https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/flat2/<lowercase-package-id>/index.json`.
    Authenticate with the Azure DevOps token available to the job. Do not use `nuget list`,
    package restores, or builds to discover versions.
 3. The response's `versions` array is not sorted by NuGet precedence. Parse and sort the
    versions yourself, apply the group's prerelease rules, and pick the newest version.
 4. A group needs an update only if that version is newer than the pinned version.
 5. Upstream sources listed below are informational only. Use them to explain why a newer
-   upstream version is not yet eligible; never update to a version that `BuildXL.Selfhost`
+   upstream version is not yet eligible; never update to a version that `BuildXL.Internal.Dependencies`
    does not list.
 
 ## Group 1: SBOM and component detection (`sbom`)
@@ -101,7 +101,7 @@ These packages are one logical update set. Update them together in one pull requ
 - QTest versions look like `26.11.12-g7fec250d` (a date plus a git hash). They are NuGet
   prerelease versions, so include prerelease versions when searching for this group.
 - Choose the newest version that is available for **both** `CB.QTest` and `CB.QTestLinux` in
-  `BuildXL.Selfhost`. If only one package has a newer version, do not update and report it.
+  `BuildXL.Internal.Dependencies`. If only one package has a newer version, do not update and report it.
 - Validate with `cmd /c "bxl.cmd -minimal /server-"`.
 
 ## Group 3: .NET servicing (`dotnet`)

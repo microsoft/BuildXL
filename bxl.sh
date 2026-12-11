@@ -532,7 +532,7 @@ function setAuthenticationTokenInNpmrc() {
         touch "$HOME/.npmrc"
 
         while read line; do
-            if [[ "$line" == *"//cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry"* ]]; then
+            if [[ "$line" == *"//pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry"* ]]; then
                 continue
             fi
 
@@ -544,7 +544,7 @@ function setAuthenticationTokenInNpmrc() {
 
     # get a cached token from credential provider (it should already be cached from when we called it earlier for nuget)
     # we use the nuget uri here, but all this does is return a token with vso_packaging which is what we need for npm
-    credProviderOutput=$($credProviderPath -U https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json -C -F Json)
+    credProviderOutput=$($credProviderPath -U https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json -C -F Json)
 
     # output is in the format '{"Username":"VssSessionToken","Password":"token"}'
     # The token may be a JWT (containing '.', '-', '_'), so match anything up to the closing quote
@@ -556,14 +556,14 @@ function setAuthenticationTokenInNpmrc() {
     # Download resolver pips do not read .npmrc. Pass the same cached token through the
     # credential provider environment used by authenticated Download resolvers.
     if [[ -z "$VSS_NUGET_EXTERNAL_FEED_ENDPOINTS" ]]; then
-        export VSS_NUGET_EXTERNAL_FEED_ENDPOINTS="{\"endpointCredentials\":[{\"endpoint\":\"https://pkgs.dev.azure.com/1essharedassets/_packaging/BuildXL/nuget/v3/index.json\",\"password\":\"$lkgToken\"},{\"endpoint\":\"https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json\",\"password\":\"$token\"},{\"endpoint\":\"https://cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/yarn/-/yarn-1.22.19.tgz\",\"password\":\"$token\"}]}"
+        export VSS_NUGET_EXTERNAL_FEED_ENDPOINTS="{\"endpointCredentials\":[{\"endpoint\":\"https://pkgs.dev.azure.com/1essharedassets/_packaging/BuildXL/nuget/v3/index.json\",\"password\":\"$lkgToken\"},{\"endpoint\":\"https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json\",\"password\":\"$token\"},{\"endpoint\":\"https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/yarn/-/yarn-1.22.19.tgz\",\"password\":\"$token\"}]}"
     fi
 
     # write new token to file
     echo "" >> "$HOME/.npmrc"
-    echo "//cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/:username=VssSessionToken" >> "$HOME/.npmrc"
-    echo "//cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/:_password=$b64token" >> "$HOME/.npmrc"
-    echo "//cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/:email=not-used@example.com" >> "$HOME/.npmrc"
+    echo "//pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/:username=VssSessionToken" >> "$HOME/.npmrc"
+    echo "//pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/:_password=$b64token" >> "$HOME/.npmrc"
+    echo "//pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/:email=not-used@example.com" >> "$HOME/.npmrc"
 }
 
 # allow this script to be sourced, in which case we shouldn't execute anything
@@ -620,7 +620,7 @@ fi
 # On ADO builds, the CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT_B64 variable is set instead.
 # TF_BUILD is an environment variable that is always present on ADO builds. So we use it to detect that case.
 if [[ -n "$arg_Internal" &&  ! -n "$TF_BUILD" ]];then
-    launchCredProvider "https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json"
+    launchCredProvider "https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json"
     launchCredProvider "https://pkgs.dev.azure.com/1essharedassets/_packaging/BuildXL/nuget/v3/index.json"
     setAuthenticationTokenInNpmrc
 fi
@@ -645,7 +645,7 @@ if [[ -n "$arg_Internal" && -n "$ADOBuild" && (! -n $VSS_NUGET_EXTERNAL_FEED_END
         exit 1
     fi
 
-    export VSS_NUGET_EXTERNAL_FEED_ENDPOINTS="{\"endpointCredentials\":[{\"endpoint\":\"https://pkgs.dev.azure.com/1essharedassets/_packaging/BuildXL/nuget/v3/index.json\",\"password\":\"$PAT1esSharedAssets\"},{\"endpoint\":\"https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json\",\"password\":\"$PATCloudBuild\"},{\"endpoint\":\"https://cloudbuild.pkgs.visualstudio.com/_packaging/BuildXL.Selfhost/npm/registry/yarn/-/yarn-1.22.19.tgz\",\"password\":\"$PATCloudBuild\"}]}" 
+    export VSS_NUGET_EXTERNAL_FEED_ENDPOINTS="{\"endpointCredentials\":[{\"endpoint\":\"https://pkgs.dev.azure.com/1essharedassets/_packaging/BuildXL/nuget/v3/index.json\",\"password\":\"$PAT1esSharedAssets\"},{\"endpoint\":\"https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json\",\"password\":\"$PATCloudBuild\"},{\"endpoint\":\"https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/npm/registry/yarn/-/yarn-1.22.19.tgz\",\"password\":\"$PATCloudBuild\"}]}" 
     export CLOUDBUILD_BUILDXL_SELFHOST_FEED_PAT_B64=$(echo -ne "$PATCloudBuild" | base64)
 fi
 

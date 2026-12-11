@@ -7,6 +7,11 @@ module({
 });
 
 module({
+    name: "Microsoft.Azure.DedupStorage.Content.WebApi",
+    projects: [f`Microsoft.Azure.DedupStorage.Content.WebApi.dsc`]
+});
+
+module({
     name: "Microsoft.VisualStudio.Services.BlobStore.Client", 
     projects: [f`Microsoft.VisualStudio.Services.BlobStore.Client.dsc`]
 });

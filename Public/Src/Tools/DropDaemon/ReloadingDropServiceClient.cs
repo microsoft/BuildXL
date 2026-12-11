@@ -290,12 +290,30 @@ namespace Tool.ServicePipDaemon
         }
 
         /// <inheritdoc />
-        public Task<ClientSettingsInfo> TryGetDropSettingsAsync(CancellationToken cancellationToken)
+        public Task<MultiDomainInfo> GetDynamicDomainAsync(string region, string durability, CancellationToken cancellationToken)
+        {
+            return RetryAsync(
+                nameof(IDropServiceClient.GetDynamicDomainAsync),
+                (client, ct) => client.GetDynamicDomainAsync(region, durability, ct),
+                cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public Task RecoverSoftDeletedDrop(string dropNamePrefix, DateTime? expirationTime, CancellationToken cancellationToken)
+        {
+            return RetryAsync(
+                nameof(IDropServiceClient.RecoverSoftDeletedDrop),
+                (client, ct) => client.RecoverSoftDeletedDrop(dropNamePrefix, expirationTime, ct),
+                cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public Task<ClientSettingsInfo> TryGetDropSettingsAsync()
         {
             return RetryAsync(
                 nameof(IDropServiceClient.TryGetDropSettingsAsync),
-                (client, ct) => client.TryGetDropSettingsAsync(cancellationToken),
-                cancellationToken);
+                (client, ct) => client.TryGetDropSettingsAsync(),
+                CancellationToken.None);
         }
 
         #endregion

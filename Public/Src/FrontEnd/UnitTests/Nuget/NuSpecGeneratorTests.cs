@@ -50,7 +50,7 @@ namespace Test.BuildXL.FrontEnd.Nuget
         {
             if (isBuildXLFlagSet("[Sdk.BuildXL]microsoftInternal"))
             {
-                return "https://pkgs.dev.azure.com/cloudbuild/_packaging/BuildXL.Selfhost/nuget/v3/index.json";
+                return "https://pkgs.dev.azure.com/mseng/Domino/_packaging/BuildXL.Internal.Dependencies/nuget/v3/index.json";
             }
 
             if (isBuildXLFlagSet("[Sdk.BuildXL]usePublicDepsOnlyFeed"))

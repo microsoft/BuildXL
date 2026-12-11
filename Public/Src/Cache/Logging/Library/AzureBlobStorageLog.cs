@@ -153,7 +153,7 @@ namespace BuildXL.Cache.Logging
             // The client id should point to the managed identity that has Contribute permissions to write into the blob storage
             TokenCredential credentials;
 
-            credentials = new ManagedIdentityCredential(clientId: managedIdentityId);
+            credentials = new ManagedIdentityCredential(managedIdentityId is null ? ManagedIdentityId.SystemAssigned : ManagedIdentityId.FromUserAssignedClientId(managedIdentityId));
 
             var container = new BlobContainerClient(uri, credentials);
 

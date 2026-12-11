@@ -19,7 +19,7 @@ public class ManagedIdentityAzureStorageCredentials : AzureStorageCredentialsBas
     /// <param name="blobUri">The URI of the blob storage account.</param>
     public ManagedIdentityAzureStorageCredentials(string managedIdentityClientId, Uri blobUri) : base(blobUri)
     {
-        _credentials = new ManagedIdentityCredential(managedIdentityClientId);
+        _credentials = new ManagedIdentityCredential(managedIdentityClientId is null ? ManagedIdentityId.SystemAssigned : ManagedIdentityId.FromUserAssignedClientId(managedIdentityClientId));
     }
 
     /// <summary>
@@ -31,7 +31,7 @@ public class ManagedIdentityAzureStorageCredentials : AzureStorageCredentialsBas
     /// <param name="blobUri">The URI of the blob storage account.</param>
     public ManagedIdentityAzureStorageCredentials(Uri blobUri) : base(blobUri)
     {
-        _credentials = new ManagedIdentityCredential();
+        _credentials = new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned);
     }
 
     /// <inheritdoc/>

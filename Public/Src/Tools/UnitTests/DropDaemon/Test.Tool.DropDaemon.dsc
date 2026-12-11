@@ -32,7 +32,7 @@ namespace Test.Tool.DropDaemon {
             importFrom("Microsoft.AspNet.WebApi.Client").pkg,
             importFrom("Microsoft.VisualStudio.Services.ArtifactServices.Shared").pkg,
             importFrom("Microsoft.VisualStudio.Services.BlobStore.Client").pkg,
-            importFrom("Microsoft.VisualStudio.Services.BlobStore.Client.Cache").pkg,
+            importFrom("Microsoft.Azure.DedupStorage.Content.WebApi").pkg,
             importFrom("Microsoft.VisualStudio.Services.Client").pkg,
             importFrom("Microsoft.VisualStudio.Services.InteractiveClient").pkg,
             importFrom("Microsoft.Azure.Storage.Common").pkg,

@@ -84,9 +84,11 @@ extends:
             artifactName: BuildXL -Deploy Dev logs
             logsDirectory: $(BuildXL.LogsDirectory.LKG)
 
-        - powershell: Write-Host "##vso[artifact.upload containerfolder=BuildXL -Deploy Dev logs;artifactname=BuildXL -Deploy Dev logs]$(BuildXL.LogsDirectory.LKG)"
+        - powershell: |
+            if (Test-Path '$(BuildXL.LogsDirectory.LKG)') { Write-Host "##vso[artifact.upload containerfolder=BuildXL -Deploy Dev logs;artifactname=BuildXL -Deploy Dev logs]$(BuildXL.LogsDirectory.LKG)" }
           displayName: Upload -Deploy Dev logs
-          # Fallback when BuildXL did not upload all its logs. It uploads to the same artifact, at the same paths.
+          # Fallback when BuildXL did not upload all its logs. It uploads to the same artifact, at the same paths, and is skipped when
+          # BuildXL did not run.
           condition: and(always(), ne(variables['BuildXLLogsArtifactUploaded'], 'BuildXL -Deploy Dev logs'))
           continueOnError: True
 
@@ -151,8 +153,10 @@ extends:
           parameters:
             logsDirectory: $(BuildXL.LogsDirectory)
 
-        - powershell: Write-Host "##vso[artifact.upload containerfolder=BuildXL -Use Dev logs;artifactname=BuildXL -Use Dev logs]$(BuildXL.LogsDirectory)"
+        - powershell: |
+            if (Test-Path '$(BuildXL.LogsDirectory)') { Write-Host "##vso[artifact.upload containerfolder=BuildXL -Use Dev logs;artifactname=BuildXL -Use Dev logs]$(BuildXL.LogsDirectory)" }
           displayName: Upload -Use Dev logs
-          # Fallback when BuildXL did not upload all its logs. It uploads to the same artifact, at the same paths.
+          # Fallback when BuildXL did not upload all its logs. It uploads to the same artifact, at the same paths, and is skipped when
+          # BuildXL did not run.
           condition: and(always(), ne(variables['BuildXLLogsArtifactUploaded'], 'BuildXL -Use Dev logs'))
           continueOnError: True

@@ -135,7 +135,7 @@ namespace BuildXL.Cache.ContentStore.Interfaces.Extensions
 #if NET10_0_OR_GREATER
             // The `await foreach` body below is identical to the `core` body in the #else branch,
             // but the two can't be merged into a shared helper: the enclosing functions have
-            // different return types (`IAsyncEnumerable` here vs `IAsyncEnumerator` for the net9
+            // different return types (`IAsyncEnumerable` here vs `IAsyncEnumerator` for the
             // factory passed to AsyncEnumerable.Create), and `yield return` can't be relayed
             // through a non-iterator helper.
             return Core(source, count);

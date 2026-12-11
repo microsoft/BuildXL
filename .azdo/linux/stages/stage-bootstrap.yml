@@ -5,7 +5,7 @@ parameters:
 
 - name: sdkVersion
   type: string
-  default: '9.x'
+  default: '10.x'
 
 stages:
 # Bootstrap runs on Ubuntu 22.04, producing an engine consumed by validation stages.

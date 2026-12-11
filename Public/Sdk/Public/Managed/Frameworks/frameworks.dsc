@@ -10,8 +10,6 @@ export const framework : Shared.Framework = (() => {
     switch (qualifier.targetFramework) {
         case "net472":
             return importFrom("Sdk.Managed.Frameworks.Net472").framework;
-        case "net9.0":
-            return importFrom("Sdk.Managed.Frameworks.Net9.0").framework;
         case "net10.0":
             return importFrom("Sdk.Managed.Frameworks.Net10.0").framework;
         case "net11.0":

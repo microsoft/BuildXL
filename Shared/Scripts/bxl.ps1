@@ -86,7 +86,7 @@ param(
 
     # Dev builds default to net11.0 even though defaultQualifier in config.dsc targets net10.0.
     # "win-x64" selects the defaultQualifier framework (net10.0).
-    [ValidateSet("net472", "net9.0", "net10.0", "net11.0", "win-x64", "osx-x64")]
+    [ValidateSet("net472", "net10.0", "net11.0", "win-x64", "osx-x64")]
     [string]$DeployRuntime = "net11.0",
 
     [Parameter(Mandatory = $false)]
@@ -337,7 +337,7 @@ if ($Vs -or $VsAll) {
     }
     else {
         # by default (-vs) we build only .NET Core and only projects targeting one of the .NET Core frameworks
-        $AdditionalBuildXLArguments += "/q:Debug /vsTargetFramework:netstandard2.0 /vsTargetFramework:netstandard2.1 /vsTargetFramework:net9.0 /vsTargetFramework:net10.0 /vsTargetFramework:net11.0";
+        $AdditionalBuildXLArguments += "/q:Debug /vsTargetFramework:netstandard2.0 /vsTargetFramework:netstandard2.1 /vsTargetFramework:net10.0 /vsTargetFramework:net11.0";
     }
 }
 
@@ -547,9 +547,6 @@ if ($DeployConfig -eq "Release") {
     if ($DeployRuntime -eq "net472") {
         $AdditionalBuildXLArguments += "/q:ReleaseNet472"
     }
-    elseif ($DeployRuntime -eq "net9.0") {
-        $AdditionalBuildXLArguments += "/q:ReleaseNet9"
-    }
     elseif ($DeployRuntime -eq "net10.0") {
         $AdditionalBuildXLArguments += "/q:ReleaseNet10"
     }
@@ -569,9 +566,6 @@ if ($DeployConfig -eq "Release") {
 else {
     if ($DeployRuntime -eq "net472") {
         $AdditionalBuildXLArguments += "/q:DebugNet472"
-    }
-    elseif ($DeployRuntime -eq "net9.0") {
-        $AdditionalBuildXLArguments += "/q:DebugNet9"
     }
     elseif ($DeployRuntime -eq "net10.0") {
         $AdditionalBuildXLArguments += "/q:DebugNet10"

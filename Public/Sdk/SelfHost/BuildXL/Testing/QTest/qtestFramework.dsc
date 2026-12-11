@@ -69,7 +69,6 @@ function getQTestDotNetFramework() : Qtest.QTestDotNetFramework {
     switch (qualifier.targetFramework) {
         case "net472":
             return Qtest.QTestDotNetFramework.framework46;
-        case "net9.0":
         case "net10.0":
         case "net11.0":
             return Qtest.QTestDotNetFramework.frameworkCore30;

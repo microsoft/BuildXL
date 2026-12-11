@@ -353,7 +353,7 @@ config({
                 // Used for MSBuild input/output prediction
                 // The current version of Microsoft.Build that is referenced by the prediction package does not 
                 // support .NET 8 anymore, so we have to skip the dependency on Microsoft.Build when importing
-                // The Build package is being explicitly added anyway (with the Net9 qualifier) when needed
+                // The Build package is explicitly added when needed.
                 { id: "Microsoft.Build.Prediction", version: "1.2.27", dependentPackageIdsToSkip: ["Microsoft.Build"] },
 
                 { id: "SharpZipLib", version: "1.3.3" },
@@ -421,7 +421,6 @@ config({
         importFile(f`config.microsoftInternal.dsc`).resolver,
 
         // .NET Runtimes.
-        { kind: "SourceResolver", modules: [f`Public\Sdk\SelfHost\Libraries\Dotnet-Runtime-9-External\module.config.dsc`] },
         { kind: "SourceResolver", modules: [f`Public\Sdk\SelfHost\Libraries\Dotnet-Runtime-10-External\module.config.dsc`] },
         { kind: "SourceResolver", modules: [f`Public\Sdk\SelfHost\Libraries\Dotnet-Runtime-11-External\module.config.dsc`] },
 
@@ -493,36 +492,6 @@ config({
                     moduleName: "DotNet-Runtime.linux-x64.10.0",
                     url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-linux-x64.tar.gz",
                     hash: "VSO0:0CFFC96FFB39508079E4180C590B075333060D6E55781870BBC51B1916BCB99000",
-                    archiveType: "tgz",
-                    requiredFiles: [r`dotnet`],
-                },
-
-                // DotNet Core Runtime 9.0.23
-                {
-                    moduleName: "DotNet-Runtime.win-x64.9.0", 
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/9.0.23/dotnet-runtime-9.0.23-win-x64.zip",
-                    hash: "VSO0:21D55A942EC615A37EC26586F4E38E913E5EAF5394CF21241C736DD2CEA2793D00",
-                    archiveType: "zip",
-                    requiredFiles: [r`dotnet.exe`],
-                },
-                {
-                    moduleName: "DotNet-Runtime.osx-x64.9.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/9.0.23/dotnet-runtime-9.0.23-osx-x64.tar.gz",
-                    hash: "VSO0:52D514F7C6D4AF91F9B7FA31FBB25BB5674B3662058249DDE202632FAF831D6B00",
-                    archiveType: "tgz",
-                    requiredFiles: [r`dotnet`],
-                },
-                {
-                    moduleName: "DotNet-Runtime.osx-arm64.9.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/9.0.23/dotnet-runtime-9.0.23-osx-arm64.tar.gz",
-                    hash: "VSO0:D87B78F1D29DFF55B68716B2A42EB7CCE186E9F1B1C4A2A0437A8570169BD02C00",
-                    archiveType: "tgz",
-                    requiredFiles: [r`dotnet`],
-                },
-                {
-                    moduleName: "DotNet-Runtime.linux-x64.9.0",
-                    url: "https://builds.dotnet.microsoft.com/dotnet/Runtime/9.0.23/dotnet-runtime-9.0.23-linux-x64.tar.gz",
-                    hash: "VSO0:FAC1D9D77266D04A97EB8E06225C9EE85AE7F99A3F496FB094B9B24E4280E27800",
                     archiveType: "tgz",
                     requiredFiles: [r`dotnet`],
                 },
@@ -623,11 +592,6 @@ config({
                 targetFramework: "net472",
                 targetRuntime: "win-x64",
             },
-            DebugNet9: {
-                configuration: "debug",
-                targetFramework: "net9.0",
-                targetRuntime: "win-x64",
-            },
             DebugNet10: {
                 configuration: "debug",
                 targetFramework: "net10.0",
@@ -641,11 +605,6 @@ config({
             DebugDotNetCoreMac: {
                 configuration: "debug",
                 targetFramework: "net10.0",
-                targetRuntime: "osx-x64",
-            },
-            DebugDotNetCoreMacNet9: {
-                configuration: "debug",
-                targetFramework: "net9.0",
                 targetRuntime: "osx-x64",
             },
             DebugDotNetCoreMacNet10: {
@@ -673,11 +632,6 @@ config({
                 targetFramework: "net10.0",
                 targetRuntime: "linux-x64",
             },
-            DebugLinuxNet9: {
-                configuration: "debug",
-                targetFramework: "net9.0",
-                targetRuntime: "linux-x64",
-            },
             DebugLinuxNet10: {
                 configuration: "debug",
                 targetFramework: "net10.0",
@@ -699,11 +653,6 @@ config({
                 targetFramework: "net472",
                 targetRuntime: "win-x64",
             },
-            ReleaseNet9: {
-                configuration: "release",
-                targetFramework: "net9.0",
-                targetRuntime: "win-x64",
-            },
             ReleaseNet10: {
                 configuration: "release",
                 targetFramework: "net10.0",
@@ -717,11 +666,6 @@ config({
             ReleaseDotNetCoreMac: {
                 configuration: "release",
                 targetFramework: "net10.0",
-                targetRuntime: "osx-x64",
-            },
-            ReleaseDotNetCoreMacNet9: {
-                configuration: "release",
-                targetFramework: "net9.0",
                 targetRuntime: "osx-x64",
             },
             ReleaseDotNetCoreMacNet10: {
@@ -747,11 +691,6 @@ config({
             ReleaseLinux: {
                 configuration: "release",
                 targetFramework: "net10.0",
-                targetRuntime: "linux-x64",
-            },
-            ReleaseLinuxNet9: {
-                configuration: "release",
-                targetFramework: "net9.0",
                 targetRuntime: "linux-x64",
             },
             ReleaseLinuxNet10: {

@@ -131,7 +131,7 @@ function parseArgs() {
             arg_Positional+=(
                 "/vs"
                 "/vsTargetFramework:net10.0"
-                "/vsTargetFramework:net9.0"
+                "/vsTargetFramework:net11.0"
                 "/vsTargetFramework:netstandard2.0"
                 "/vsTargetFramework:netstandard2.1")
             arg_Vs="1"
@@ -192,7 +192,7 @@ function installLkg() {
 
     local csproj="<Project Sdk=\"Microsoft.NET.Sdk\">
     <PropertyGroup>
-        <TargetFramework>net9.0</TargetFramework>
+        <TargetFramework>net10.0</TargetFramework>
         <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
     </PropertyGroup>
     <ItemGroup>

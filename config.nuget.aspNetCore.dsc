@@ -5,9 +5,6 @@ const aspVersion = "10.0.16";
 
 // Versions used by framework reference packages for reference assemblies
 // and runtime assemblies respectively
-const asp9RefVersion = "9.0.23";
-const asp9RuntimeVersion = "9.0.23";
-
 const asp10RefVersion = "10.0.16";
 const asp10RuntimeVersion = "10.0.16";
 
@@ -34,16 +31,6 @@ export const pkgs = [
     
     // Microsoft.AsptNetCore.App.Runtime.* packages embed some packages we also consume 
     // directly. Exclude all these packages, and use the proper nuget package directly as needed
-    { id: "Microsoft.AspNetCore.App.Ref", version: asp9RefVersion, alias: "Microsoft.AspNetCore.App.Ref.9.0.0" },
-    { id: "Microsoft.AspNetCore.App.Runtime.win-x64", version: asp9RuntimeVersion, alias: "Microsoft.AspNetCore.App.Runtime.win-x64.9.0.0", 
-        filesToExclude: [r`runtimes/win-x64/lib/net9.0/Microsoft.Extensions.Logging.Abstractions.dll`, r`runtimes/win-x64/lib/net9.0/Microsoft.Extensions.Logging.dll`] },
-    { id: "Microsoft.AspNetCore.App.Runtime.linux-x64", version: asp9RuntimeVersion, alias: "Microsoft.AspNetCore.App.Runtime.linux-x64.9.0.0", 
-        filesToExclude: [r`runtimes/linux-x64/lib/net9.0/Microsoft.Extensions.Logging.Abstractions.dll`, r`runtimes/linux-x64/lib/net9.0/Microsoft.Extensions.Logging.dll`] },
-    { id: "Microsoft.AspNetCore.App.Runtime.osx-x64", version: asp9RuntimeVersion, alias: "Microsoft.AspNetCore.App.Runtime.osx-x64.9.0.0", 
-        filesToExclude: [r`runtimes/osx-x64/lib/net9.0/Microsoft.Extensions.Logging.Abstractions.dll`, r`runtimes/osx-x64/lib/net9.0/Microsoft.Extensions.Logging.dll`] },
-    { id: "Microsoft.AspNetCore.App.Runtime.osx-arm64", version: asp9RuntimeVersion, alias: "Microsoft.AspNetCore.App.Runtime.osx-arm64.9.0.0",
-        filesToExclude: [r`runtimes/osx-arm64/lib/net9.0/Microsoft.Extensions.Logging.Abstractions.dll`, r`runtimes/osx-arm64/lib/net9.0/Microsoft.Extensions.Logging.dll`] },
-
     { id: "Microsoft.AspNetCore.App.Ref", version: asp10RefVersion, alias: "Microsoft.AspNetCore.App.Ref.10.0.0" },
     { id: "Microsoft.AspNetCore.App.Runtime.win-x64", version: asp10RuntimeVersion, alias: "Microsoft.AspNetCore.App.Runtime.win-x64.10.0.0", 
         filesToExclude: [r`runtimes/win-x64/lib/net10.0/Microsoft.Extensions.Logging.Abstractions.dll`, r`runtimes/win-x64/lib/net10.0/Microsoft.Extensions.Logging.dll`] },

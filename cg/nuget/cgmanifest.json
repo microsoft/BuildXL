@@ -590,15 +590,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Microsoft.AspNetCore.App.Ref",
-          "Version": "9.0.23"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Microsoft.AspNetCore.App.Runtime.linux-x64",
           "Version": "10.0.16"
         }
@@ -610,15 +601,6 @@
         "NuGet": {
           "Name": "Microsoft.AspNetCore.App.Runtime.linux-x64",
           "Version": "11.0.1"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "Microsoft.AspNetCore.App.Runtime.linux-x64",
-          "Version": "9.0.23"
         }
       }
     },
@@ -644,15 +626,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Microsoft.AspNetCore.App.Runtime.osx-arm64",
-          "Version": "9.0.23"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Microsoft.AspNetCore.App.Runtime.osx-x64",
           "Version": "10.0.16"
         }
@@ -671,15 +644,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Microsoft.AspNetCore.App.Runtime.osx-x64",
-          "Version": "9.0.23"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Microsoft.AspNetCore.App.Runtime.win-x64",
           "Version": "10.0.16"
         }
@@ -691,15 +655,6 @@
         "NuGet": {
           "Name": "Microsoft.AspNetCore.App.Runtime.win-x64",
           "Version": "11.0.1"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "Microsoft.AspNetCore.App.Runtime.win-x64",
-          "Version": "9.0.23"
         }
       }
     },
@@ -1553,15 +1508,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Microsoft.NETCore.App.Host.linux-x64",
-          "Version": "9.0.23"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Microsoft.NETCore.App.Host.osx-arm64",
           "Version": "10.0.16"
         }
@@ -1573,15 +1519,6 @@
         "NuGet": {
           "Name": "Microsoft.NETCore.App.Host.osx-arm64",
           "Version": "11.0.1"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "Microsoft.NETCore.App.Host.osx-arm64",
-          "Version": "9.0.23"
         }
       }
     },
@@ -1607,15 +1544,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Microsoft.NETCore.App.Host.osx-x64",
-          "Version": "9.0.23"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Microsoft.NETCore.App.Host.win-x64",
           "Version": "10.0.16"
         }
@@ -1627,15 +1555,6 @@
         "NuGet": {
           "Name": "Microsoft.NETCore.App.Host.win-x64",
           "Version": "11.0.1"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "Microsoft.NETCore.App.Host.win-x64",
-          "Version": "9.0.23"
         }
       }
     },
@@ -1661,15 +1580,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Microsoft.NETCore.App.Ref",
-          "Version": "9.0.23"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Microsoft.NETCore.App.Runtime.linux-x64",
           "Version": "10.0.16"
         }
@@ -1681,15 +1591,6 @@
         "NuGet": {
           "Name": "Microsoft.NETCore.App.Runtime.linux-x64",
           "Version": "11.0.1"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "Microsoft.NETCore.App.Runtime.linux-x64",
-          "Version": "9.0.23"
         }
       }
     },
@@ -1715,15 +1616,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Microsoft.NETCore.App.Runtime.osx-arm64",
-          "Version": "9.0.23"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Microsoft.NETCore.App.Runtime.osx-x64",
           "Version": "10.0.16"
         }
@@ -1742,15 +1634,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Microsoft.NETCore.App.Runtime.osx-x64",
-          "Version": "9.0.23"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Microsoft.NETCore.App.Runtime.win-x64",
           "Version": "10.0.16"
         }
@@ -1762,15 +1645,6 @@
         "NuGet": {
           "Name": "Microsoft.NETCore.App.Runtime.win-x64",
           "Version": "11.0.1"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "Microsoft.NETCore.App.Runtime.win-x64",
-          "Version": "9.0.23"
         }
       }
     },

@@ -2,7 +2,6 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 const core50Version = "5.0.0";
-const core90Version = "9.0.23";
 const core100Version = "10.0.16";
 const core110Version = "11.0.1";
 
@@ -19,30 +18,6 @@ export const pkgs = [
     { id: "NETStandard.Library", version: "2.0.3", tfm: ".NETStandard2.0" },
     { id: "Microsoft.NETCore.Platforms", version: core50Version },
     
-    // .NET 9
-
-    // .NET Core 9.0 Dependencies
-    { id: "Microsoft.NETCore.App.Ref", version: core90Version, alias: "Microsoft.NETCore.App.Ref90",
-        // This dll has a partial copy of System.Text.Json which causes collisions with real System.Text.Json
-        filesToExclude: [r`analyzers/dotnet/cs/System.Text.Json.SourceGeneration.dll`] },
-
-    // .NET Core win-x64 runtime deps
-    { id: "Microsoft.NETCore.App.Host.win-x64", version: core90Version, osSkip: [ "macOS", "unix" ], alias: "Microsoft.NETCore.App.Host.win-x64.9.0" },
-    { id: "Microsoft.NETCore.App.Runtime.win-x64", version: core90Version, osSkip: [ "macOS", "unix" ], alias: "Microsoft.NETCore.App.Runtime.win-x64.9.0" },
-
-    // .NET Core osx-x64 runtime deps
-    { id: "Microsoft.NETCore.App.Host.osx-x64", version: core90Version, alias: "Microsoft.NETCore.App.Host.osx-x64.9.0" },
-    { id: "Microsoft.NETCore.App.Runtime.osx-x64", version: core90Version, alias: "Microsoft.NETCore.App.Runtime.osx-x64.9.0"},
-
-    // .NET Core osx-arm64 runtime deps
-    { id: "Microsoft.NETCore.App.Host.osx-arm64", version: core90Version, alias: "Microsoft.NETCore.App.Host.osx-arm64.9.0" },
-    { id: "Microsoft.NETCore.App.Runtime.osx-arm64", version: core90Version, alias: "Microsoft.NETCore.App.Runtime.osx-arm64.9.0"},
-
-    // .NET Core linux-x64 runtime deps
-    { id: "Microsoft.NETCore.App.Runtime.linux-x64", version: core90Version, alias: "Microsoft.NETCore.App.Runtime.linux-x64.9.0" },
-    { id: "Microsoft.NETCore.App.Host.linux-x64", version: core90Version, alias: "Microsoft.NETCore.App.Host.linux-x64.9.0" },
-
-
     // .NET 10
 
     // .NET Core 10.0 Dependencies

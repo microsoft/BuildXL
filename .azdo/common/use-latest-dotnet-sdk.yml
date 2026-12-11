@@ -1,7 +1,7 @@
 parameters:
 - name: sdkVersion
   type: string
-  default: '9.x'
+  default: '10.x'
 
 steps:
 - task: UseDotNet@2

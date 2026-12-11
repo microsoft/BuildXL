@@ -43,7 +43,7 @@ parameters:
 
 - name: sdkVersion
   type: string
-  default: '9.x'
+  default: '10.x'
 
 # Pre-build steps, including downloading BuildXL if needed
 - name: preBuildSteps

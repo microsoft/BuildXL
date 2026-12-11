@@ -1,6 +1,6 @@
 # Mostly Copilot generated. Excuse the quirks..
 #
-# This script queries the .NET 9.0 and 10.0 download pages to determine the latest runtime version,
+# This script queries the .NET 10 download page to determine the latest runtime version,
 # updates the constants in config.nuget.aspNetCore.dsc and config.nuget.dotnetcore.dsc,
 # and updates download URLs in config.dsc using the official release metadata.
 
@@ -47,15 +47,12 @@ function Get-DirectDownloadUrl {
     return $directUrl
 }
 
-# URLs for .NET 9.0 and 10.0 download pages.
-$dotnet9Url = "https://dotnet.microsoft.com/en-us/download/dotnet/9.0"
 $dotnet10Url = "https://dotnet.microsoft.com/en-us/download/dotnet/10.0"
 
-$latestDotnet9 = Get-LatestDotNetVersion -Url $dotnet9Url
 $latestDotnet10 = Get-LatestDotNetVersion -Url $dotnet10Url
 
-if (-not $latestDotnet9 -or -not $latestDotnet10) {
-    Write-Error "Could not determine latest version(s). Exiting."
+if (-not $latestDotnet10) {
+    Write-Error "Could not determine the latest .NET 10 version. Exiting."
     exit 1
 }
 
@@ -69,8 +66,6 @@ Write-Host "Updating NuGet config file: $NugetFile"
 $updatedContent = (Get-Content $NugetFile -Raw) |
     ForEach-Object {
         $_ -replace 'const\s+aspVersion\s*=\s*".*?"', "const aspVersion = `"$latestDotnet10`"" `
-           -replace 'const\s+asp9RefVersion\s*=\s*".*?"', "const asp9RefVersion = `"$latestDotnet9`"" `
-           -replace 'const\s+asp9RuntimeVersion\s*=\s*".*?"', "const asp9RuntimeVersion = `"$latestDotnet9`"" `
            -replace 'const\s+asp10RefVersion\s*=\s*".*?"', "const asp10RefVersion = `"$latestDotnet10`"" `
            -replace 'const\s+asp10RuntimeVersion\s*=\s*".*?"', "const asp10RuntimeVersion = `"$latestDotnet10`""
     }
@@ -80,11 +75,7 @@ Write-Host "Updated NuGet file: $NugetFile"
 
 Write-Host "Updating NuGet dotnet core config file: $DotNetCoreNugetFile"
 
-$updatedContent = (Get-Content $DotNetCoreNugetFile -Raw) |
-    ForEach-Object {
-        $_ -replace 'const\s+core90Version\s*=\s*".*?"', "const core90Version = `"$latestDotnet9`"" `
-           -replace 'const\s+core100Version\s*=\s*".*?"', "const core100Version = `"$latestDotnet10`""
-    }
+$updatedContent = (Get-Content $DotNetCoreNugetFile -Raw) -replace 'const\s+core100Version\s*=\s*".*?"', "const core100Version = `"$latestDotnet10`""
 [IO.File]::WriteAllText($DotNetCoreNugetFile, $updatedContent)
 
 Write-Host "Updated NuGet dotnet core config file: $DotNetCoreNugetFile"
@@ -93,20 +84,16 @@ Write-Host "Updating config file: $ConfigFile"
 
 $osList = @("windows-x64", "macos-x64", "macos-arm64", "linux-x64")
 
-foreach ($latestDotnet in @($latestDotnet10, $latestDotnet9))
+foreach ($os in $osList)
 {
-    foreach ($os in $osList)
-    {
-        # The URLs and package names don't exactly match up. Switch them around
-        $packageOs = $os -replace "macos", "osx" -replace "windows", "win"
-        $majorVersion = $latestDotnet.Split(".")[0]
-        $newUrl = Get-DirectDownloadUrl -Version $latestDotnet -Os $os
+    # The URLs and package names don't exactly match up. Switch them around
+    $packageOs = $os -replace "macos", "osx" -replace "windows", "win"
+    $newUrl = Get-DirectDownloadUrl -Version $latestDotnet10 -Os $os
 
-        # Match the runtime entry's URL, leaving its hash for the manual update.
-        $pattern = '(?ms)(moduleName:\s*"DotNet-Runtime\.' + $packageOs + '\.' + $majorVersion + '\.0".*?url:\s*")[^"]+(")'
-        $updatedContent = (Get-Content $ConfigFile -Raw) -replace $pattern, "`$1$newUrl`$2"
-        [IO.File]::WriteAllText($ConfigFile, $updatedContent)
-    }
+    # Match the runtime entry's URL, leaving its hash for the manual update.
+    $pattern = '(?ms)(moduleName:\s*"DotNet-Runtime\.' + $packageOs + '\.10\.0".*?url:\s*")[^"]+(")'
+    $updatedContent = (Get-Content $ConfigFile -Raw) -replace $pattern, "`$1$newUrl`$2"
+    [IO.File]::WriteAllText($ConfigFile, $updatedContent)
 }
 
 Write-Host "Updated config file: $ConfigFile"

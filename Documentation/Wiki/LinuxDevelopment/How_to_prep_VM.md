@@ -2,11 +2,20 @@
 
 ## Install Prerequisites
 ### Ubuntu 22.04 and 24.04
+
+On Ubuntu 22.04, enable the [Ubuntu .NET backports feed](https://learn.microsoft.com/dotnet/core/install/linux-ubuntu-decision#ubuntu-net-backports-package-repository) before installing the SDK:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y software-properties-common
+sudo add-apt-repository --yes ppa:dotnet/backports
+```
+
 ```bash
 # install packages
 # Note: libelf-dev, zlib1g-dev, and libnuma-dev are required by the eBPF sandbox (CODESYNC: Public/Src/Sandbox/Linux/ebpf/BuildXL.Sandbox.Linux.eBPF.dsc)
 sudo apt-get update 
-sudo apt-get install –y git build-essential libc6-dev openssh-server curl dotnet9 clang libelf-dev zlib1g-dev libnuma-dev
+sudo apt-get install -y git build-essential libc6-dev openssh-server curl dotnet-sdk-10.0 clang libelf-dev zlib1g-dev libnuma-dev
 
 # link libdl.so
 sudo ln -vs /lib/x86_64-linux-gnu/libdl.so.2 /usr/lib/x86_64-linux-gnu/libdl.so
@@ -14,15 +23,7 @@ sudo ln -vs /lib/x86_64-linux-gnu/libdl.so.2 /usr/lib/x86_64-linux-gnu/libdl.so
 
 ### Mariner / Azure Linux
 ```bash
-sudo dnf install -y rsync glibc-static.x86_64 time dotnet-sdk-9.0 clang elfutils-libelf elfutils-libelf-devel zlib-devel libnuma-devel
-```
-
-### Install .NET
-```
-wget https://packages.microsoft.com/config/ubuntu/20.04/packages-microsoft-prod.deb -O packages-microsoft-prod.deb
-sudo dpkg -i packages-microsoft-prod.deb
-rm packages-microsoft-prod.deb
-sudo apt-get install -y dotnet-sdk-6.0 
+sudo dnf install -y rsync glibc-static.x86_64 time dotnet-sdk-10.0 clang elfutils-libelf elfutils-libelf-devel zlib-devel libnuma-devel
 ```
 
 ## Install/configure git credentials provider

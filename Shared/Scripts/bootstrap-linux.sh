@@ -69,16 +69,15 @@ cd ~/git
 debugprint "Required packages:"
     case "$operatingSystem" in
         "ubuntu")            
-            if [[ "$DISTRIB_RELEASE" == "20.04" ]]; then
-                wget https://packages.microsoft.com/config/ubuntu/20.04/packages-microsoft-prod.deb -O packages-microsoft-prod.deb
-                sudo dpkg -i packages-microsoft-prod.deb
-                rm packages-microsoft-prod.deb
+            if [[ "$DISTRIB_RELEASE" == "22.04" ]]; then
+                installPackages "software-properties-common" || exit 1
+                sudo add-apt-repository --yes ppa:dotnet/backports || exit 1
             fi
 
-            installPackages "build-essential" "libc6-dev" "openssh-server" "curl" "dotnet-sdk-9.0" "libelf1" "libelf-dev" "zlib1g-dev" "git" "clang" "libnuma-dev"
+            installPackages "build-essential" "libc6-dev" "openssh-server" "curl" "dotnet-sdk-10.0" "libelf1" "libelf-dev" "zlib1g-dev" "git" "clang" "libnuma-dev" || exit 1
         ;;
         "mariner" | "azurelinux")
-            installPackages "rsync" "glibc-static.x86_64" "time" "dotnet-sdk-9.0" "clang" "elfutils-libelf" "elfutils-libelf-devel" "zlib-devel" "libnuma-devel"
+            installPackages "rsync" "glibc-static.x86_64" "time" "dotnet-sdk-10.0" "clang" "elfutils-libelf" "elfutils-libelf-devel" "zlib-devel" "libnuma-devel" || exit 1
         ;;
     esac
 

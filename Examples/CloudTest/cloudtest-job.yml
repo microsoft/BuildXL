@@ -64,7 +64,7 @@ jobs:
             displayName: 'Install .NET SDK 9.x'
             inputs:
               packageType: sdk
-              version: '9.x'
+              version: '10.x'
           - bash: |
               set -eu
               bash bxl.sh --internal --minimal --deploy-dev --release

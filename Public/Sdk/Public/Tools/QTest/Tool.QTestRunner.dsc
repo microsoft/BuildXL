@@ -6,6 +6,13 @@ import {Artifact, Cmd, Transformer, Tool} from "Sdk.Transformers";
 const root = d`.`;
 const dynamicCodeCovString = "DynamicCodeCov";
 const AUTH_TOKEN_ENV_VAR_NAME_JSON_KEY = '"AuthTokenEnvVarName"';
+/**
+ * QTest exit code for a shard that wrote its complete result set but had failing tests.
+ * Matches QTest's FrameworkRunner.ShardCompletedWithTestFailuresExitCode.
+ */
+const qTestShardCompletedWithTestFailuresExitCode = 5;
+/** QTest exit codes for general failure (2) and expected retries (42); BuildXL retries the process on both. */
+const qTestRetryExitCodes = [2, 42];
 
 // QTest have its own logic to enfore the timeout.
 // The internal QTest timeout = qTestTimeoutSec * qTestAttemptCount
@@ -238,9 +245,9 @@ function createInputsManifest(args: QTestArguments) : File {
 }
 
 /**
- * Get context info file and whether it was generated. Microsoft internal cloud service use only
+ * Get context info file and how this process's Azure DevOps reporting context is generated. Microsoft internal cloud service use only
  */
-function getContextInfoFile(args: QTestArguments) : [File, boolean] {
+function getContextInfoFile(args: QTestArguments, shard?: ShardProcessArguments) : [File, ContextInfoGeneration] {
 
     // If the privilege level is admin, QTest will most likely be executed in VM. However, currently running QTest in VM can result in
     // the following exeception:
@@ -278,10 +285,11 @@ function getContextInfoFile(args: QTestArguments) : [File, boolean] {
           );
     
     // If the context info file is already set, assume the file is being provided from the outside and just honor it.
-    // If we are not running on ADO, there is no need to generate the context info file, as it is only used for
-    // uploading test result to ADO, so just return whatever value we have (even if it is undefined).  
-    if (!shouldGenerateInfoFile(infoFile)) {
-        return [infoFile, false];
+    // Otherwise, only an unsharded process running on ADO gets a generated file (see getContextInfoGeneration),
+    // so just return whatever value we have (even if it is undefined).
+    const generation = getContextInfoGeneration(infoFile, shard);
+    if (generation !== "file") {
+        return [infoFile, generation];
     }
 
     // We are running on ADO. Generate the context file based on the environment.
@@ -306,14 +314,30 @@ function getContextInfoFile(args: QTestArguments) : [File, boolean] {
   "AuthTokenEnvVarName": "SYSTEM_ACCESSTOKEN"
 }`);
 
-    return [infoFile, true];
+    return [infoFile, generation];
 }
 
 /**
- * We only want to generate the file when running on Azure DevOps and the file is not provided, as the file is only used for uploading test result to ADO.
+ * How the Azure DevOps reporting context is generated for a QTest process.
  */
-function shouldGenerateInfoFile(infoFile: File) : boolean {
-    return infoFile === undefined && isRunningOnAzureDevOps();
+type ContextInfoGeneration = "none" | "file" | "join-environment";
+
+/**
+ * The reporting context is only used for uploading test results to ADO, so it is generated only when running on Azure DevOps
+ * and the context info file is not provided. An unsharded process gets a generated context info file. Shards do not upload
+ * results, so they get nothing. The join uploads the combined results and receives its context through pass-through
+ * environment variables, so per-build identifiers do not change its fingerprint.
+ */
+function getContextInfoGeneration(infoFile: File, shard?: ShardProcessArguments) : ContextInfoGeneration {
+    if (infoFile !== undefined || !isRunningOnAzureDevOps()) {
+        return "none";
+    }
+
+    if (shard === undefined) {
+        return "file";
+    }
+
+    return shard.kind === "join" ? "join-environment" : "none";
 }
 
 /**
@@ -377,6 +401,48 @@ function parseQTestContextInfoJson(qTestContextInfoFile: File): IQTestContextInf
  */
 @@public
 export function runQTest(args: QTestArguments): Result {
+    return runQTestProcess(args);
+}
+
+/**
+ * QTest exit code for a shard that wrote its complete result set but had failing tests.
+ * Matches QTest's FrameworkRunner.ShardCompletedWithTestFailuresExitCode.
+ */
+/**
+ * Describes one process scheduled by runShardedQTest.
+ * A "shard" runs one partition of the tests and writes a single result set.
+ * The "join" runs after all shards, reads every shard's result set and reports the logical QTest result.
+ */
+interface ShardProcessArgumentsBase {
+    /** Required by QTest to validate the expected shard count for both execution and join. */
+    count: number;
+}
+
+interface SingleShardProcessArguments extends ShardProcessArgumentsBase {
+    kind: "shard";
+    /** One-based shard index. */
+    index: number;
+    logsDirectory: Directory;
+    outputs: Transformer.Output[];
+}
+
+interface JoinProcessArguments extends ShardProcessArgumentsBase {
+    kind: "join";
+    logsDirectoriesFile: File;
+    resultFiles: File[];
+}
+
+type ShardProcessArguments = SingleShardProcessArguments | JoinProcessArguments;
+
+function isSingleShardProcessArguments(shard: ShardProcessArguments): shard is SingleShardProcessArguments {
+    return shard.kind === "shard";
+}
+
+function isJoinProcessArguments(shard: ShardProcessArguments): shard is JoinProcessArguments {
+    return shard.kind === "join";
+}
+
+function runQTestProcess(args: QTestArguments, shard?: ShardProcessArguments): Result {
     args = Object.merge<QTestArguments>(defaultArgs, args);
     validateArguments(args);
 
@@ -387,9 +453,12 @@ export function runQTest(args: QTestArguments): Result {
     // attempt to find the file at the source root.
     let flakyFile = args.qTestFlakySuppressionFile ? args.qTestFlakySuppressionFile : findFlakyFile();
 
-    let infoFileResult = getContextInfoFile(args);
+    const isShard = shard && isSingleShardProcessArguments(shard);
+
+    let infoFileResult = getContextInfoFile(args, shard);
     let qTestContextInfoFile = infoFileResult[0];
-    let isContextFileGenerated = infoFileResult[1];
+    let isContextFileGenerated = infoFileResult[1] === "file";
+    const useEnvironmentReportingContext = infoFileResult[1] === "join-environment";
 
     let jsProject = args.javaScriptProject;
     let isJSProject = jsProject !== undefined;
@@ -471,12 +540,13 @@ export function runQTest(args: QTestArguments): Result {
         Cmd.flag("--qTestIgnoreQTestSkip", args.qTestIgnoreQTestSkip),
         Cmd.option("--qTestAdditionalOptions ", args.qTestAdditionalOptions),
         Cmd.option("--qTestContextInfo ", Artifact.none(qTestContextInfoFile)),
+        Cmd.flag("--qTestReportingContextFromEnvironment", useEnvironmentReportingContext),
         Cmd.option("--qTestBuildType ", args.qTestBuildType || "unset"),
         Cmd.option("--testSourceDir ", args.testSourceDir),
         Cmd.option("--buildSystem ", "BuildXL"),
         Cmd.option("--qTestExcludeCcTargetsFile ", Artifact.input(args.qTestExcludeCcTargetsFile)),
         Cmd.option("--QTestFlakyTestManagementSuppressionFile ", Artifact.none(flakyFile)),
-        Cmd.flag("--doNotFailForZeroTestCases", args.qTestUnsafeArguments && args.qTestUnsafeArguments.doNotFailForZeroTestCases),
+        Cmd.flag("--doNotFailForZeroTestCases", isShard || (args.qTestUnsafeArguments && args.qTestUnsafeArguments.doNotFailForZeroTestCases)),
         Cmd.flag("--qTestHonorTrxResultSummary", args.qTestHonorTrxResultSummary),
         Cmd.option("--qTestParserType ", args.qTestParserType),
         Cmd.option("--qCodeCoverageEnumType ", qCodeCoverageEnumType),
@@ -503,6 +573,19 @@ export function runQTest(args: QTestArguments): Result {
         Cmd.option("--qTestFailOnResultsUploadError ", qTestFailOnResultsUploadError !== undefined ? (qTestFailOnResultsUploadError ? "true" : "false") : undefined),
         Cmd.flag("--emitGenevaTelemetry", args.emitGenevaTelemetry),
     ];
+
+    if (shard && isSingleShardProcessArguments(shard)) {
+        commandLineArgs = commandLineArgs.concat([
+            Cmd.option("--qTestShardIndex ", shard.index),
+            Cmd.option("--qTestShardCount ", shard.count),
+            Cmd.option("--qTestShardResultLogsDirectory ", Artifact.none(shard.logsDirectory)),
+        ]);
+    } else if (shard && isJoinProcessArguments(shard)) {
+        commandLineArgs = commandLineArgs.concat([
+            Cmd.option("--qTestShardCount ", shard.count),
+            Cmd.option("--qTestShardJoinLogsDirectoriesFile ", Artifact.input(shard.logsDirectoriesFile)),
+        ]);
+    }
 
     if (isJSProject) {
         let jsProjectArguments: Argument[] = [
@@ -593,6 +676,16 @@ export function runQTest(args: QTestArguments): Result {
           ...(isJSProject ? jsProject.passThroughEnvironmentVariables : []),
           ...(qTestContextInfoFileContents.AuthTokenEnvVarName ? [qTestContextInfoFileContents.AuthTokenEnvVarName] : []),
           ...(args.qTestPassThroughEnvironmentVariables || []),
+          ...(useEnvironmentReportingContext ? [
+              "SYSTEM_TEAMPROJECTID",
+              "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI",
+              "SYSTEM_TEAMPROJECT",
+              "SYSTEM_JOBID",
+              "BUILD_BUILDID",
+              "SYSTEM_PULLREQUEST_PULLREQUESTID",
+              "BUILD_SOURCEBRANCH",
+              "SYSTEM_DEFINITIONID",
+          ] : []),
           // Pass SYSTEM_ACCESSTOKEN through to enable test result upload when running on Azure DevOps
           ...addIf(isRunningOnAzureDevOps(), "SYSTEM_ACCESSTOKEN")
         ],
@@ -603,13 +696,19 @@ export function runQTest(args: QTestArguments): Result {
         ...(Environment.hasVariable("__CLOUDBUILD_DOTNETCORE_DEPLOYMENT_PATH__") ? [{name: "__CLOUDBUILD_DOTNETCORE_DEPLOYMENT_PATH__", value: Environment.getStringValue("__CLOUDBUILD_DOTNETCORE_DEPLOYMENT_PATH__")}] : [])
     ];
 
-    let outputs = undefined;
+    let outputs: Transformer.Output[] = undefined;
+    if (shard) {
+        outputs = isSingleShardProcessArguments(shard) ? shard.outputs : [];
+    }
     if (isJSProject)
     {
         //TODO: Frontend should be filtering the TEMP variables. We can remove this filter after or in that PR.
         envVars = envVars.concat(jsProject.environmentVariables.filter(o => o.name !== "TEMP" && o.name !== "TMP"));
-        outputs = jsProject.outputs.map(o => typeof o === "Directory" ? {directory: o, kind: "shared"} : {artifact: o, existence: "optional"});
+        if (!isShard) {
+            outputs = jsProject.outputs.map(o => typeof o === "Directory" ? <Transformer.Output>{directory: o, kind: "shared"} : <Transformer.Output>{artifact: o, existence: "optional"});
+        }
     }
+    const processOutputs: Transformer.Output[] = outputs;
 
     let result = Transformer.execute(
         Object.merge<Transformer.ExecuteArguments>(
@@ -634,6 +733,7 @@ export function runQTest(args: QTestArguments): Result {
                     ...(args.qTestInputs || (args.qTestDirToDeploy ? args.qTestDirToDeploy.contents : [])),
                     ...(args.qTestRuntimeDependencies || []),
                     ...(isJSProject ? jsProject.inputs : []),
+                    ...(shard && isJoinProcessArguments(shard) ? shard.resultFiles : []),
                     args.qTestMsTestPlatformRootPath,
                     // We declare the context info file as a dependency only when we generate it (and it is therefore not a source file)
                     // Otherwise, this file is untracked and no need to declare it as a dependency (in some contexts it comes from outside of known mountpoints, so adding it here will introduce an error)
@@ -652,7 +752,20 @@ export function runQTest(args: QTestArguments): Result {
                 outputs: outputs,
                 sourceRewritePolicy: args.safeSourceRewritesAreAllowed ? args.safeSourceRewritesAreAllowed : "sourceRewritesAreErrors"
             },
-            changeAffectedInputListWrittenFileArg
+            changeAffectedInputListWrittenFileArg,
+            // Shard and join exit codes replace, rather than merge with, any values from args.tools.exec.
+            shard ? {
+                // A shard with failing tests still succeeds so the join can report the failures. That exit is
+                // not cached, so the shard runs again in the next build. The join succeeds only when every test passed.
+                successExitCodes: (isShard ? [0, qTestShardCompletedWithTestFailuresExitCode] : [0]).replaceWhenMerged(),
+                uncacheableExitCodes: (isShard ? [qTestShardCompletedWithTestFailuresExitCode] : []).replaceWhenMerged(),
+                // A process that succeeds fast skips its dependents, which would skip the join.
+                succeedFastExitCodes: [].replaceWhenMerged(),
+                // Keep only infrastructure retries. A caller-supplied test-failure code would rerun the whole shard;
+                // QTest's retry-on-failure already reruns failed tests inside the shard.
+                retryExitCodes: qTestRetryExitCodes.replaceWhenMerged(),
+            } : {},
+            shard ? {outputs: processOutputs.replaceWhenMerged()} : {}
         )
     );
 
@@ -701,6 +814,184 @@ export function runQTest(args: QTestArguments): Result {
         qTestLogs: qTestLogsDir,
         executeResult: result
     };
+}
+
+/**
+ * Runs a QTest target as several native test shards followed by one join, and returns the join as the logical QTest result.
+ *
+ * With count > 1, this schedules:
+ * - One shard process for each index from 1 to count. QTest passes the index and count to the test runner through
+ *   QTEST_SHARD_INDEX and QTEST_SHARD_COUNT, and the runner must run only its partition of the tests. Each shard writes
+ *   exactly one complete result set (XML, JSON and a completion marker) into its own logs directory.
+ * - One join process that depends on every shard's result files, combines them and reports the logical QTest result.
+ *
+ * sharding.configureShard supplies the per-shard runner settings and outputs. Each shard gets its own output root,
+ * logs, QTest logs and temporary directory; the caller must keep every path the runner writes under that output root.
+ * With count = 1, this calls runQTest and schedules no shards or join.
+ */
+@@public
+export function runShardedQTest(args: QTestArguments, sharding: QTestShardingArguments): ShardedQTestResult {
+    Contract.requires(sharding.count > 0, "Shard count must be positive.");
+    if (sharding.count === 1) {
+        return { result: runQTest(args), shards: [] };
+    }
+
+    // The QTest package pinned by this SDK may predate the shard protocol.
+    Contract.requires(args.qTestTool !== undefined, "Sharding requires an explicitly supplied QTest tool that supports the shard protocol.");
+    // QTest's shard mode rejects VM execution, repeated runs and QTest-managed coverage at run time. These checks report the
+    // same limitations while the graph is built. Repeated runs would give a shard several complete result sets, while the
+    // join expects exactly one per shard. QTest's retry-on-failure is supported: it reruns failed tests inside the shard
+    // and merges them into that shard's single result set.
+    Contract.requires(args.privilegeLevel !== "admin", "QTest sharding does not support VM execution.");
+    Contract.requires(args.qTestAttemptCount === undefined || args.qTestAttemptCount === 1, "QTest sharding does not support repeated runs.");
+    Contract.requires(getCodeCoverageOption(args) === CoverageOptions.None, "QTest sharding does not support QTest-managed coverage.");
+    Contract.requires(!Environment.hasVariable("[Sdk.BuildXL]qCodeCoverageEnumType") || Environment.getStringValue("[Sdk.BuildXL]qCodeCoverageEnumType") === "None", "QTest sharding does not support the global QTest coverage override.");
+    // QTest reads an additional arguments file at run time, after these checks, so it could re-enable an unsupported setting.
+    Contract.requires(!args.additionalQTestArgumentsFile, "QTest sharding does not support an additional QTest arguments file.");
+
+    let shards: QTestShardResult[] = [];
+    let logsDirectories: Path[] = [];
+    let resultFiles: File[] = [];
+    for (let index = 1; index <= sharding.count; index++) {
+        const shardRoot = Context.getNewOutputDirectory("qtestShard");
+        const runnerRoot = d`${shardRoot}/runner`;
+        const logsDirectory = d`${shardRoot}/logs`;
+        const xml = p`${logsDirectory}/QTestResults.xml`;
+        const json = p`${logsDirectory}/QTestResults.json`;
+        const completion = p`${logsDirectory}/QTestShardCompletion.json`;
+        const shardOptions = sharding.configureShard(index, sharding.count, runnerRoot);
+        const runnerOutputs = shardOptions.outputs || [];
+        for (const output of runnerOutputs) {
+            Contract.requires(getOutputPath(output).isWithin(runnerRoot), "Shard outputs must be inside the provided output root.");
+        }
+
+        const shardProject = args.javaScriptProject
+            ? args.javaScriptProject.override<JavaScriptProject>({
+                tempDirectory: Context.getTempDirectory("qtestShardTemp"),
+                outputs: [],
+            })
+            : undefined;
+        const shardArgs = args.override<QTestArguments>({
+            javaScriptProject: shardProject,
+            qTestLogs: d`${shardRoot}/qtestLogs`,
+            qTestEnvironmentVariables: (args.qTestEnvironmentVariables || []).concat(shardOptions.environmentVariables || []),
+        });
+        const outputs: Transformer.Output[] = [
+            xml,
+            json,
+            completion,
+            {artifact: p`${logsDirectory}/QTestShardCompletion.json.tmp`, existence: "temporary"},
+            {artifact: p`${logsDirectory}/QTestShardCompletion.json.lock`, existence: "temporary"},
+            ...runnerOutputs,
+        ];
+        const result = runQTestProcess(shardArgs, {
+            kind: "shard",
+            index: index,
+            count: sharding.count,
+            logsDirectory: logsDirectory,
+            outputs: outputs,
+        });
+        const shardFiles = [
+            result.executeResult.getOutputFile(xml),
+            result.executeResult.getOutputFile(json),
+            result.executeResult.getOutputFile(completion),
+        ];
+        logsDirectories = logsDirectories.push(logsDirectory.path);
+        resultFiles = resultFiles.concat(shardFiles);
+        shards = shards.push({
+            index: index,
+            outputRoot: runnerRoot,
+            result: result,
+            resultFiles: shardFiles,
+        });
+    }
+
+    const listFile = Transformer.writeFile(p`${Context.getNewOutputDirectory("qtestShardList")}/directories.txt`, logsDirectories);
+    // Each shard already applied retry-on-failure; the join only combines their results.
+    const joinArgs = args.override<QTestArguments>({
+        qTestRetryOnFailureMode: "None",
+    });
+    const result = runQTestProcess(joinArgs, {
+        kind: "join",
+        count: sharding.count,
+        logsDirectoriesFile: listFile,
+        resultFiles: resultFiles,
+    });
+    return { result: result, shards: shards };
+}
+
+function getOutputPath(output: Transformer.Output): Path {
+    if (typeof output === "Path") {
+        return <Path>output;
+    }
+    if (typeof output === "File") {
+        return (<File>output).path;
+    }
+    if (typeof output === "Directory") {
+        return (<Directory>output).path;
+    }
+    const directoryOutput = <Transformer.DirectoryOutput>output;
+    if (directoryOutput.directory !== undefined) {
+        return directoryOutput.directory.path;
+    }
+    const artifact = (<Transformer.FileOrPathOutput>output).artifact;
+    return typeof artifact === "File" ? (<File>artifact).path : <Path>artifact;
+}
+
+/** Arguments for runShardedQTest. */
+@@public
+export interface QTestShardingArguments {
+    /** Number of shards to run. One runs the target unsharded through runQTest. */
+    count: number;
+
+    /**
+     * Called once for each shard with its one-based index, the shard count and a private output root.
+     * Returns the runner settings and outputs for that shard. Every runner-written path must be under the output root.
+     */
+    configureShard: (index: number, count: number, outputRoot: Directory) => QTestShardOptions;
+}
+
+/** Runner settings and outputs for one shard, returned by QTestShardingArguments.configureShard. */
+@@public
+export interface QTestShardOptions {
+    /**
+     * Environment variables added to this shard's QTest process and passed to the test runner, after
+     * QTestArguments.qTestEnvironmentVariables. Values are part of the shard's fingerprint and may differ
+     * between shards, for example paths under the shard's output root.
+     */
+    environmentVariables?: Transformer.EnvironmentVariable[];
+
+    /** Additional runner outputs for this shard, such as coverage or reporter files. Each must be under the shard's output root. */
+    outputs?: Transformer.Output[];
+}
+
+/** One scheduled shard. */
+@@public
+export interface QTestShardResult {
+    /** One-based shard index. */
+    index: number;
+
+    /** The output root passed to configureShard for this shard. */
+    outputRoot: Directory;
+
+    /** The shard's QTest process. Use result.executeResult to read the outputs declared in QTestShardOptions.outputs. */
+    result: Result;
+
+    /** The shard's complete result set: QTest's XML and JSON results and its completion marker. The join depends on all of them. */
+    resultFiles: File[];
+}
+
+/** The result of runShardedQTest. */
+@@public
+export interface ShardedQTestResult {
+    /**
+     * The logical QTest result: the join process, or the single unsharded process when the shard count is one.
+     * Consumers may add a final barrier for independent checks.
+     */
+    result: Result;
+
+    /** The scheduled shards, in index order. Empty when the shard count is one. */
+    shards: QTestShardResult[];
 }
 
 /**

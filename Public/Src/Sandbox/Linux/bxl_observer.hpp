@@ -462,6 +462,7 @@ public:
     // are cached and the corresponding invalidation is tied to opening handles against file names. We are currently not detouring pipe creation, so we run the risk of not invalidating the file descriptor
     // table properly for the case of pipes when we miss a close.
     std::string fd_to_path(int fd, pid_t associatedPid = 0);
+    bool is_memfd(int fd, const char *path, pid_t associatedPid = 0);
     
     std::string normalize_path_at(int dirfd, const char *pathname, pid_t associatedPid, pid_t associatedParentPid, int oflags = 0, const char *systemcall = "");
 

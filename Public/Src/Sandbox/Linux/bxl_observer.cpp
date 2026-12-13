@@ -2,7 +2,9 @@
 // Licensed under the MIT License.
 
 #include <algorithm>
+#include <linux/magic.h>
 #include <stack>
+#include <sys/vfs.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
 
@@ -254,6 +256,10 @@ bool BxlObserver::ResolveEventPaths(buildxl::linux::SandboxEvent& event) {
 
             if (event.GetSrcFd() != -1) {
                 FileDescriptorToPath(event.GetSrcFd(), event.GetPid(), resolved_path_src, PATH_MAX);
+            }
+
+            if (is_memfd(event.GetSrcFd(), resolved_path_src, event.GetPid())) {
+                return false;
             }
 
             if (event.GetDstFd() != -1) {
@@ -986,6 +992,31 @@ std::string BxlObserver::fd_to_path(int fd, pid_t associatedPid)
     }
 
     return path;
+}
+
+bool BxlObserver::is_memfd(int fd, const char *path, pid_t associatedPid)
+{
+    if (strncmp(path, "/memfd:", 7) != 0)
+    {
+        return false;
+    }
+
+    // Memfds are unlinked regular files on an anonymous tmpfs (or hugetlbfs) mount.
+    // Do not exempt filesystem files just because their names start with /memfd:.
+    struct stat statbuf;
+    struct statfs fsbuf;
+    if (associatedPid == 0 || associatedPid == getpid())
+    {
+        return internal_fstat(fd, &statbuf) == 0 && statbuf.st_nlink == 0
+            && internal_fstatfs(fd, &fsbuf) == 0
+            && (fsbuf.f_type == TMPFS_MAGIC || fsbuf.f_type == HUGETLBFS_MAGIC);
+    }
+
+    char procPath[PATH_MAX];
+    snprintf(procPath, PATH_MAX, "/proc/%d/fd/%d", associatedPid, fd);
+    return internal_stat(procPath, &statbuf) == 0 && statbuf.st_nlink == 0
+        && internal_statfs(procPath, &fsbuf) == 0
+        && (fsbuf.f_type == TMPFS_MAGIC || fsbuf.f_type == HUGETLBFS_MAGIC);
 }
 
 void BxlObserver::report_intermediate_symlinks(const char *pathname, pid_t associatedPid, pid_t associatedParentPid)

@@ -793,8 +793,9 @@ void PTraceSandbox::HandleReportAccessFd(const char *syscall, int fd, buildxl::l
 {
     auto path = m_bxl->fd_to_path(fd, m_traceePid);
 
-    // Readlink returns type:[inode] if the path is not a file (files will return absolute paths)
-    if (path[0] == '/')
+    // Anonymous memfds also have synthetic absolute names, not filesystem paths.
+    // Readlink returns type:[inode] for other non-file descriptors.
+    if (!path.empty() && path[0] == '/' && !m_bxl->is_memfd(fd, path.c_str(), m_traceePid))
     {
         auto event = buildxl::linux::SandboxEvent::AbsolutePathSandboxEvent(
             /* system_call */   syscall,

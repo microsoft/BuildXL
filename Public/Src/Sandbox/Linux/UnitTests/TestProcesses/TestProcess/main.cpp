@@ -23,6 +23,50 @@ int TestAnonymousFile()
         return 3;
     }
 
+    int duplicateFd = dup(fd);
+    if (duplicateFd == -1)
+    {
+        std::cerr << "dup failed with errno " << errno << std::endl;
+        return 10;
+    }
+
+    if (ftruncate64(duplicateFd, /* length */ 20) == -1)
+    {
+        std::cerr << "ftruncate64 failed with errno " << errno << std::endl;
+        return 5;
+    }
+
+    if (close(duplicateFd) == -1)
+    {
+        std::cerr << "close duplicate failed with errno " << errno << std::endl;
+        return 11;
+    }
+
+    if (write(fd, "test", 4) != 4 || pwrite(fd, "data", 4, 4) != 4)
+    {
+        std::cerr << "write or pwrite failed with errno " << errno << std::endl;
+        return 6;
+    }
+
+    if (fchmod(fd, 0600) == -1)
+    {
+        std::cerr << "fchmod failed with errno " << errno << std::endl;
+        return 7;
+    }
+
+    void *mapping = mmap(nullptr, 20, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (mapping == MAP_FAILED)
+    {
+        std::cerr << "mmap failed with errno " << errno << std::endl;
+        return 8;
+    }
+
+    if (munmap(mapping, 20) == -1)
+    {
+        std::cerr << "munmap failed with errno " << errno << std::endl;
+        return 9;
+    }
+
     if (close(fd) == -1)
     {
         std::cerr << "close failed with errno " << errno << std::endl;

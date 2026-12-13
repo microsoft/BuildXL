@@ -35,8 +35,10 @@ namespace Test.BuildXL.Processes
         {
         }
 
-        [Fact]
-        public void CallTestAnonymousFile()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void CallTestAnonymousFile(bool failUnexpectedFileAccesses)
         {
             using (var tempFiles = new TempFileStorage(canGetFileNames: true))
             {
@@ -53,7 +55,7 @@ namespace Test.BuildXL.Processes
                 var processInfo = ToProcessInfo(process);
                 processInfo.FileAccessManifest.ReportFileAccesses = true;
                 processInfo.FileAccessManifest.MonitorChildProcesses = true;
-                processInfo.FileAccessManifest.FailUnexpectedFileAccesses = false;
+                processInfo.FileAccessManifest.FailUnexpectedFileAccesses = failUnexpectedFileAccesses;
 
                 var result = RunProcess(processInfo).Result;
 

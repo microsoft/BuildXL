@@ -426,9 +426,10 @@ public abstract class EphemeralCacheTestsBase : TestWithOutput
             foreach (var machineNum in Enumerable.Range(0, numInstances))
             {
                 var port = PortExtensions.GetNextAvailablePort(context);
-                // Use "localhost" rather than Environment.MachineName because the machine name
-                // (e.g. a container ID) may not resolve via DNS on Azure Linux.
-                var location = MachineLocation.Create("localhost", port);
+                // Use the IPv4 loopback address rather than Environment.MachineName, which (e.g. a container ID)
+                // may not resolve via DNS on Azure Linux, or "localhost", which Windows resolves to IPv6 first
+                // while the Grpc.Net server only listens on IPv4.
+                var location = MachineLocation.Create("127.0.0.1", port);
 
                 var machineContext = context.CreateNested(nameof(AddRingAsync), caller: $"CreateMachineContext({machineNum})");
                 Tracer.Warning(machineContext, $"This context was created for {machineNum} -> {location}");
@@ -530,9 +531,10 @@ public abstract class EphemeralCacheTestsBase : TestWithOutput
             foreach (var machineNum in Enumerable.Range(0, numInstances))
             {
                 var port = PortExtensions.GetNextAvailablePort(context);
-                // Use "localhost" rather than Environment.MachineName because the machine name
-                // (e.g. a container ID) may not resolve via DNS on Azure Linux.
-                var location = MachineLocation.Create("localhost", port);
+                // Use the IPv4 loopback address rather than Environment.MachineName, which (e.g. a container ID)
+                // may not resolve via DNS on Azure Linux, or "localhost", which Windows resolves to IPv6 first
+                // while the Grpc.Net server only listens on IPv4.
+                var location = MachineLocation.Create("127.0.0.1", port);
                 if (leader is null)
                 {
                     leader = location;

@@ -3,10 +3,12 @@
 
 using System;
 using System.Threading.Tasks;
-using BuildXL.Cache.ContentStore.Grpc;
+using BuildXL.Cache.ContentStore.Distributed;
 using BuildXL.Cache.ContentStore.Interfaces.Results;
 using BuildXL.Cache.ContentStore.Interfaces.Stores;
 using BuildXL.Cache.ContentStore.Interfaces.Tracing;
+using BuildXL.Cache.ContentStore.Logging;
+using BuildXL.Cache.ContentStore.Tracing.Internal;
 using ContentStore.Grpc;
 using Grpc.Core;
 
@@ -20,7 +22,7 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
     /// </summary>
     public class GrpcRepairClient : IShutdown<BoolResult>
     {
-        private readonly Channel _channel;
+        private readonly ChannelBase _channel;
         private readonly ContentServer.ContentServerClient _client;
 
         /// <summary>
@@ -28,7 +30,11 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
         /// </summary>
         public GrpcRepairClient(uint grpcPort)
         {
-            _channel = new Channel(GrpcConstants.LocalHost, (int)grpcPort, ChannelCredentials.Insecure, GrpcEnvironment.GetClientOptions());
+            var channelOptions = new ChannelCreationOptions(
+                MachineLocation.UnencryptedLocalCacheService.WithPort((int)grpcPort),
+                GrpcEnvironment.GetClientOptions(),
+                GrpcDotNetOptions: null);
+            _channel = GrpcChannelFactory.CreateChannel(new OperationContext(new Context(NullLogger.Instance)), channelOptions, channelType: nameof(GrpcRepairClient));
             _client = new ContentServer.ContentServerClient(_channel);
         }
 
@@ -61,7 +67,7 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
             try
             {
                 ShutdownStarted = true;
-                await _channel.ShutdownAsync();
+                await _channel.DisconnectAsync();
                 ShutdownCompleted = true;
                 return BoolResult.Success;
             }

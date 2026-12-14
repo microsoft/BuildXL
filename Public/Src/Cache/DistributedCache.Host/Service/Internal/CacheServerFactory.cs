@@ -29,6 +29,7 @@ using BuildXL.Cache.MemoizationStore.Stores;
 using BuildXL.Cache.ContentStore.Tracing;
 using BuildXL.Cache.ContentStore.Tracing.Internal;
 using BuildXL.Cache.Host.Service.OutOfProc;
+using BuildXL.Launcher.Server;
 using BuildXL.Utilities.ConfigurationHelpers;
 using AbsolutePath = BuildXL.Cache.ContentStore.Interfaces.FileSystem.AbsolutePath;
 
@@ -124,15 +125,32 @@ namespace BuildXL.Cache.Host.Service.Internal
                 GrpcEnvironment.Initialize(_logger, localServerConfiguration.GrpcEnvironmentOptions, overwriteSafeOptions: true);
             }
 
+            var grpcHost = CreateGrpcHost(localServerConfiguration);
+
             if (isLocal)
             {
                 // In practice, we don't really pass in a null distributedSettings. Hence, we'll enable the metadata
                 // store whenever its set to true. This can only happen in the Application verb, because the Service
                 // verb doesn't change the defaults.
-                return CreateLocalServer(localServerConfiguration, distributedSettings);
+                return CreateLocalServer(localServerConfiguration, grpcHost, distributedSettings);
             }
 
-            return CreateDistributedServer(localServerConfiguration, distributedSettings);
+            return CreateDistributedServer(localServerConfiguration, grpcHost, distributedSettings);
+        }
+
+        /// <summary>
+        /// Returns the host for the server's gRPC endpoints. A null host makes the server use Grpc.Core.
+        /// </summary>
+        private IGrpcServerHost<LocalServerConfiguration> CreateGrpcHost(LocalServerConfiguration localServerConfiguration)
+        {
+#if NET6_0_OR_GREATER
+            if (_arguments.GrpcHost is null && localServerConfiguration.UseGrpcDotNet)
+            {
+                return new LocalContentServerGrpcDotNetHost();
+            }
+#endif
+
+            return _arguments.GrpcHost;
         }
 
         private bool IsLauncherEnabled(DistributedCacheServiceConfiguration cacheConfig) =>
@@ -153,7 +171,7 @@ namespace BuildXL.Cache.Host.Service.Internal
             return new DeploymentLauncher(launcherSettings, _fileSystem);
         }
 
-        private ICacheServer CreateLocalServer(LocalServerConfiguration localServerConfiguration, DistributedContentSettings distributedSettings = null)
+        private ICacheServer CreateLocalServer(LocalServerConfiguration localServerConfiguration, IGrpcServerHost<LocalServerConfiguration> grpcHost, DistributedContentSettings distributedSettings = null)
         {
             var resolvedCacheSettings = DistributedContentStoreFactory.ResolveCacheSettingsInPrecedenceOrder(_arguments);
 
@@ -188,7 +206,7 @@ namespace BuildXL.Cache.Host.Service.Internal
                 return new LocalCacheServer(
                     _logger,
                     _fileSystem,
-                    _arguments.GrpcHost,
+                    grpcHost,
                     _arguments.Configuration.LocalCasSettings.ServiceSettings.ScenarioName,
                     cacheFactory,
                     localServerConfiguration,
@@ -201,7 +219,7 @@ namespace BuildXL.Cache.Host.Service.Internal
                 return new LocalContentServer(
                     _logger,
                     _fileSystem,
-                    _arguments.GrpcHost,
+                    grpcHost,
                     _arguments.Configuration.LocalCasSettings.ServiceSettings.ScenarioName,
                     contentStoreFactory,
                     localServerConfiguration);
@@ -236,7 +254,7 @@ namespace BuildXL.Cache.Host.Service.Internal
             return new DistributedContentStoreFactory(_arguments);
         }
 
-        private ICacheServer CreateDistributedServer(LocalServerConfiguration localServerConfiguration, DistributedContentSettings distributedSettings)
+        private ICacheServer CreateDistributedServer(LocalServerConfiguration localServerConfiguration, IGrpcServerHost<LocalServerConfiguration> grpcHost, DistributedContentSettings distributedSettings)
         {
             var cacheConfig = _arguments.Configuration;
             var factory = CreateDistributedContentStoreFactory();
@@ -284,7 +302,7 @@ namespace BuildXL.Cache.Host.Service.Internal
                 return new LocalCacheServer(
                     _logger,
                     _fileSystem,
-                    _arguments.GrpcHost,
+                    grpcHost,
                     _arguments.Configuration.LocalCasSettings.ServiceSettings.ScenarioName,
                     cacheFactory,
                     localServerConfiguration,
@@ -298,7 +316,7 @@ namespace BuildXL.Cache.Host.Service.Internal
                 return new LocalContentServer(
                     _logger,
                     _fileSystem,
-                    _arguments.GrpcHost,
+                    grpcHost,
                     cacheConfig.LocalCasSettings.ServiceSettings.ScenarioName,
                     _ => createResult.TopLevelStore,
                     localServerConfiguration,
@@ -323,7 +341,7 @@ namespace BuildXL.Cache.Host.Service.Internal
             return new RocksDbMemoizationStore(SystemClock.Instance, config);
         }
 
-        private static LocalServerConfiguration CreateLocalServerConfiguration(
+        internal static LocalServerConfiguration CreateLocalServerConfiguration(
             LocalCasServiceSettings localCasServiceSettings,
             ServiceConfiguration serviceConfiguration,
             DistributedContentSettings distributedSettings)
@@ -343,7 +361,12 @@ namespace BuildXL.Cache.Host.Service.Internal
             localCasServiceSettings.GrpcCoreServerOptions.ApplyIfNotNull(value => localContentServerConfiguration.GrpcCoreServerOptions = value);
             localCasServiceSettings.GrpcEnvironmentOptions.ApplyIfNotNull(value => localContentServerConfiguration.GrpcEnvironmentOptions = value);
             localCasServiceSettings.DoNotShutdownSessionsInUse.ApplyIfNotNull(value => localContentServerConfiguration.DoNotShutdownSessionsInUse = value);
-            localCasServiceSettings.UseGrpcDotNet.ApplyIfNotNull(value => localContentServerConfiguration.UseGrpcDotNet = value);
+            // On .NET, Grpc.Net is the default server and 'UseGrpcDotNet: false' still selects Grpc.Core. The default
+            // stays off with EnableAspNetCoreGrpc, where the ASP.NET Core host serves gRPC on the same port.
+            // .NET Framework only has the Grpc.Core server, so the setting is ignored there.
+#if NET6_0_OR_GREATER
+            localContentServerConfiguration.UseGrpcDotNet = localCasServiceSettings.UseGrpcDotNet ?? !distributedSettings.EnableAspNetCoreGrpc;
+#endif
             localCasServiceSettings.GrpcDotNetServerOptions.ApplyIfNotNull(value => localContentServerConfiguration.GrpcDotNetServerOptions = value);
             return localContentServerConfiguration;
         }

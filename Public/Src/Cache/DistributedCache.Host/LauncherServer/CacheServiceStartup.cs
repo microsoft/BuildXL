@@ -98,33 +98,15 @@ namespace BuildXL.Launcher.Server
                         "The required property (DataRootPath) is not set, so it should be passed through the command line options by the parent process.");
 
                     var serviceHost = new ServiceHost(commandLineArgs, config, hostParameters, context, secretsProviderKind, exposedSecretsFileName);
-                    bool useGrpcDotNet = config.LocalCasSettings?.ServiceSettings?.UseGrpcDotNet == true;
-                    var grpcHost = useGrpcDotNet ? new LocalContentServerGrpcDotNetHost() : null;
-                    return (serviceHost, grpcHost);
+
+                    // The cache server factory chooses the gRPC server.
+                    return (serviceHost, grpcHost: null);
                 },
                 requireServiceInterruptable: !standalone,
                 overlayConfigurationPath: overlayConfigurationPath);
         }
 
         private const string UseExternalServicesKey = "UseExternalServices";
-
-        public class LocalContentServerGrpcDotNetHost : GrpcDotNetHost, IGrpcServerHost<LocalServerConfiguration>
-        {
-            public Task<BoolResult> StartAsync(OperationContext context, LocalServerConfiguration configuration, IEnumerable<IGrpcServiceEndpoint> endpoints)
-            {
-                return StartAsync(context, Transform(configuration), endpoints);
-            }
-
-            public Task<BoolResult> StopAsync(OperationContext context, LocalServerConfiguration configuration)
-            {
-                return StopAsync(context, Transform(configuration));
-            }
-
-            public GrpcDotNetHostConfiguration Transform(LocalServerConfiguration configuration)
-            {
-                return new GrpcDotNetHostConfiguration(configuration.GrpcPort, configuration.GrpcDotNetServerOptions);
-            }
-        }
 
         /// <summary>
         /// Configures the host builder to use the given values as services rather than creating its own on

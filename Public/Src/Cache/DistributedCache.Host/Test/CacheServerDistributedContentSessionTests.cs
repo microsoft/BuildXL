@@ -49,7 +49,7 @@ namespace ContentStoreTest.Distributed.Sessions
         }
 
         /// <inheritdoc />
-        protected override IGrpcServerHost<LocalServerConfiguration> GrpcHost { get; } = new CacheServiceStartup.LocalContentServerGrpcDotNetHost();
+        protected override IGrpcServerHost<LocalServerConfiguration> GrpcHost { get; } = new LocalContentServerGrpcDotNetHost();
 
         protected override TestServerProvider CreateStore(Context context, DistributedCacheServiceArguments arguments)
         {

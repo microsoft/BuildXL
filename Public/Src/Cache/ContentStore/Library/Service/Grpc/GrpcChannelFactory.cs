@@ -230,6 +230,7 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
             // established. This is meant to ensure that we don't perform copies against uninitialized channels.
             try
             {
+#if !NET6_0_OR_GREATER
                 if (channel is Channel channelCore)
                 {
                     if (timeout == Timeout.InfiniteTimeSpan || timeout <= TimeSpan.Zero)
@@ -244,8 +245,8 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
                         return;
                     }
                 }
-#if NET6_0_OR_GREATER
-                else if (channel is GrpcChannel channelDotNet)
+#else
+                if (channel is GrpcChannel channelDotNet)
                 {
                     // Grpc.Net version of ConnectAsync takes a cancellation token and not a deadline.
                     if (timeout == Timeout.InfiniteTimeSpan || timeout <= TimeSpan.Zero)
@@ -280,13 +281,14 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
             // release resources.
             // ChannelBase exposes a ShutdownAsync method, which is successfully implemented by gRPC Core's Channel,
             // but not by Grpc.NET's GrpcChannel. Grpc.NET's GrpcChannel implements IDisposable instead.
+#if !NET6_0_OR_GREATER
             if (channel is Channel channelCore)
             {
                 await channelCore.ShutdownAsync();
                 return;
             }
-#if NET6_0_OR_GREATER
-            else if (channel is GrpcChannel channelDotNet)
+#else
+            if (channel is GrpcChannel channelDotNet)
             {
                 await Task.Yield();
                 var disposeTask = Task.Run(() => channelDotNet.Dispose());

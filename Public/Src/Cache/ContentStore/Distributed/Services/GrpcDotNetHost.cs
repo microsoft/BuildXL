@@ -1,6 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+#if NET6_0_OR_GREATER
+
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
@@ -8,10 +10,10 @@ using System.Threading.Tasks;
 using BuildXL.Cache.ContentStore.Distributed.MetadataService;
 using BuildXL.Cache.ContentStore.Grpc;
 using BuildXL.Cache.ContentStore.Interfaces.Results;
+using BuildXL.Cache.ContentStore.Service;
 using BuildXL.Cache.ContentStore.Service.Grpc;
 using BuildXL.Cache.ContentStore.Tracing;
 using BuildXL.Cache.ContentStore.Tracing.Internal;
-#if NET6_0_OR_GREATER
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
@@ -20,9 +22,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ProtoBuf.Grpc.Server;
-#endif
-
-using LoggingAdapter = BuildXL.Cache.Host.Service.LoggingAdapter;
 
 #nullable enable
 
@@ -47,7 +46,6 @@ public class GrpcDotNetHost : IGrpcServerHost<GrpcDotNetHostConfiguration>
         var port = configuration.GrpcPort;
         Tracer.Debug(context, $"Initializing gRPC.NET environment. Port={port}.");
         var grpcOptions = configuration.GrpcOptions;
-#if NET6_0_OR_GREATER
         var hostResult = await context.PerformOperationAsync(
             Tracer,
             async () =>
@@ -130,9 +128,6 @@ public class GrpcDotNetHost : IGrpcServerHost<GrpcDotNetHostConfiguration>
         }
 
         return hostResult;
-#else
-        throw new NotSupportedException();
-#endif
     }
 
     private record GrpcEndpointCollectionAdapter(IEndpointRouteBuilder Endpoints) : IGrpcServiceEndpointCollection
@@ -157,7 +152,6 @@ public class GrpcDotNetHost : IGrpcServerHost<GrpcDotNetHostConfiguration>
     public Task<BoolResult> StopAsync(OperationContext context, GrpcDotNetHostConfiguration configuration)
     {
         // Not passing cancellation token since it will already be signaled
-#if NET6_0_OR_GREATER
         var port = configuration.GrpcPort;
 
         bool removed = _webHosts.TryRemove(port, out var webHost);
@@ -176,8 +170,25 @@ public class GrpcDotNetHost : IGrpcServerHost<GrpcDotNetHostConfiguration>
                 webHost.Dispose();
                 return BoolResult.Success;
             });
-#else
-        throw new NotSupportedException();
-#endif
     }
 }
+
+public class LocalContentServerGrpcDotNetHost : GrpcDotNetHost, IGrpcServerHost<LocalServerConfiguration>
+{
+    public Task<BoolResult> StartAsync(OperationContext context, LocalServerConfiguration configuration, IEnumerable<IGrpcServiceEndpoint> endpoints)
+    {
+        return StartAsync(context, Transform(configuration), endpoints);
+    }
+
+    public Task<BoolResult> StopAsync(OperationContext context, LocalServerConfiguration configuration)
+    {
+        return StopAsync(context, Transform(configuration));
+    }
+
+    public GrpcDotNetHostConfiguration Transform(LocalServerConfiguration configuration)
+    {
+        return new GrpcDotNetHostConfiguration(configuration.GrpcPort, configuration.GrpcDotNetServerOptions);
+    }
+}
+
+#endif

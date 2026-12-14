@@ -100,7 +100,7 @@ namespace BuildXL.Cache.ContentStore.Service
         /// Returns true if the gRPC.Core server should be initialized.
         /// If the property is false, then gRPC.NET implementation is used and in this case the initialization is happening in the host.
         /// </summary>
-        public bool InitializeGrpcCoreServer => !DisableGrpcCoreServer || UseGrpcDotNet;
+        public bool InitializeGrpcCoreServer => !DisableGrpcCoreServer && !UseGrpcDotNet;
 
         /// <summary>
         /// Gets or sets the duration of inactivity after which a session will be timed out.

@@ -86,9 +86,6 @@ namespace DistributedTest {
             importFrom("BuildXL.Utilities").Utilities.Core.dll,
             importFrom("System.ClientModel").pkg,
 
-            // Using gRPC.NET hosting implementation from the launcher.
-            ...addIfLazy(!BuildXLSdk.isFullFramework, () => [importFrom("BuildXL.Cache.DistributedCache.Host").LauncherServer.exe]),
-
             Grpc.dll,
             ...importFrom("Sdk.Selfhost.RocksDbSharp").pkgs,
 

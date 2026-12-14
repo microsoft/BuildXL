@@ -308,14 +308,6 @@ namespace BuildXL.Utilities.Configuration
         public static readonly Setting<bool> GrpcEncryptionEnabled = CreateSetting("BuildXLGrpcEncryptionEnabled", value => string.IsNullOrWhiteSpace(value) || value == "1");
 
         /// <summary>
-        /// Whether the ephemeral cache uses the Grpc.Net server host instead of Grpc.Core.
-        /// </summary>
-        /// <remarks>
-        /// Default enabled.
-        /// </remarks>
-        public static readonly Setting<bool> EphemeralCacheGrpcDotNetServerEnabled = CreateSetting("BuildXLEphemeralCacheGrpcDotNetServerEnabled", value => string.IsNullOrWhiteSpace(value) || value == "1");
-
-        /// <summary>
         /// Whether logging verbosity is enabled for grpc service.
         /// </summary>
         /// <remarks>

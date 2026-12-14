@@ -571,7 +571,6 @@ public static partial class EphemeralCacheFactory
         var host = new EphemeralHost(
             new EphemeralCacheConfiguration
             {
-                // We use gRPC.Core for the server because we have observed issues with gRPC.NET in practice.
                 GrpcConfiguration = new GrpcCoreServerHostConfiguration(GrpcPort: grpcPort, EncryptedGrpcPort: encryptedGrpcPort, GrpcCoreServerOptions: new GrpcCoreServerOptions()
                 {
 
@@ -583,10 +582,7 @@ public static partial class EphemeralCacheFactory
                     MaxConcurrentStreams = int.MaxValue,
                     MaxConnectionIdleMs = (int)Math.Ceiling(TimeSpan.FromMinutes(1).TotalMilliseconds),
                 }),
-                UseGrpcDotNet = configuration.UseGrpcDotNet,
-                GrpcDotNetConfiguration = configuration.UseGrpcDotNet
-                    ? new EphemeralGrpcDotNetHostConfiguration(GrpcPort: grpcPort, EncryptedGrpcPort: encryptedGrpcPort, GrpcOptions: GrpcDotNetServerOptions.Default)
-                    : null,
+                GrpcDotNetConfiguration = new EphemeralGrpcDotNetHostConfiguration(GrpcPort: grpcPort, EncryptedGrpcPort: encryptedGrpcPort, GrpcOptions: GrpcDotNetServerOptions.Default),
                 Workspace = configuration.RootPath / "workspace",
                 EnableContentRecoveryOnPlaceFailure = configuration.EnableContentRecoveryOnPlaceFailure,
             },

@@ -76,6 +76,14 @@ REM you can set the environment varaible on your machine explicitly or pass it o
 REM
 REM @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 
+if defined USERDNSDOMAIN (
+    if /i "%USERDNSDOMAIN:~-19%" == ".corp.microsoft.com" (
+        set [Sdk.BuildXL]microsoftInternal=1
+    )
+    if /i "%USERDNSDOMAIN%" == "corp.microsoft.com" (
+        set [Sdk.BuildXL]microsoftInternal=1
+    )
+)
 if "%USERDOMAIN%" == "REDMOND" (
     set [Sdk.BuildXL]microsoftInternal=1
 ) 
@@ -86,5 +94,8 @@ if "%USERDOMAIN%" == "EUROPE" (
     set [Sdk.BuildXL]microsoftInternal=1
 )
 if "%USERDOMAIN%" == "NTDEV" (
+    set [Sdk.BuildXL]microsoftInternal=1
+)
+if "%USERDOMAIN%" == "MIDDLEEAST" (
     set [Sdk.BuildXL]microsoftInternal=1
 )

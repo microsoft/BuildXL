@@ -744,7 +744,7 @@ namespace BuildXL.FrontEnd.MsBuild
             AddLogArgument(pipDataBuilder, 4, logDirectory.Combine(PathTable, "msbuild.prf"), "PerformanceSummary");
 
             // Global properties on the project are turned into build parameters
-            foreach(var kvp in project.GlobalProperties)
+            foreach (var kvp in GetOrderedGlobalProperties(project.GlobalProperties))
             {
                 string key = kvp.Key;
                 string value = kvp.Value;
@@ -1062,6 +1062,10 @@ namespace BuildXL.FrontEnd.MsBuild
             return fullSymbol;
         }
 
+        // Both the response file and the PDB server endpoint contribute to the process fingerprint.
+        private static IEnumerable<KeyValuePair<string, string>> GetOrderedGlobalProperties(GlobalProperties properties) =>
+            properties.OrderBy(kvp => kvp.Key, StringComparer.OrdinalIgnoreCase);
+
         /// <summary>
         /// Computes a sha256 based on the project properties
         /// </summary>
@@ -1077,7 +1081,7 @@ namespace BuildXL.FrontEnd.MsBuild
             builder.Append(string.Join("|", projectWithPredictions.PredictedTargetsToExecute.Targets));
 
             builder.Append('|');
-            builder.Append(string.Join("|", projectWithPredictions.GlobalProperties.Select(kvp => kvp.Key + "|" + kvp.Value)));
+            builder.Append(string.Join("|", GetOrderedGlobalProperties(projectWithPredictions.GlobalProperties).Select(kvp => kvp.Key + "|" + kvp.Value)));
 
             return PipConstructionUtilities.ComputeSha256(builder.ToString());
         }

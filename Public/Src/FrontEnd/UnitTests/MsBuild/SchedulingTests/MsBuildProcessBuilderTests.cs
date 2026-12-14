@@ -103,6 +103,29 @@ namespace Test.BuildXL.FrontEnd.MsBuild
         }
 
         [Fact]
+        public void GlobalPropertyOrderDoesNotAffectResponseFileOrPdbEndpoint()
+        {
+            (string ResponseFile, string PdbEndpoint) Schedule(IEnumerable<KeyValuePair<string, string>> properties)
+            {
+                var project = CreateProjectWithPredictions("A.proj", globalProperties: new GlobalProperties(properties));
+                var process = Start().Add(project).ScheduleAll().AssertSuccess().RetrieveSuccessfulProcess(project);
+                var endpoint = process.EnvironmentVariables.Single(e => e.Name.ToString(StringTable) == BuildEnvironmentConstants.MsPdbSrvEndpointEnvVar);
+                return (process.ResponseFileData.ToString(PathTable), endpoint.Value.ToString(PathTable));
+            }
+
+            var properties = new Dictionary<string, string> { ["Platform"] = "AnyCPU", ["Configuration"] = "Debug" };
+            var original = Schedule(properties);
+            var reordered = Schedule(properties.Reverse());
+            Assert.Equal(original.ResponseFile, reordered.ResponseFile);
+            Assert.Equal(original.PdbEndpoint, reordered.PdbEndpoint);
+
+            properties["Configuration"] = "Release";
+            var changed = Schedule(properties);
+            Assert.Contains("/p:Configuration=\"Release\"", changed.ResponseFile);
+            Assert.NotEqual(original.PdbEndpoint, changed.PdbEndpoint);
+        }
+
+        [Fact]
         public void SameProjectWithDifferentGlobalPropertiesCanBeScheduled()
         {
             var project1 = CreateProjectWithPredictions("A.proj", globalProperties: new GlobalProperties(new Dictionary<string, string>{ ["Test"] = "1" }));

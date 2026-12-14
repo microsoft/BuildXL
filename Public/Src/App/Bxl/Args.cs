@@ -379,7 +379,8 @@ namespace BuildXL
                             }),
                         OptionHandlerFactory.CreateBoolOption(
                             "enableLinuxEBPFSandbox",
-                            sign => sandboxConfiguration.EnableEBPFLinuxSandbox = sign),
+                            sign => { /* DO NOTHING - Flag is deprecated */ },
+                            inactive: true),
                         OptionHandlerFactory.CreateOption(
                             "EBPFRingBufferSizeMultiplier",
                             opt => sandboxConfiguration.EBPFRingBufferSizeMultiplier = CommandLineUtilities.ParseInt32Option(opt, 1, int.MaxValue)),

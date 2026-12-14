@@ -961,12 +961,6 @@ namespace BuildXL
                 );
 
             hw.WriteOption(
-                "/enableLinuxEBPFSandbox[+|-]",
-                Strings.HelpText_DisplayHelp_EnableLinuxEBPFSandbox,
-                HelpLevel.Verbose
-                );
-
-            hw.WriteOption(
                 "/EBPFRingBufferSizeMultiplier:<int>",
                 Strings.HelpText_DisplayHelp_EBPFRingBufferSizeMultiplier,
                 HelpLevel.Verbose

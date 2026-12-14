@@ -315,23 +315,18 @@ function setBxlCmdArgs {
         g_bxlCmdArgs+=("/sandboxKind:None")
     fi
 
-    # all other user-specified args
-    g_bxlCmdArgs+=(
-       "$@"
-    )
+    local arg
+    for arg in "$@"; do
+        # Older bootstrap binaries still honor the deprecated flag.
+        if [[ "${OSTYPE}" == "linux-gnu" && "${arg,,}" =~ ^/enablelinuxebpfsandbox[+-]?($|:) ]]; then
+            continue
+        fi
+        g_bxlCmdArgs+=("$arg")
+    done
 
     if [[ "${OSTYPE}" == "linux-gnu" ]]; then
-        # We want tests that spawn their own sandbox to follow the same sandbox configuration as the main bxl process.
-        # The ebpf sandbox is enabled by default. So check whether it is explicitly disabled (/EnableLinuxEBPFSandbox- (case-insensitive)).
-        # Set the EnableLinuxEBPFSandboxForTests property accordingly on the bxl command line so tests will honor the sandbox mode.
-        # TODO: this is temporary until we can retire interpose
-        last_match=$(echo "${g_bxlCmdArgs[@]}" | grep -io '/EnableLinuxEBPFSandbox[+-]\{0,1\}' | tail -1)
-        if [[ -n "$last_match" && "$last_match" =~ - ]]; then
-            # CODESYNC: Public/Sdk/Public/Managed/Testing/XUnit/xunit.dsc
-            g_bxlCmdArgs+=("/p:EnableLinuxEBPFSandboxForTests=0")
-        else
-            g_bxlCmdArgs+=("/p:EnableLinuxEBPFSandboxForTests=1")
-        fi
+        # CODESYNC: Public/Sdk/SelfHost/BuildXL/Testing/XUnitV3/xunitv3framework.dsc
+        g_bxlCmdArgs+=("/p:EnableLinuxEBPFSandboxForTests=1")
     fi
 }
 

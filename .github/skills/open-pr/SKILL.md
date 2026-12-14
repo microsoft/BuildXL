@@ -214,8 +214,10 @@ published or as a draft (see step 6).
 
 ## 6. Push and create the pull request
 
-1. Run `git push --set-upstream $ado $branch`. If the push is rejected, stop and report it. Never
-   force-push unless the user asks.
+1. Run `git push --set-upstream $ado "HEAD:refs/heads/$branch"`. Keep the explicit destination:
+   with a bare `$branch`, settings such as `push.default=upstream` send the commits to another
+   branch, such as `main` or the parent branch it was created from. If the push is rejected, stop
+   and report it. Never force-push unless the user asks.
 2. Create the pull request into `$target`. Publish it by default; publishing notifies reviewers
    and starts the server-side Agency Review. Create a draft instead if validation failed or was
    skipped, or if the user asks. Do not add reviewers, work items, labels, or auto-complete

@@ -894,16 +894,6 @@ namespace BuildXL.Utilities.Core
         }
 
         /// <summary>
-        /// This is a cache for insertions into the table. This is owned by the table for sake of having a place to
-        /// reference the cache, but insertion and retrieval is handled by supporting structures (AbsolutePath, FullSymbol)
-        /// </summary>
-        /// <remarks>
-        /// 15331 was chosen as a prime number that gave a reasonably good return on insertions as experienced when
-        /// building a medium sized directory in OneCore
-        /// </remarks>
-        internal readonly ObjectCache<StringSegment, HierarchicalNameId> InsertionCache = new ObjectCache<StringSegment, HierarchicalNameId>(15331);
-
-        /// <summary>
         /// Constructor used for deserialization
         /// </summary>
         protected HierarchicalNameTable(SerializedState state, StringTable stringTable, bool ignoreCase, char separator)

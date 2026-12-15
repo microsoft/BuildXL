@@ -366,6 +366,10 @@ namespace BuildXL.Engine
                 maxDegreeOfParallelism);
         }
 
+        // The sandbox path conversion benchmark showed substantial throughput gains at this size,
+        // with about half the slot memory of the next larger size tested (262,139 slots).
+        internal const int ExecutionPathInsertionCacheCapacity = 131_071;
+
         /// <summary>
         /// EngineSchedule creation given an already-initialized scheduler (new or loaded from disk).
         /// </summary>
@@ -406,6 +410,8 @@ namespace BuildXL.Engine
                         fileAccessAllowlist.UncacheableEntryCount - configFileState.FileAccessAllowlist.UncacheableEntryCount);
                 }
             }
+
+            context.PathTable.IncreaseInsertionCacheCapacity(ExecutionPathInsertionCacheCapacity);
 
             return new EngineSchedule(
                        context,

@@ -3,7 +3,9 @@
 
 using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
+using System.Threading;
 using System.Threading.Tasks;
+using BuildXL.Utilities.Collections;
 
 namespace BuildXL.Utilities.Core
 {
@@ -29,6 +31,39 @@ namespace BuildXL.Utilities.Core
         /// Comparer of <see cref="AbsolutePath"/>s, as if they were expanded.
         /// </summary>
         public readonly ExpandedAbsolutePathComparer ExpandedPathComparer;
+
+        private LockFreeObjectCache<StringSegment, HierarchicalNameId> m_insertionCache = new LockFreeObjectCache<StringSegment, HierarchicalNameId>(15331);
+
+        /// <summary>
+        /// Lossy cache from path strings to their names in this table, used by <see cref="AbsolutePath"/> to skip parsing
+        /// and component lookup for recently converted paths.
+        /// </summary>
+        internal LockFreeObjectCache<StringSegment, HierarchicalNameId> InsertionCache => Volatile.Read(ref m_insertionCache);
+
+        /// <summary>
+        /// Increases the capacity of this table's path insertion cache. Existing cache entries are discarded,
+        /// but interned paths and their identities are unchanged.
+        /// </summary>
+        public void IncreaseInsertionCacheCapacity(int capacity)
+        {
+            Contract.Requires(capacity > 0);
+
+            var current = InsertionCache;
+            if (current.Capacity < capacity)
+            {
+                var replacement = new LockFreeObjectCache<StringSegment, HierarchicalNameId>(capacity);
+                while (current.Capacity < capacity)
+                {
+                    var observed = Interlocked.CompareExchange(ref m_insertionCache, replacement, current);
+                    if (observed == current)
+                    {
+                        break;
+                    }
+
+                    current = observed;
+                }
+            }
+        }
 
         /// <summary>
         /// Initializes a new path table.

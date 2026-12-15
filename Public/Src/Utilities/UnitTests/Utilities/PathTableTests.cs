@@ -52,6 +52,26 @@ namespace Test.BuildXL.Utilities
         }
 
         [Fact]
+        public void IncreasingInsertionCacheCapacityPreservesPathIdsAndOnlyAffectsSelectedTable()
+        {
+            var table = new PathTable();
+            var otherTable = new PathTable();
+            int defaultCapacity = otherTable.InsertionCache.Capacity;
+            string path = A("c", "dir", "file");
+            AbsolutePath original = AbsolutePath.Create(table, path);
+
+            table.IncreaseInsertionCacheCapacity(defaultCapacity * 2);
+            Assert.Equal(defaultCapacity * 2, table.InsertionCache.Capacity);
+            Assert.Equal(defaultCapacity, otherTable.InsertionCache.Capacity);
+            Assert.Equal(original, AbsolutePath.Create(table, path));
+
+            var grownCache = table.InsertionCache;
+            table.IncreaseInsertionCacheCapacity(defaultCapacity * 2);
+            table.IncreaseInsertionCacheCapacity(defaultCapacity);
+            Assert.Same(grownCache, table.InsertionCache);
+        }
+
+        [Fact]
         public void ExpandName()
         {
             var pt = new PathTable();

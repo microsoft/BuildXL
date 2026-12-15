@@ -446,6 +446,8 @@ namespace BuildXL.Engine
                 }
             }
 
+            context.PathTable.IncreaseInsertionCacheCapacity(EngineSchedule.ExecutionPathInsertionCacheCapacity);
+
             return new DynamicEngineSchedule(
                        context,
                        fileContentTable,

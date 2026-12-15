@@ -1,0 +1,53 @@
+# Runs Examples/HelloWorld with the bootstrap engine inside a WSL distro imported from the agent image.
+parameters:
+- name: pool
+  type: object
+
+jobs:
+- job: Selfhost_HelloWorld
+  displayName: Build and Validate Selfhost (HelloWorld)
+  pool: ${{ parameters.pool }}
+  timeoutInMinutes: 30
+
+  templateContext:
+    outputs:
+    - output: pipelineArtifact
+      targetPath: $(Build.ArtifactStagingDirectory)\HelloWorldLogs
+      artifactName: BuildXL logs HelloWorld_WSL
+      condition: always()
+      continueOnError: true
+      sbomEnabled: false
+
+  steps:
+  - task: DownloadPipelineArtifact@2
+    displayName: Download bootstrap
+    inputs:
+      artifactName: Dev
+      targetPath: $(Build.SourcesDirectory)\Out\Selfhost\Dev
+
+  # WSL distros are registered per Windows account, so the image stages an exported distro disk
+  # (windows-wsl-export-distro) that is imported here for the agent account.
+  - pwsh: |
+      $env:WSL_UTF8 = 1
+      $image = 'C:\wslimages\Ubuntu-24.04.vhdx'
+      if (-not (Test-Path $image)) {
+        Write-Error "WSL Ubuntu-24.04 distro image not found at $image."
+        exit 1
+      }
+      $installRoot = Join-Path $env:LOCALAPPDATA 'WSL'
+      New-Item -ItemType Directory -Path $installRoot -Force -ErrorAction Stop | Out-Null
+      wsl --import Ubuntu-24.04 (Join-Path $installRoot 'Ubuntu-24.04') $image --vhd
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      wsl --set-default Ubuntu-24.04
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      wsl --list --verbose
+      exit $LASTEXITCODE
+    displayName: Import WSL distro
+    timeoutInMinutes: 15
+
+  - pwsh: |
+      # The exported distro has no default user configured, so run as root.
+      # Bypass the default shell so it does not strip the backslashes from Windows paths.
+      wsl --distribution Ubuntu-24.04 --user root --cd "$(Build.SourcesDirectory)" --exec bash .azdo/linux/scripts/run-helloworld-wsl.sh "$(Build.SourcesDirectory)" "$(Build.ArtifactStagingDirectory)\HelloWorldLogs"
+      exit $LASTEXITCODE
+    displayName: Build and verify HelloWorld in WSL

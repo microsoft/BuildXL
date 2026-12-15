@@ -17,8 +17,9 @@ BuildXL has a command-line interface. There are currently no plans to integrate 
 
 OS compatibility:
 * Windows 10+
-* Ubuntu 22.04, 24.04
+* Ubuntu 22.04, 24.04, 26.04
 * Azure Linux 3
+* WSL 3.0.5 (WSL2)
 
 ## Examples
 See the `Examples/` folder for basic project examples. 

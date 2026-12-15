@@ -1,0 +1,21 @@
+steps:
+- task: Bash@3
+  displayName: Build new LKG
+  inputs:
+    targetType: inline
+    script: >
+      set -eu
+
+      bash bxl.sh --internal --minimal --deploy-dev --release --shared-comp --use-adobuildrunner
+      --runner-arg /hostedPoolActiveBuildCacheName:BuildXLSelfhostNewRolling
+      /cacheMiss:Bxl.Selfhost.Linux
+      /logoutput:FullOutputOnError
+      /logsDirectory:"Out/Logs/Build"
+
+      test -f Out/Selfhost/Dev/bxl-ebpf-runner || { echo "eBPF runner missing from bootstrap deployment; kernel 6.6 or newer is required" >&2; exit 1; }
+    workingDirectory: /home/subst
+  env:
+    AdoBuildRunnerInvocationKey: RollingLinuxInternalBootstrap
+    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+    PAT1esSharedAssets: $(BuildXL-Pipeline-AccessToken)
+    PATCloudBuild: $(BuildXL-Pipeline-AccessToken)

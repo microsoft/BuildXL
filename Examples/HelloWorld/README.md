@@ -5,6 +5,9 @@ To execute the example:
 2. Set the environment variable "BUILDXL_BIN" to the the directory where BuildXL binaries and "bxl.exe" can be found
 3. Execute "<Path to BUILDXL_BIN>\bxl.exe /c:config.dsc"
 
+On Linux, set `BUILDXL_BIN` to the Linux engine deployment and run
+`"$BUILDXL_BIN/bxl" /c:config.dsc` from `Examples/HelloWorld`.
+
 This will produce an output file underneath "Out\Bin\file.out"
 
 Build organization:

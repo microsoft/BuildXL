@@ -1,0 +1,63 @@
+# Linux PR validation (all supported distros).
+# Register as an optional PR validation pipeline.
+trigger: none
+
+variables:
+- template: /.azdo/common/component-detection-exclusions.yml
+
+resources:
+  repositories:
+  - repository: 1esPipelines
+    type: git
+    name: 1ESPipelineTemplates/1ESPipelineTemplates
+    ref: refs/tags/release
+
+extends:
+  template: v1/1ES.Unofficial.PipelineTemplate.yml@1esPipelines
+  parameters:
+    pool:
+      name: BuildXL-DevOpsAgents-Selfhost-BuildCache
+      image: ubuntu-22.04-vanilla-PME-GPT
+      os: linux
+    settings:
+      networkIsolationPolicy: CFSClean,CFSClean2,CFSClean3
+    sdl:
+      enableAllTools: false
+      antimalwareScan:
+        enabled: false
+      spmi:
+        enabled: false
+
+    stages:
+    - template: /.azdo/linux/stages/stage-bootstrap.yml@self
+
+    - ${{ each distro in split('Ubuntu2204,Ubuntu2404,Ubuntu2604,AzureLinux3', ',') }}:
+      - stage: HelloWorld_${{ distro }}
+        displayName: '[${{ distro }}] HelloWorld'
+        dependsOn: Bootstrap_Internal
+        jobs:
+        - template: /.azdo/linux/jobs/job-helloworld.yml@self
+          parameters:
+            distro: ${{ distro }}
+            pool:
+              name: BuildXL-DevOpsAgents-Selfhost-BuildCache
+              ${{ if eq(distro, 'Ubuntu2204') }}:
+                image: ubuntu-22.04-vanilla-PME-GPT
+              ${{ if eq(distro, 'Ubuntu2404') }}:
+                image: ubuntu-24.04-PME-GPT
+              ${{ if eq(distro, 'Ubuntu2604') }}:
+                image: ubuntu-26.04-PME-GPT
+              ${{ if eq(distro, 'AzureLinux3') }}:
+                image: 1es-pt-azurelinux3-v2
+              os: linux
+
+    - stage: HelloWorld_WSL
+      displayName: '[WSL] HelloWorld'
+      dependsOn: Bootstrap_Internal
+      jobs:
+      - template: /.azdo/linux/jobs/job-helloworld-wsl.yml@self
+        parameters:
+          pool:
+            name: BuildXL-DevOpsAgents-Selfhost-BuildCache
+            image: Windows-SDL-Image-Vanilla-Win2025
+            os: windows

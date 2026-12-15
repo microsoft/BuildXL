@@ -3,15 +3,31 @@ parameters:
   type: string
   default: ''
 
+- name: image
+  type: string
+  default: ubuntu-22.04-vanilla-PME-GPT
+
+# Empty keeps the standalone bootstrap used by dev-validation.
+- name: bootstrapArtifact
+  type: string
+  default: ''
+
+- name: suffix
+  type: string
+  default: ''
+
+- name: publishBinaries
+  type: boolean
+  default: true
+
 jobs:
 - job: Linux_Internal
   displayName: Linux Internal Build
   timeoutInMinutes: 180
 
-  # The bootstrap builds the eBPF sandbox, which requires kernel 6.6 or newer.
   pool:
     name: BuildXL-DevOpsAgents-Selfhost-BuildCache
-    image: ubuntu-22.04-vanilla-PME-GPT
+    image: ${{ parameters.image }}
     os: linux
 
   templateContext:
@@ -19,44 +35,35 @@ jobs:
       binskim:
         preReleaseVersion: '' # Use old version of binskim for Linux builds, binskim 4.3.1 has issues running on Linux
     outputs:
-      - output: artifactsDrop
-        displayName: Publish Intermediate Linux Debug/Release binaries to Drop
-        dropServiceURI: https://mseng.artifacts.visualstudio.com/DefaultCollection
-        buildNumber: BuildXL/Linux/Internal/Intermediate/$(Build.BuildNumber)/$(Build.BuildId)
-        sourcePath: $(Build.SourcesDirectory)/Out/Bin
-        retentionDays: 1
-        dropMetadataContainerName: DropMetadata-Linux-Intermediate-Internal
+      # Only Ubuntu 22.04 publishes release inputs; the other distros validate the same targets.
+      - ${{ if parameters.publishBinaries }}:
+        - output: artifactsDrop
+          displayName: Publish Intermediate Linux Debug/Release binaries to Drop
+          dropServiceURI: https://mseng.artifacts.visualstudio.com/DefaultCollection
+          buildNumber: BuildXL/Linux/Internal/Intermediate/$(Build.BuildNumber)/$(Build.BuildId)
+          sourcePath: $(Build.SourcesDirectory)/Out/Bin
+          retentionDays: 1
+          dropMetadataContainerName: DropMetadata-Linux-Intermediate-Internal
       
       - output: buildArtifacts
         displayName: Publish build logs
         condition: succeededOrFailed()
         PathtoPublish: $(Build.SourcesDirectory)/Out/Logs/Build
-        ArtifactName: linuxbuildlogs-internal
+        ArtifactName: linuxbuildlogs-internal${{ parameters.suffix }}
         sbomEnabled: false    # SBOM is not needed for logs
 
   steps:
   - template: ../steps/linux_prepare.yml
 
-  - task: Bash@3
-    displayName: Build new LKG
-    inputs:
-      targetType: inline
-      script: >
-        set -eu
+  - ${{ if eq(parameters.bootstrapArtifact, '') }}:
+    - template: ../steps/linux_bootstrap.yml
 
-        bash bxl.sh --internal --minimal --deploy-dev --release --shared-comp --use-adobuildrunner
-        --runner-arg /hostedPoolActiveBuildCacheName:BuildXLSelfhostNewRolling
-        /cacheMiss:Bxl.Selfhost.Linux
-        /logoutput:FullOutputOnError
-        /logsDirectory:"Out/Logs/Build"
-
-        test -f Out/Selfhost/Dev/bxl-ebpf-runner || { echo "eBPF runner missing from bootstrap deployment; kernel 6.6 or newer is required" >&2; exit 1; }
-      workingDirectory: /home/subst
-    env:
-      AdoBuildRunnerInvocationKey: RollingLinuxInternalBootstrap
-      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
-      PAT1esSharedAssets: $(BuildXL-Pipeline-AccessToken)
-      PATCloudBuild: $(BuildXL-Pipeline-AccessToken)
+  - ${{ else }}:
+    - task: DownloadPipelineArtifact@2
+      displayName: Download bootstrap
+      inputs:
+        artifactName: ${{ parameters.bootstrapArtifact }}
+        targetPath: $(Build.SourcesDirectory)/Out/Selfhost/Dev
 
   # Acquire another token because the previous one may have been expired.
   - template: /.azdo/common/generate-access-token.yml
@@ -86,7 +93,7 @@ jobs:
         /p:[Sdk.BuildXL]useQTest=false
       workingDirectory: /home/subst
     env:
-      AdoBuildRunnerInvocationKey: RollingLinuxInternalBuild
+      AdoBuildRunnerInvocationKey: RollingLinuxInternalBuild${{ parameters.suffix }}
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       PAT1esSharedAssets: $(BuildXL-Pipeline-AccessToken)
       PATCloudBuild: $(BuildXL-Pipeline-AccessToken)

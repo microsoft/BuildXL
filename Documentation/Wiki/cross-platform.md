@@ -28,6 +28,10 @@ sudo dnf install elfutils-libelf zlib numactl-libs
 
 BuildXL will check for these libraries at startup and report a clear error message if any are missing.
 
+### WSL
+
+BuildXL supports WSL 3.0.5 (WSL2) with the distro it installs. It runs the same eBPF sandbox as native Linux, so the prerequisites above apply inside the distro. Keep sources and outputs on the distro's own filesystem rather than a Windows drive under `/mnt`.
+
 ### Limitations
 
 The following features are not supported on the PTrace sandbox.

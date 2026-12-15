@@ -1,0 +1,31 @@
+parameters:
+- name: distro
+  type: string
+
+- name: pool
+  type: object
+
+jobs:
+- template: job-build-selfhost-base.yml
+  parameters:
+    validationName: HelloWorld
+    pool: ${{ parameters.pool }}
+    sdkVersion: '9.x'
+    logsArtifactName: BuildXL logs HelloWorld_${{ parameters.distro }}
+    buildXLArguments: >-
+      --use-dev
+      /c:Examples/HelloWorld/config.dsc
+      /server-
+      "/fingerprintSalt:*"
+      /logoutput:FullOutputOnError
+    preBuildSteps:
+    - task: DownloadPipelineArtifact@2
+      displayName: Download bootstrap
+      inputs:
+        artifactName: Dev
+        targetPath: $(Build.SourcesDirectory)/Out/Selfhost/Dev
+    postBuildSteps:
+    - bash: |
+        set -euo pipefail
+        diff -u <(printf 'Hello\nWorld\n') Examples/HelloWorld/Out/Bin/file.out
+      displayName: Verify HelloWorld output

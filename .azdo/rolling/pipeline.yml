@@ -86,11 +86,78 @@ extends:
       jobs:
       - template: .azdo/rolling/jobs/run-checkin-tests.yml@self
 
-    - stage: Linux
-      displayName: Linux
+    - stage: Linux_Bootstrap
+      displayName: Bootstrap Linux engine
       dependsOn: prepare
+      pool:
+        name: BuildXL-DevOpsAgents-Selfhost-BuildCache
+        image: ubuntu-22.04-vanilla-PME-GPT
+        os: linux
+      jobs:
+      - job: Linux_Bootstrap
+        timeoutInMinutes: 180
+        templateContext:
+          sdl:
+            binskim:
+              preReleaseVersion: ''
+          outputs:
+          - output: pipelineArtifact
+            targetPath: $(Build.SourcesDirectory)/Out/Selfhost/Dev
+            artifactName: RollingLinuxDev
+            displayName: Publish Linux bootstrap engine
+          - output: buildArtifacts
+            displayName: Publish bootstrap logs
+            condition: succeededOrFailed()
+            PathtoPublish: $(Build.SourcesDirectory)/Out/Logs/Build
+            ArtifactName: linuxbootstraplogs-internal
+            sbomEnabled: false
+        steps:
+        - template: .azdo/rolling/steps/linux_prepare.yml@self
+        - template: .azdo/rolling/steps/linux_bootstrap.yml@self
+
+    - stage: Linux_Ubuntu2204
+      displayName: Linux Ubuntu 22.04
+      dependsOn: Linux_Bootstrap
       jobs:
       - template: .azdo/rolling/jobs/linux.yml@self
+        parameters:
+          bootstrapArtifact: RollingLinuxDev
+          image: ubuntu-22.04-vanilla-PME-GPT
+          suffix: _Ubuntu2204
+          publishBinaries: true
+
+    - stage: Linux_Ubuntu2404
+      displayName: Linux Ubuntu 24.04
+      dependsOn: Linux_Bootstrap
+      jobs:
+      - template: .azdo/rolling/jobs/linux.yml@self
+        parameters:
+          bootstrapArtifact: RollingLinuxDev
+          image: ubuntu-24.04-PME-GPT
+          suffix: _Ubuntu2404
+          publishBinaries: false
+
+    - stage: Linux_Ubuntu2604
+      displayName: Linux Ubuntu 26.04
+      dependsOn: Linux_Bootstrap
+      jobs:
+      - template: .azdo/rolling/jobs/linux.yml@self
+        parameters:
+          bootstrapArtifact: RollingLinuxDev
+          image: ubuntu-26.04-PME-GPT
+          suffix: _Ubuntu2604
+          publishBinaries: false
+
+    - stage: Linux_AzureLinux3
+      displayName: Linux Azure Linux 3
+      dependsOn: Linux_Bootstrap
+      jobs:
+      - template: .azdo/rolling/jobs/linux.yml@self
+        parameters:
+          bootstrapArtifact: RollingLinuxDev
+          image: 1es-pt-azurelinux3-v2
+          suffix: _AzureLinux3
+          publishBinaries: false
 
     - stage: External
       displayName: Build and validate external bits
@@ -119,7 +186,7 @@ extends:
       displayName: Publish
       variables:
       - group: "BuildXL GitHub Secrets"
-      dependsOn: [CB, RCIT, External, Linux, Mac]
+      dependsOn: [CB, RCIT, External, Linux_Ubuntu2204, Linux_Ubuntu2404, Linux_Ubuntu2604, Linux_AzureLinux3, Mac]
       condition: and(succeeded(), eq(${{ parameters.triggerReleasePipeline }}, true), eq(variables.isPublishingBranch, true))
       jobs:
       - template: .azdo/rolling/jobs/publish.yml@self

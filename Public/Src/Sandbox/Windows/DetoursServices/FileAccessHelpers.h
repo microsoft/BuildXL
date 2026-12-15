@@ -200,7 +200,10 @@ DEFINE_ENUM_FLAG_OPERATORS(RequestedAccess)
 class AccessCheckResult 
 {
 private:
-    AccessCheckResult() {}
+    AccessCheckResult() :
+        Access(RequestedAccess::None), Result(ResultAction::Allow), Level(ReportLevel::Ignore), Validity(PathValidity::Valid)
+    {
+    }
 
 public:
     static inline AccessCheckResult Invalid() { return AccessCheckResult(); }

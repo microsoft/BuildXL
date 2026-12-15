@@ -38,6 +38,45 @@ namespace BuildXL.Scheduler.FileSystem
         RealFileSystemDiskProbes,
 
         /// <summary>
+        /// Number of real filesystem existence requests made with path-existence caching disabled.
+        /// </summary>
+        UncachedRealFileSystemProbeRequests,
+
+        /// <summary>
+        /// Number of physical filesystem probes issued for uncached real filesystem existence requests.
+        /// </summary>
+        UncachedRealFileSystemPhysicalProbes,
+
+        /// <summary>
+        /// Number of uncached real filesystem existence requests that joined an in-flight physical probe.
+        /// </summary>
+        UncachedRealFileSystemCoalescedRequests,
+
+        /// <nodoc />
+        [CounterType(CounterType.Stopwatch)]
+        UncachedRealFileSystemPhysicalProbeDuration,
+
+        /// <summary>
+        /// Number of successful uncached physical probes that found a file.
+        /// </summary>
+        UncachedRealFileSystemPhysicalProbeFiles,
+
+        /// <summary>
+        /// Number of successful uncached physical probes that found a directory.
+        /// </summary>
+        UncachedRealFileSystemPhysicalProbeDirectories,
+
+        /// <summary>
+        /// Number of successful uncached physical probes that found no path.
+        /// </summary>
+        UncachedRealFileSystemPhysicalProbeNonexistent,
+
+        /// <summary>
+        /// Number of failed uncached physical probes.
+        /// </summary>
+        UncachedRealFileSystemPhysicalProbeFailures,
+
+        /// <summary>
         /// Number of file system enumerations to disk
         /// </summary>
         RealFileSystemEnumerations,

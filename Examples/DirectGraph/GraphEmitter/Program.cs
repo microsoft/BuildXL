@@ -421,6 +421,20 @@ namespace GraphEmitter
                 Options = ParseProcessOptions(definition.Options),
             };
 
+            if (definition.StandardInputData != null && definition.StandardInputFile != null)
+            {
+                throw new InvalidDataException("A process may specify standardInputData or standardInputFile, but not both.");
+            }
+
+            if (definition.StandardInputData != null)
+            {
+                request.StandardInputData = values.String(definition.StandardInputData);
+            }
+            else if (definition.StandardInputFile != null)
+            {
+                request.StandardInputFile = CreateFileReference(definition.StandardInputFile, state);
+            }
+
             if (definition.Description != null)
             {
                 request.Description = values.String(definition.Description);

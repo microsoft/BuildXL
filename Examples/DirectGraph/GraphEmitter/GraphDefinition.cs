@@ -54,6 +54,12 @@ namespace GraphEmitter
         [JsonProperty("arguments")]
         public IReadOnlyList<string> Arguments { get; set; }
 
+        [JsonProperty("standardInputData")]
+        public string StandardInputData { get; set; }
+
+        [JsonProperty("standardInputFile")]
+        public FileReferenceDefinition StandardInputFile { get; set; }
+
         [JsonProperty("inputFiles")]
         public IReadOnlyList<FileReferenceDefinition> InputFiles { get; set; }
 

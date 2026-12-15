@@ -38,12 +38,17 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
 
         protected override bool DisableDefaultSourceResolver => true;
 
-        [Fact]
-        public void EmittedPipsRunAndProduceTheirOutputs()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void EmittedPipsRunAndProduceTheirOutputs(bool useInputFile)
         {
             string[] command = OperatingSystemHelper.IsWindowsOS
-                ? new[] { CmdHelper.CmdX64, "/d", "/c", @"type out\input.txt > out\opaque\result.txt" }
-                : new[] { CmdHelper.Bash, "-c", "cat out/input.txt > out/opaque/result.txt" };
+                ? new[] { CmdHelper.CmdX64, "/d", "/c", @"findstr .* > out\opaque\result.txt" }
+                : new[] { CmdHelper.Bash, "-c", "cat > out/opaque/result.txt" };
+            string standardInput = useInputFile
+                ? "\"standardInputFile\": { \"producedBy\": \"rewrite\", \"path\": \"out/input.txt\" }"
+                : "\"standardInputData\": \"hello\\nworld\\n\"";
 
             // Appends to the file the first operation wrote, in place.
             string[] rewriteCommand = OperatingSystemHelper.IsWindowsOS
@@ -77,7 +82,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
                           "rewrittenFiles": [ { "producedBy": "write", "path": "out/input.txt" } ] },
                         { "name": "run", "kind": "process", "executable": {{JsonSerializer.Serialize(command[0])}}, "workingDirectory": ".",
                           "arguments": {{JsonSerializer.Serialize(command[1..])}}, "options": [ "dependsOnCurrentOs" ],
-                          "inputFiles": [ { "producedBy": "rewrite", "path": "out/input.txt" } ], "producesDirectories": [ "out/opaque" ] }
+                                                    {{standardInput}}, "producesDirectories": [ "out/opaque" ] }
                     ] }, { "name": "bystander", "operations": [
                         { "name": "bystanderWrite", "kind": "writeFile", "destination": "out/bystander.txt", "content": "not requested" }
                     ] } ] }
@@ -97,7 +102,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
 
             Assert.True(result.IsSuccess);
             Assert.Equal(100000, engine.Configuration.Resolvers.OfType<IDirectGraphResolverSettings>().Single().IdleTimeoutMin);
-            // The consumer reads the rewritten version, which still has what the first operation wrote.
+            // The consumer receives the same content through either stdin form.
             Assert.Equal(new[] { "hello", "world" }, File.ReadAllLines(Path.Combine(TestRoot, "out", "opaque", "result.txt")));
             Assert.False(File.Exists(Path.Combine(TestRoot, "out", "bystander.txt")));
         }

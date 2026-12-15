@@ -173,6 +173,12 @@ message AddProcessRequest {
     // DScript's tool.prepareTempDirectory: let BuildXL allocate an isolated per-pip temporary directory.
     // An explicit temp_directory takes precedence.
     bool prepare_temp_directory = 44;
+
+    // DScript's consoleInput: either an interned string or an input file. Omitted means no redirected stdin.
+    oneof standard_input {
+        uint32 standard_input_data = 45;  // string id
+        FileArtifactReference standard_input_file = 46;
+    }
 }
 
 // The process options of DScript's Transformer.execute, named after them in snake_case. Each is off unless set, as in

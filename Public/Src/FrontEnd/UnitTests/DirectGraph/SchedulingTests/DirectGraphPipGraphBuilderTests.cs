@@ -494,6 +494,39 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             XAssert.AreEqual(1ul, throwingOperationId);
         }
 
+        [Theory]
+        [InlineData(false, "encoded compute node")]
+        [InlineData(false, "")]
+        [InlineData(true, null)]
+        public void ProcessStandardInputIsPreserved(bool useInputFile, string inputData)
+        {
+            var request = NewProcess("stdin", output: "result.txt");
+            uint inputPath = Path("stdin.txt");
+            if (useInputFile)
+            {
+                request.StandardInputFile = new FileArtifactReference { SourcePath = inputPath };
+            }
+            else
+            {
+                request.StandardInputData = Text(inputData);
+            }
+
+            var response = Send(new GraphOperation { OperationId = 1, AddProcess = request });
+            XAssert.AreEqual(GraphOperationResponseStatus.Success, response.Status, response.Error);
+            var process = ProcessOf("stdin");
+            if (useInputFile)
+            {
+                var input = FileArtifact.CreateSourceFile(AbsolutePath.Create(m_context.PathTable, m_paths[(int)inputPath]));
+                XAssert.AreEqual(input, process.StandardInput);
+                XAssert.Contains(process.Dependencies, input);
+            }
+            else
+            {
+                XAssert.IsTrue(process.StandardInput.IsData);
+                XAssert.AreEqual(inputData, process.StandardInputData.ToString(m_context.PathTable));
+            }
+        }
+
         [Fact]
         public void ProcessSandboxAndRuntimeSettingsComeFromTheRequest()
         {

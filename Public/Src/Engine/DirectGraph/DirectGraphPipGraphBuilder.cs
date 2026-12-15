@@ -399,6 +399,20 @@ namespace BuildXL.Engine.DirectGraph
                 processBuilder.AddOutputDirectoryExclusion(ResolvePath(exclusion, "output_directory_exclusions"));
             }
 
+            switch (request.StandardInputCase)
+            {
+                case AddProcessRequest.StandardInputOneofCase.StandardInputData:
+                    processBuilder.StandardInput = StandardInput.CreateFromData(PipDataBuilder.CreatePipData(
+                        m_pathTable.StringTable, string.Empty, PipDataFragmentEscaping.NoEscaping,
+                        StringValue(ResolveString(request.StandardInputData, "standard_input_data"))));
+                    break;
+                case AddProcessRequest.StandardInputOneofCase.StandardInputFile:
+                    var standardInputFile = ResolveFile(request.StandardInputFile, "standard_input_file");
+                    processBuilder.AddInputFile(standardInputFile);
+                    processBuilder.StandardInput = StandardInput.CreateFromFile(standardInputFile);
+                    break;
+            }
+
             foreach (uint untracked in request.UntrackedPaths)
             {
                 processBuilder.AddUntrackedFile(ResolvePath(untracked, "untracked_paths"));

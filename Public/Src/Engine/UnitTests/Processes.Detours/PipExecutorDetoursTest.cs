@@ -6923,6 +6923,56 @@ namespace Test.BuildXL.Processes.Detours
             }
         }
 
+#if TEST_PLATFORM_X86
+        [Fact]
+        public async Task PreservesSystemCrtBufferedStdoutFrom32BitProcess()
+        {
+            var context = BuildXLContext.CreateInstanceForTesting();
+            var pathTable = context.PathTable;
+
+            using (var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory))
+            {
+                AbsolutePath outputPath = tempFiles.GetFileName(pathTable, "stdout.txt");
+                FileArtifact output = FileArtifact.CreateOutputFile(outputPath);
+                var process = CreateDetourProcess(
+                    context,
+                    pathTable,
+                    tempFiles,
+                    argumentStr: "CallSystemCrtBufferedStdout",
+                    inputFiles: ReadOnlyArray<FileArtifact>.Empty,
+                    inputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                    outputFiles: ReadOnlyArray<FileArtifactWithAttributes>.FromWithoutCopy(output.WithAttributes()),
+                    outputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                    untrackedScopes: ReadOnlyArray<AbsolutePath>.Empty).Override(standardOutput: output);
+
+                // Inline NtClose draining runs overlay bookkeeping on the closing thread, including the CRT's exit-time close.
+                var sandboxConfiguration = new SandboxConfiguration
+                {
+                    FileAccessIgnoreCodeCoverage = true,
+                    FailUnexpectedFileAccesses = true,
+                    UseExtraThreadToDrainNtClose = false,
+                    UnsafeSandboxConfigurationMutable =
+                    {
+                        UnexpectedFileAccessesAreErrors = true,
+                        MonitorNtCreateFile = true,
+                    },
+                };
+
+                SandboxedProcessPipExecutionResult result = await RunProcess(
+                    context,
+                    sandboxConfiguration,
+                    process,
+                    fileAccessAllowlist: null,
+                    rootMap: new Dictionary<string, string>(),
+                    expander: SemanticPathExpander.Default);
+
+                VerifyNormalSuccess(context, result);
+                // Line-oriented capture appends a newline to the unterminated payload.
+                Assert.Equal(new string('x', 1274) + Environment.NewLine, File.ReadAllText(outputPath.ToString(pathTable)));
+            }
+        }
+#endif
+
         private class AccessReportAccumulator : IDetoursEventListener
         {
             public delegate void AccumulateFileAccesses(ReportedFileAccess access);

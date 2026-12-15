@@ -30,6 +30,7 @@
 #include "DetouredProcessInjector.h"
 #include "SendReport.h"
 #include <Psapi.h>
+#include <atomic>
 #include "FilesCheckedForAccess.h"
 #include "locale.h"
 #include <TraceLoggingProvider.h>
@@ -1010,8 +1011,13 @@ static int __cdecl CrtDebugHook(int nReportType, wchar_t* szMsg, int* pnRet) {
 
 #ifdef DETOURS_SERVICES_NATIVES_LIBRARY
 
+// Flipped to true when DllProcessAttach has completed for the Detouring case.
+std::atomic<bool> g_isAttached{ false };
+
 static bool DllProcessDetach()
 {
+    g_isAttached.store(false, std::memory_order_release);
+
     if (ShouldLogProcessData())
     {
         FILETIME creationTime;
@@ -1143,9 +1149,6 @@ then the process cannot execute with the desired behavior (of enforcing file acc
 
 */
 #ifdef DETOURS_SERVICES_NATIVES_LIBRARY
-
-// Flipped to true when DllProcessAttach has completed for the Detouring case.
-bool g_isAttached = false;
 
 static bool DllProcessAttach()
 {
@@ -1352,7 +1355,7 @@ static bool DllProcessAttach()
 
 #undef ATTACH
 
-    g_isAttached = true;
+    g_isAttached.store(true, std::memory_order_release);
 
     if (!IgnorePreloadedDlls())
     {

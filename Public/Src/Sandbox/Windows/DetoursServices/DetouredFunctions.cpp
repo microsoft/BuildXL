@@ -14,6 +14,7 @@
 #include "UnicodeConverter.h"
 
 #include <Pathcch.h>
+#include <atomic>
 
 using std::map;
 using std::vector;
@@ -3194,7 +3195,7 @@ static bool TryGetUsn(
 }
 
 // If we are not attached this is not App use of RAM but the OS proess startup side of the world.
-extern bool g_isAttached;
+extern std::atomic<bool> g_isAttached;
 
 IMPLEMENTED(Detoured_CreateFileW)
 HANDLE WINAPI Detoured_CreateFileW(
@@ -7391,8 +7392,8 @@ NTSTATUS NTAPI Detoured_NtClose(_In_ HANDLE handle)
     // Make sure the handle is closed after the object is marked for removal from the map.
     // This way the handle will never be assigned to a another object before removed from the map
     // (whenever the map is accessed, the closed handle list is drained).
-
-    if (!IsNullOrInvalidHandle(handle))
+    // Skip the bookkeeping after DllProcessDetach: the payload's CRT/STL state may already be torn down.
+    if (g_isAttached.load(std::memory_order_acquire) && !IsNullOrInvalidHandle(handle))
     {
         if (MonitorNtCreateFile())
         {

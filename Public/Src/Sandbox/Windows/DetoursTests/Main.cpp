@@ -13,6 +13,7 @@ using namespace std;
 #include "ReadExclusive.h"
 #include "ShortNames.h"
 #include "SymLinkTests.h"
+#include "SystemCrt.h"
 #include "ResolvedPathCacheTests.h"
 #include "Tests.h"
 #include "Timestamps.h"
@@ -1622,6 +1623,7 @@ static void GenericTests(const string& verb)
     IF_COMMAND(CallDetouredZwSetFileDispositionByHandle);
     IF_COMMAND(CallDetouredZwSetFileDispositionByHandleEx);
     IF_COMMAND(CallDetouredCreateFileWWrite);
+    IF_COMMAND(CallSystemCrtBufferedStdout);
     IF_COMMAND(CallCreateFileWithZeroAccessOnDirectory);
     IF_COMMAND(CallCreateFileOnNtEscapedPath);
     IF_COMMAND(CallOpenFileById);

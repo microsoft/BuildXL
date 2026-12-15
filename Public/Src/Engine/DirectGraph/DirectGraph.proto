@@ -169,6 +169,10 @@ message AddProcessRequest {
     optional DoubleWritePolicy double_write_policy = 41;
     optional SourceRewritePolicy source_rewrite_policy = 42;
     optional AbsentPathProbeMode absent_path_probe_in_undeclared_opaque_mode = 43;
+
+    // DScript's tool.prepareTempDirectory: let BuildXL allocate an isolated per-pip temporary directory.
+    // An explicit temp_directory takes precedence.
+    bool prepare_temp_directory = 44;
 }
 
 // The process options of DScript's Transformer.execute, named after them in snake_case. Each is off unless set, as in

@@ -894,6 +894,10 @@ namespace BuildXL.Engine.DirectGraph
             {
                 processBuilder.SetTempDirectory(DirectoryArtifact.CreateWithZeroPartialSealId(ResolvePath(request.TempDirectory, "temp_directory")));
             }
+            else if (request.PrepareTempDirectory)
+            {
+                processBuilder.EnableTempDirectory();
+            }
 
             processBuilder.AdditionalTempDirectories = ResolvePaths(request.AdditionalTempDirectories, "additional_temp_directories");
         }

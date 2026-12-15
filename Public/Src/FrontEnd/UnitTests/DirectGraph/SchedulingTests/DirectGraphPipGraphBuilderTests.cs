@@ -590,6 +590,58 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             XAssert.IsFalse(plain.Provenance.Usage.IsValid);
         }
 
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void PrepareTempDirectoryAllocatesIsolatedDirectoriesUnlessExplicitlySet(bool prepareTempDirectory, bool explicitTempDirectory)
+        {
+            var requests = new[] { NewProcess("tempFirst", "first.txt"), NewProcess("tempSecond", "second.txt") };
+            for (int index = 0; index < requests.Length; index++)
+            {
+                var request = requests[index];
+                request.PrepareTempDirectory = prepareTempDirectory;
+                if (explicitTempDirectory)
+                {
+                    request.TempDirectory = Path("explicitTemp");
+                }
+
+                var response = Send(new GraphOperation { OperationId = (ulong)index + 1, AddProcess = request });
+                XAssert.AreEqual(GraphOperationResponseStatus.Success, response.Status, response.Error);
+            }
+
+            var processes = new[] { ProcessOf("tempFirst"), ProcessOf("tempSecond") };
+            foreach (var process in processes)
+            {
+                XAssert.AreEqual(prepareTempDirectory || explicitTempDirectory, process.TempDirectory.IsValid);
+                if (!process.TempDirectory.IsValid)
+                {
+                    continue;
+                }
+
+                if (explicitTempDirectory)
+                {
+                    XAssert.AreEqual(m_root.Combine(m_context.PathTable, "explicitTemp"), process.TempDirectory);
+                }
+
+                XAssert.Contains(process.UntrackedScopes, process.TempDirectory);
+                var tempVariables = process.EnvironmentVariables.Where(variable =>
+                    variable.Name.ToString(m_context.StringTable) is "TEMP" or "TMP" or "TMPDIR").ToArray();
+                XAssert.IsTrue(tempVariables.Length > 0);
+                foreach (var variable in tempVariables)
+                {
+                    XAssert.IsFalse(variable.IsPassThrough);
+                    XAssert.AreEqual(process.TempDirectory.ToString(m_context.PathTable), variable.Value.ToString(m_context.PathTable));
+                }
+            }
+
+            if (prepareTempDirectory && !explicitTempDirectory)
+            {
+                XAssert.AreNotEqual(processes[0].TempDirectory, processes[1].TempDirectory);
+            }
+        }
+
         [Fact]
         public void EveryProcessFlagIsSetByAWireOptionOrListedAsNotOnTheWire()
         {

@@ -1,3 +1,14 @@
+parameters:
+- name: experimentalFlag
+  type: string
+  default: ''
+- name: packagePrefix
+  type: string
+  values:
+  - BuildXL
+  - BuildXL-experimental
+  default: BuildXL
+
 jobs:
 - job: Mac_Packages
   displayName: macOS Package Build
@@ -52,9 +63,10 @@ jobs:
         bash bxl.sh \
           --internal \
           /q:ReleaseDotNetCoreMacArm64 \
-          "/f:output='$(Build.SourcesDirectory)/Out/Bin/release/pkgs/BuildXL.osx-arm64.$(Build.BuildNumber).nupkg'" \
+          "/f:output='$(Build.SourcesDirectory)/Out/Bin/release/pkgs/${{ parameters.packagePrefix }}.osx-arm64.$(Build.BuildNumber).nupkg'" \
           /p:Build.BuildId=$(Build.BuildNumber) \
           /p:[BuildXL.Branding]SourceIdentification=$(Branding_SourceIdentification) \
+          ${{ parameters.experimentalFlag }} \
           /sandboxKind:None \
           /useHistoricalRamUsageInfo- \
           /logOutput:FullOutputOnError \
@@ -100,5 +112,5 @@ jobs:
 
       # Copy nuget package with file extension .nupkg from $(Agent.TempDirectory)/BuildXLMacOS/nugetpkg/ to $(Agent.TempDirectory)/BuildXLMacOS/Out/release/pkgs
       Get-ChildItem -Path "$(Agent.TempDirectory)/BuildXLMacOS/nugetpkg/" -Filter *.nupkg | Copy-Item -Destination "$(Agent.TempDirectory)/BuildXLMacOS/Out/release/pkgs" -Force
-      Get-ChildItem -Path "$(Build.SourcesDirectory)/Out/Bin/release/pkgs/" -Filter BuildXL.osx-arm64.*.nupkg | Copy-Item -Destination "$(Agent.TempDirectory)/BuildXLMacOS/Out/release/pkgs" -Force
+      Get-ChildItem -Path "$(Build.SourcesDirectory)/Out/Bin/release/pkgs/" -Filter ${{ parameters.packagePrefix }}.osx-arm64.*.nupkg | Copy-Item -Destination "$(Agent.TempDirectory)/BuildXLMacOS/Out/release/pkgs" -Force
     displayName: 'Prepare macOS nuget package for drop'

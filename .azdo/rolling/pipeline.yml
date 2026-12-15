@@ -11,6 +11,7 @@ trigger:
   branches:
     include:
     - main
+    - experimental/*
   paths:
     exclude:
     - Documentation
@@ -21,9 +22,19 @@ variables:
 - template: variables.yml
 - template: /.azdo/common/component-detection-exclusions.yml
 - name: isPublishingBranch
-  # We only want to run the publishing stage for main and releases/* branch
+  # We only want to run the publishing stage for main, releases/*, and experimental/* branches.
   # This condition is to avoid publishing binaries from test runs of the pipeline from custom branches
-  value: $[ or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/releases')) ]
+  value: $[ or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/releases'), startsWith(variables['Build.SourceBranch'], 'refs/heads/experimental/')) ]
+- ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/experimental/') }}:
+  - name: ExperimentalBuildFlag
+    value: '/p:[Sdk.BuildXL]experimentalDeployment=1'
+  - name: PackagePrefix
+    value: BuildXL-experimental
+- ${{ else }}:
+  - name: ExperimentalBuildFlag
+    value: ''
+  - name: PackagePrefix
+    value: BuildXL
 - ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/releases') }}:
   # Infer a pre-release tag if the branch is a releases/* branch (patch) and the variable has not been defined.
   # We assume the branch is named 'releases/0.1.0-*******', as per our patch instructions.
@@ -71,6 +82,8 @@ extends:
       dependsOn: []
       jobs:
       - template: .azdo/rolling/jobs/set-build-number.yml@self
+        parameters:
+          isExperimentalBuild: ${{ startsWith(variables['Build.SourceBranch'], 'refs/heads/experimental/') }}
 
     - stage: CB
       displayName: CB Validation
@@ -79,6 +92,7 @@ extends:
       - template: .azdo/rolling/jobs/cb.yml@self
         parameters:
           ignoreDirectories: ${{ variables['BuildXL.ComponentGovernanceIgnoreDirectories'] }}
+          experimentalFlag: ${{ variables.ExperimentalBuildFlag }}
 
     - stage: RCIT
       displayName: RunCheckInTests
@@ -125,6 +139,7 @@ extends:
           image: ubuntu-22.04-vanilla-PME-GPT
           suffix: _Ubuntu2204
           publishBinaries: true
+          experimentalFlag: ${{ variables.ExperimentalBuildFlag }}
 
     - stage: Linux_Ubuntu2404
       displayName: Linux Ubuntu 24.04
@@ -136,6 +151,7 @@ extends:
           image: ubuntu-24.04-PME-GPT
           suffix: _Ubuntu2404
           publishBinaries: false
+          experimentalFlag: ${{ variables.ExperimentalBuildFlag }}
 
     - stage: Linux_Ubuntu2604
       displayName: Linux Ubuntu 26.04
@@ -147,6 +163,7 @@ extends:
           image: ubuntu-26.04-PME-GPT
           suffix: _Ubuntu2604
           publishBinaries: false
+          experimentalFlag: ${{ variables.ExperimentalBuildFlag }}
 
     - stage: Linux_AzureLinux3
       displayName: Linux Azure Linux 3
@@ -158,6 +175,7 @@ extends:
           image: 1es-pt-azurelinux3-v2
           suffix: _AzureLinux3
           publishBinaries: false
+          experimentalFlag: ${{ variables.ExperimentalBuildFlag }}
 
     - stage: External
       displayName: Build and validate external bits
@@ -181,6 +199,9 @@ extends:
       dependsOn: prepare
       jobs:
       - template: .azdo/rolling/jobs/mac.yml@self
+        parameters:
+          experimentalFlag: ${{ variables.ExperimentalBuildFlag }}
+          packagePrefix: ${{ variables.PackagePrefix }}
     
     - stage: publish
       displayName: Publish
@@ -190,3 +211,6 @@ extends:
       condition: and(succeeded(), eq(${{ parameters.triggerReleasePipeline }}, true), eq(variables.isPublishingBranch, true))
       jobs:
       - template: .azdo/rolling/jobs/publish.yml@self
+        parameters:
+          packagePrefix: ${{ variables.PackagePrefix }}
+          addRollingReleaseTag: ${{ not(startsWith(variables['Build.SourceBranch'], 'refs/heads/experimental/')) }}

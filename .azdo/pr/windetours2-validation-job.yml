@@ -50,7 +50,8 @@ jobs:
 
     # Runs the tests with the AdoBuildRunner and engine that the Deploy step put in Out\Selfhost\Dev (install: false,
     # like .azdo/linux/jobs/job-distributed-1espt.yml). The workflow adds /logsDirectory and the invocation key. The jobs
-    # share the remote cache, so the per-job fingerprint salt keeps them from getting cache hits across hosts.
+    # share the remote cache; WinDetours2 adds the host CPU architecture to the pip weak fingerprint, so they don't get
+    # cache hits across hosts.
     buildXL:
       install: false
       invocationPrefix: $(Build.SourcesDirectory)\Out\Selfhost\Dev\AdoBuildRunner.exe
@@ -61,7 +62,6 @@ jobs:
         /c:config.dsc
         /environment:SelfHostPrivateBuild
         /sandboxKind:WinDetours2
-        /fingerprintSalt:${{ parameters.name }}
         /pipTimeoutMultiplier:2
         /p:BuildXLTestSandboxKind=WinDetours2
         /p:[Sdk.BuildXL]microsoftInternal=1

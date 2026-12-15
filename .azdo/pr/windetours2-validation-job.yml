@@ -54,6 +54,7 @@ jobs:
     buildXL:
       install: false
       invocationPrefix: $(Build.SourcesDirectory)\Out\Selfhost\Dev\AdoBuildRunner.exe
+      # /pipTimeoutMultiplier: emulated x64 test pips on ARM64 exceed the default 10-minute pip timeout.
       arguments: >-
         /unsafe_GlobalPassthroughEnvVars:NUGET_CREDENTIALPROVIDERS_PATH;VSS_NUGET_EXTERNAL_FEED_ENDPOINTS
         /unsafe_GlobalUntrackedScopes:$(NugetCredentialProviderPath);C:\ProgramData\Microsoft\NetFramework\BreadcrumbStore
@@ -61,6 +62,7 @@ jobs:
         /environment:SelfHostPrivateBuild
         /sandboxKind:WinDetours2
         /fingerprintSalt:${{ parameters.name }}
+        /pipTimeoutMultiplier:2
         /p:BuildXLTestSandboxKind=WinDetours2
         /p:[Sdk.BuildXL]microsoftInternal=1
         /p:[Sdk.BuildXL]useQTest=true

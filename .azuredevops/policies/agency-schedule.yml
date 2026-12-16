@@ -9,6 +9,7 @@ resource: repository
 configuration:
     agencySchedules:
     # 11 a.m. Pacific catches .NET Patch Tuesday releases, which usually publish around 10 a.m. Pacific.
+    # The agent lives in Domino.ReleaseManagement. It checks QTest only on Thursdays; other groups run daily.
     - name: "daily-dependency-updates"
       schedule:
           cron: "0 11 * * *"
@@ -17,8 +18,8 @@ configuration:
           clientId: "18f20561-89f1-4aba-99ad-c46ba5d9a97b"
       job:
           agent:
-              name: "dependency-updates"
-              type: Repo
+              name: "ado-git:mseng/Domino/Domino.ReleaseManagement:.github/agents/dependency-updates.agent.md@master"
+              type: Spec
           prompt: "Check every dependency update group defined in your instructions and open a separate pull request for each group that needs an update."
     # Mondays at 6 a.m. Pacific, so proposals are ready for review at the start of the week.
     - name: "weekly-instructions-curator"

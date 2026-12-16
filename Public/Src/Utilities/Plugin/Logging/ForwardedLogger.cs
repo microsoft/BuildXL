@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using System;
-using Grpc.Core.Logging;
 
 namespace BuildXL.Plugin
 {
@@ -25,7 +24,7 @@ namespace BuildXL.Plugin
         }
 
         /// <inheritdoc />
-        public override ILogger ForType<T>()
+        public override IPluginLogger ForType<T>()
         {
             if (AssignedType == typeof(T))
             {

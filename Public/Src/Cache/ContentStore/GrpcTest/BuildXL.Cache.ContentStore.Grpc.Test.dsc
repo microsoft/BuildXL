@@ -2,7 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 namespace GrpcTest {
-    export declare const qualifier : BuildXLSdk.AllSupportedQualifiersWithoutMacOSArm64;
+    export declare const qualifier : BuildXLSdk.DefaultQualifier;
 
     @@public
     export const dll = BuildXLSdk.cacheTest({
@@ -33,9 +33,6 @@ namespace GrpcTest {
 
             ...getGrpcPackages(true),
             ...BuildXLSdk.fluentAssertionsWorkaround,
-        ],
-        runtimeContent: [
-            importFrom("Sdk.Protocols.Grpc").Deployment.runtimeContent,
         ],
     });
 }

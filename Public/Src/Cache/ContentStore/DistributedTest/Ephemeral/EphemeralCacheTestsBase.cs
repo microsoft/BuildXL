@@ -23,7 +23,6 @@ using BuildXL.Cache.ContentStore.Interfaces.Tracing;
 using BuildXL.Cache.ContentStore.InterfacesTest;
 using BuildXL.Cache.ContentStore.InterfacesTest.Results;
 using BuildXL.Cache.ContentStore.Logging;
-using BuildXL.Cache.ContentStore.Service.Grpc;
 using BuildXL.Cache.ContentStore.Tracing;
 using BuildXL.Cache.ContentStore.Tracing.Internal;
 using BuildXL.Cache.ContentStore.UtilitiesCore;
@@ -218,6 +217,8 @@ public abstract class EphemeralCacheTestsBase : TestWithOutput
         bool usePreauthenticatedUris = true,
         bool enableContentRecoveryOnPlaceFailure = false)
     {
+        TestGrpc.SkipIfUnsupported();
+
         Contract.Requires(numRings > 0);
         Contract.Requires(instancesPerRing > 0);
         var tracingContext = new Context(TestGlobal.Logger);
@@ -359,7 +360,6 @@ public abstract class EphemeralCacheTestsBase : TestWithOutput
             bool datacenterWide,
             IContentStore? backingContentStore)
         {
-            GrpcEnvironment.Initialize();
             var fileSystem = PassThroughFileSystem.Default;
 
             TestDirectory = new DisposableDirectory(fileSystem);

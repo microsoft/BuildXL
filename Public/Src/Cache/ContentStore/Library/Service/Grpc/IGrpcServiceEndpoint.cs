@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using BuildXL.Cache.ContentStore.Interfaces.Stores;
-using static Grpc.Core.Server;
 
 namespace BuildXL.Cache.ContentStore.Service.Grpc
 {
@@ -11,12 +10,6 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
     /// </summary>
     public interface IGrpcServiceEndpoint
     {
-        /// <summary>
-        /// Binds service methods for use in gRPC.Core server.
-        /// </summary>
-        /// <param name="services"></param>
-        void BindServices(ServiceDefinitionCollection services);
-
         /// <summary>
         /// Used for gRPC.NET version. Maps service endpoint so it can be found when routing incoming requests.
         /// </summary>

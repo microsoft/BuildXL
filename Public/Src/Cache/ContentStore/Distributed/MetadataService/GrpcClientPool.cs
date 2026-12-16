@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -174,7 +173,6 @@ public class ConnectionHandle : StartupShutdownSlimBase
     public ConnectionHandle(
         OperationContext context,
         MachineLocation location,
-        IEnumerable<ChannelOption>? grpcCoreOptions = null,
         GrpcDotNetClientOptions? grpcDotNetOptions = null,
         TimeSpan? connectionTimeout = null)
     {
@@ -185,7 +183,6 @@ public class ConnectionHandle : StartupShutdownSlimBase
             context,
             new ChannelCreationOptions(
                 location,
-                grpcCoreOptions,
                 grpcDotNetOptions),
             channelType: nameof(ConnectionHandle));
     }

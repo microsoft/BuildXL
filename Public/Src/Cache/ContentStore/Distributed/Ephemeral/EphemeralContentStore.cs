@@ -30,13 +30,10 @@ namespace BuildXL.Cache.ContentStore.Distributed.Ephemeral;
 
 public class EphemeralCacheConfiguration
 {
-    public required GrpcCoreServerHostConfiguration GrpcConfiguration { get; init; }
-
     /// <summary>
-    /// Configuration for the Grpc.Net server host, which .NET builds use. Required on .NET; .NET Framework builds
-    /// use the Grpc.Core server configured by <see cref="GrpcConfiguration"/>.
+    /// Configuration for the Grpc.Net server host.
     /// </summary>
-    public EphemeralGrpcDotNetHostConfiguration? GrpcDotNetConfiguration { get; init; }
+    public required EphemeralGrpcDotNetHostConfiguration GrpcDotNetConfiguration { get; init; }
 
     public required AbsolutePath Workspace { get; init; }
 
@@ -117,18 +114,10 @@ public class EphemeralHost : StartupShutdownComponentBase
         RemoteChangeAnnouncer = remoteChangeAnnouncer;
         Clock = clock;
 
-#if NETCOREAPP
-        Contract.RequiresNotNull(configuration.GrpcDotNetConfiguration, "GrpcDotNetConfiguration must be provided on .NET");
         var dotNetHost = new EphemeralGrpcDotNetHost();
-        var dotNetConfig = configuration.GrpcDotNetConfiguration!;
+        var dotNetConfig = configuration.GrpcDotNetConfiguration;
         _startGrpc = (ctx, endpoints) => dotNetHost.StartAsync(ctx, dotNetConfig, endpoints);
         _stopGrpc = ctx => dotNetHost.StopAsync(ctx, dotNetConfig);
-#else
-        var coreHost = new GrpcCoreServerHost();
-        var coreConfig = configuration.GrpcConfiguration;
-        _startGrpc = (ctx, endpoints) => coreHost.StartAsync(ctx, coreConfig, endpoints);
-        _stopGrpc = ctx => coreHost.StopAsync(ctx, coreConfig);
-#endif
 
         LinkLifetime(MasterElectionMechanism);
 

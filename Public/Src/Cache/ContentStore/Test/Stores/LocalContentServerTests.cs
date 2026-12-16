@@ -70,7 +70,6 @@ namespace ContentStoreTest.Stores
                 var localContentServerConfiguration = new LocalServerConfiguration(configuration)
                 {
                     UnusedSessionHeartbeatTimeout = TimeSpan.FromSeconds(TimeoutSecs),
-                    RequestCallTokensPerCompletionQueue = 10,
                 };
 
                 using (var server = CreateServer(scenario, contentStoreFactory, localContentServerConfiguration))
@@ -128,7 +127,6 @@ namespace ContentStoreTest.Stores
                 {
                     UnusedSessionHeartbeatTimeout = TimeSpan.FromSeconds(TimeoutSecs),
                     UnusedSessionTimeout = TimeSpan.FromSeconds(TimeoutSecs * 4),
-                    RequestCallTokensPerCompletionQueue = 10,
                 };
 
                 using (var server = CreateServer(scenario, contentStoreFactory, localContentServerConfiguration))
@@ -188,7 +186,6 @@ namespace ContentStoreTest.Stores
                 {
                     UnusedSessionHeartbeatTimeout = TimeSpan.FromSeconds(TimeoutSecs),
                     UnusedSessionTimeout = TimeSpan.FromSeconds(TimeoutSecs * 4),
-                    RequestCallTokensPerCompletionQueue = 10,
                 };
 
                 using (var server = CreateServer(scenario, contentStoreFactory, localContentServerConfiguration))
@@ -201,8 +198,7 @@ namespace ContentStoreTest.Stores
             }
         }
 
-        // TODO ST: add derived type
-        protected virtual IGrpcServerHost<LocalServerConfiguration> GrpcHost => null;
+        protected virtual IGrpcServerHost<LocalServerConfiguration> GrpcHost => TestGrpc.CreateServerHost();
 
         private LocalContentServer CreateServer(
             string scenario,

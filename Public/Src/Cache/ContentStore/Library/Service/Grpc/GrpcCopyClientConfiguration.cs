@@ -39,9 +39,6 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
         public TimeSpan OperationDeadline { get; set; } = TimeSpan.FromHours(2);
 
         /// <nodoc />
-        public GrpcCoreClientOptions? GrpcCoreClientOptions { get; set; }
-
-        /// <nodoc />
         public GrpcDotNetClientOptions? GrpcDotNetClientOptions { get; set; }
 
         /// <nodoc />
@@ -56,7 +53,6 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
             ApplyIfNotNull(dcs.GrpcCopyClientConnectionTimeoutSeconds, v => grpcCopyClientConfiguration.ConnectionTimeout = TimeSpan.FromSeconds(v));
             ApplyIfNotNull(dcs.TimeToFirstByteTimeoutInSeconds, v => grpcCopyClientConfiguration.TimeToFirstByteTimeout = TimeSpan.FromSeconds(v));
             ApplyIfNotNull(dcs.GrpcCopyClientOperationDeadlineSeconds, v => grpcCopyClientConfiguration.OperationDeadline = TimeSpan.FromSeconds(v));
-            ApplyIfNotNull(dcs.GrpcCopyClientGrpcCoreClientOptions, v => grpcCopyClientConfiguration.GrpcCoreClientOptions = v);
             ApplyIfNotNull(dcs.GrpcCopyClientGrpcDotNetClientOptions, v => grpcCopyClientConfiguration.GrpcDotNetClientOptions = v);
             grpcCopyClientConfiguration.BandwidthCheckerConfiguration = BandwidthChecker.Configuration.FromDistributedContentSettings(dcs);
             return grpcCopyClientConfiguration;

@@ -441,10 +441,7 @@ namespace BuildXL.Cache.Host.Service.Internal
 
             if (settings.BackingGrpcPort != null)
             {
-                var serviceClientRpcConfiguration = new ServiceClientRpcConfiguration(settings.BackingGrpcPort.Value)
-                {
-                    GrpcCoreClientOptions = settings.GrpcCopyClientGrpcCoreClientOptions,
-                };
+                var serviceClientRpcConfiguration = new ServiceClientRpcConfiguration(settings.BackingGrpcPort.Value);
 
                 var retryCount = arguments.Configuration.LocalCasSettings.CasClientSettings.RetryIntervalSecondsOnFailServiceCalls;
                 var retryIntervalInSeconds = arguments.Configuration.LocalCasSettings.CasClientSettings.RetryCountOnFailServiceCalls;
@@ -453,7 +450,6 @@ namespace BuildXL.Cache.Host.Service.Internal
                     {
                         RetryCount = retryCount,
                         RetryIntervalSeconds = retryIntervalInSeconds,
-                        GrpcEnvironmentOptions = arguments.Configuration.LocalCasSettings.ServiceSettings.GrpcEnvironmentOptions
                     };
 
                 var backingStore = new ServiceClientContentStore(

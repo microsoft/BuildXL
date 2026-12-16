@@ -7,17 +7,16 @@ using System.Linq;
 using System.Threading.Tasks;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
-using Grpc.Core.Logging;
 
 namespace BuildXL.Plugin
 {
     internal sealed class PluginGrpcInterceptor : Interceptor
     {
         /// <nodoc />
-        public ILogger Logger { get; }
+        public IPluginLogger Logger { get; }
 
         /// <nodoc />
-        public PluginGrpcInterceptor(ILogger logger)
+        public PluginGrpcInterceptor(IPluginLogger logger)
         {
             Logger = logger;
         }

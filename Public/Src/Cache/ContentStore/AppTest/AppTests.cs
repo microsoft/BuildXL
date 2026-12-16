@@ -9,7 +9,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Cache.ContentStore.FileSystem;
-using BuildXL.Cache.ContentStore.Grpc;
 using BuildXL.Cache.ContentStore.Hashing;
 using BuildXL.Cache.ContentStore.Interfaces.FileSystem;
 using BuildXL.Cache.ContentStore.Interfaces.Logging;
@@ -74,6 +73,8 @@ namespace BuildXL.Cache.ContentStore.App.Test
         [Fact]
         public async Task ServiceTestAsync()
         {
+            TestGrpc.SkipIfUnsupported();
+
             using var fileSystem = new PassThroughFileSystem(Logger);
             using var dir = new DisposableDirectory(fileSystem);
             var cacheDir = dir.Path / "cache";
@@ -102,12 +103,6 @@ namespace BuildXL.Cache.ContentStore.App.Test
 
                 var serviceClientRpcConfiguration = new ServiceClientRpcConfiguration(port);
                 var config = new ServiceClientContentStoreConfiguration("Default", serviceClientRpcConfiguration, scenario: "AppTests");
-                config.GrpcEnvironmentOptions = new GrpcEnvironmentOptions()
-                {
-                    // Uncomment the next lines to enable full gRPC trace.
-                    // LoggingVerbosity = GrpcEnvironmentOptions.GrpcVerbosity.Info,
-                    // Trace = new List<string>{"all"}
-                };
                 using var store = new ServiceClientContentStore(Logger, fileSystem, config);
                 await store.StartupAsync(context).ShouldBeSuccess();
 

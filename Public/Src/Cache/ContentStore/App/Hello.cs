@@ -11,7 +11,6 @@ using BuildXL.Cache.ContentStore.Tracing.Internal;
 using CLAP;
 using ContentStore.Grpc;
 using Grpc.Core;
-using GrpcEnvironment = BuildXL.Cache.ContentStore.Service.Grpc.GrpcEnvironment;
 
 namespace BuildXL.Cache.ContentStore.App
 {
@@ -37,13 +36,10 @@ namespace BuildXL.Cache.ContentStore.App
                     grpcPort = Helpers.GetGrpcPortFromFile(_logger, grpcPortFileName);
                 }
 
-                // The .NET Framework build creates a Grpc.Core channel, which needs the gRPC environment.
-                GrpcEnvironment.Initialize();
-
                 var location = new MachineLocation(new UriBuilder("grpc", host, grpcPort).Uri);
                 var _channel = GrpcChannelFactory.CreateChannel(
                     new OperationContext(new Context(_logger)),
-                    new ChannelCreationOptions(location, GrpcCoreOptions: null, GrpcDotNetOptions: null),
+                    new ChannelCreationOptions(location, GrpcDotNetOptions: null),
                     channelType: nameof(Hello));
                 var _client = new ContentServer.ContentServerClient(_channel);
                 var helloResponse = _client.Hello(new HelloRequest(), new CallOptions(deadline: DateTime.UtcNow + TimeSpan.FromSeconds(2)));

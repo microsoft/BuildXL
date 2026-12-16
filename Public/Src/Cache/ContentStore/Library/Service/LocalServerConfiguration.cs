@@ -91,18 +91,6 @@ namespace BuildXL.Cache.ContentStore.Service
         public IReadOnlyDictionary<string, AbsolutePath> NamedCacheRoots { get; private set; }
 
         /// <summary>
-        /// Indicates whether to disable the internal gRPC server to allow external gPRC server creation
-        /// (i.e. via gRPC.NET which is initialized globally by a host).
-        /// </summary>
-        public bool DisableGrpcCoreServer { get; set; }
-
-        /// <summary>
-        /// Returns true if the gRPC.Core server should be initialized.
-        /// If the property is false, then gRPC.NET implementation is used and in this case the initialization is happening in the host.
-        /// </summary>
-        public bool InitializeGrpcCoreServer => !DisableGrpcCoreServer && !UseGrpcDotNet;
-
-        /// <summary>
         /// Gets or sets the duration of inactivity after which a session will be timed out.
         /// </summary>
         public TimeSpan UnusedSessionTimeout { get; set; } = TimeSpan.FromHours(6);
@@ -119,31 +107,9 @@ namespace BuildXL.Cache.ContentStore.Service
         #region gRPC Internal Options
 
         /// <nodoc />
-        public const int DefaultRequestCallTokensPerCompletionQueue = 7000;
-
-        /// <summary>
-        /// Number or calls requested via grpc_server_request_call at any given time for each completion queue.
-        /// </summary>
-        /// <remarks>
-        /// Need a higher number here to avoid throttling: 7000 worked for initial experiments.
-        /// </remarks>
-        public int RequestCallTokensPerCompletionQueue { get; set; } = DefaultRequestCallTokensPerCompletionQueue;
-
-        /// <nodoc />
         public int GrpcPort { get; private set; } = GrpcConstants.DefaultGrpcPort;
 
         public int EncryptedGrpcPort { get; private set; } = GrpcConstants.DefaultEncryptedGrpcPort;
-
-        /// <nodoc />
-        public GrpcCoreServerOptions? GrpcCoreServerOptions { get; set; }
-
-        /// <nodoc />
-        public GrpcEnvironmentOptions? GrpcEnvironmentOptions { get; set; }
-
-        /// <summary>
-        /// If true, then gRPC.NET server is used and not gRPC.Core.
-        /// </summary>
-        public bool UseGrpcDotNet { get; set; }
 
         /// <nodoc />
         public GrpcDotNetServerOptions GrpcDotNetServerOptions { get; set; } = GrpcDotNetServerOptions.Default;
@@ -230,7 +196,6 @@ namespace BuildXL.Cache.ContentStore.Service
             sb.Append($", GrpcPortFileName={GrpcPortFileName}");
             sb.Append($", BufferSizeForGrpcCopies={BufferSizeForGrpcCopies}");
             sb.Append($", TraceGrpcOperations={TraceGrpcOperations}");
-            sb.Append($", InitializeGrpcCoreServer={InitializeGrpcCoreServer}");
 
             return sb.ToString();
         }

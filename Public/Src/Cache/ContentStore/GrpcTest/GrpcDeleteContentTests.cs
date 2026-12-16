@@ -37,8 +37,7 @@ namespace ContentStoreTest.Grpc
         {
         }
 
-        // TODO ST: add derived type
-        protected virtual IGrpcServerHost<LocalServerConfiguration> GrpcHost => null;
+        protected virtual IGrpcServerHost<LocalServerConfiguration> GrpcHost => TestGrpc.CreateServerHost();
 
         [Theory]
         [InlineData(DeleteResult.ResultCode.ContentNotFound, true)]

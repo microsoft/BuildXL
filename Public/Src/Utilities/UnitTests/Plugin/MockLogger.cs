@@ -1,10 +1,10 @@
 ﻿
 using System;
-using Grpc.Core.Logging;
+using BuildXL.Plugin;
 
 namespace Test.BuildXL.Plugin
 {
-    public class MockLogger : ILogger
+    public class MockLogger : IPluginLogger
     {
         
         public void Debug(string message)
@@ -27,7 +27,7 @@ namespace Test.BuildXL.Plugin
         {
         }
 
-        public ILogger ForType<T>()
+        public IPluginLogger ForType<T>()
         {
             return this;
         }

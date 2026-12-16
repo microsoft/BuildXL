@@ -2,9 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
-using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
@@ -31,12 +29,11 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
     /// </summary>
     public record ChannelCreationOptions(
         MachineLocation Location,
-        IEnumerable<ChannelOption>? GrpcCoreOptions,
         GrpcDotNetClientOptions? GrpcDotNetOptions
         );
 
     /// <summary>
-    /// A helper factory for creating gRPC channels (gRPC.Core or gRPC.NET)
+    /// A helper factory for creating gRPC.NET channels
     /// </summary>
     public static class GrpcChannelFactory
     {
@@ -173,56 +170,6 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
             return target;
         }
 
-#else
-
-        private static ChannelBase CreateGrpcChannel(OperationContext context, ChannelCreationOptions channelOptions)
-        {
-            GrpcEnvironment.WaitUntilInitialized();
-
-            var channelCreds = ChannelCredentials.Insecure;
-
-            var options = (channelOptions.GrpcCoreOptions ?? Array.Empty<ChannelOption>()).ToList();
-
-            var info = channelOptions.Location.ToGrpcHost();
-            if (info.Encrypted)
-            {
-                var encryptionOptions = GrpcEncryptionUtils.GetChannelEncryptionOptions();
-                try
-                {
-                    channelCreds = TryGetSecureChannelCredentials(context, encryptionOptions.CertificateSubjectName, out var hostName) ?? ChannelCredentials.Insecure;
-                    if (channelCreds != ChannelCredentials.Insecure)
-                    {
-                        options.Add(new ChannelOption(ChannelOptions.SslTargetNameOverride, hostName));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Tracer.Info(context, ex, $"Creating encrypted gRPC channel failed. This will not fail the build, we are simply falling back to unencrypted channels.");
-                }
-            }
-
-            var channel = new Channel(info.Host, info.Port, channelCreds, options: options);
-            return channel;
-        }
-
-        /// <summary>
-        /// Create and return SSL credentials from user certificate, else null.
-        /// </summary>
-        private static ChannelCredentials? TryGetSecureChannelCredentials(OperationContext context, string certificateName, out string? hostName)
-        {
-            var keyCertPairResult = GrpcEncryptionUtils.TryGetSecureChannelCredentials(certificateName, out hostName);
-
-            if (keyCertPairResult.Succeeded)
-            {
-                Tracer.Debug(context, $"Found Grpc Encryption Certificate. ");
-                return new SslCredentials(keyCertPairResult.Value.CertificateChain);
-            }
-
-            Tracer.Warning(context, $"Failed to get GRPC SSL Credentials: {keyCertPairResult}");
-            return null;
-        }
-#endif
-
         public static async Task ConnectAsync(this ChannelBase channel, MachineLocation location, IClock clock, TimeSpan timeout)
         {
             // We have observed cases in production where a GrpcCopyClient instance consistently fails to perform
@@ -230,22 +177,6 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
             // established. This is meant to ensure that we don't perform copies against uninitialized channels.
             try
             {
-#if !NET6_0_OR_GREATER
-                if (channel is Channel channelCore)
-                {
-                    if (timeout == Timeout.InfiniteTimeSpan || timeout <= TimeSpan.Zero)
-                    {
-                        await channelCore.ConnectAsync();
-                        return;
-                    }
-                    else
-                    {
-                        var deadline = clock.UtcNow + timeout;
-                        await channelCore.ConnectAsync(deadline);
-                        return;
-                    }
-                }
-#else
                 if (channel is GrpcChannel channelDotNet)
                 {
                     // Grpc.Net version of ConnectAsync takes a cancellation token and not a deadline.
@@ -262,7 +193,6 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
 
                     return;
                 }
-#endif
             }
             catch (TaskCanceledException)
             {
@@ -276,18 +206,9 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
 
         public static async Task DisconnectAsync(this ChannelBase channel)
         {
-            // GrpcChannelFactory.CreateChannel returns a ChannelBase, which is an abstract class. The actual type is
-            // either a Channel (gRPC Core) or a GrpcChannel (gRPC.NET). We need to dispose the channel in order to
-            // release resources.
-            // ChannelBase exposes a ShutdownAsync method, which is successfully implemented by gRPC Core's Channel,
-            // but not by Grpc.NET's GrpcChannel. Grpc.NET's GrpcChannel implements IDisposable instead.
-#if !NET6_0_OR_GREATER
-            if (channel is Channel channelCore)
-            {
-                await channelCore.ShutdownAsync();
-                return;
-            }
-#else
+            // GrpcChannelFactory.CreateChannel returns a ChannelBase, which is an abstract class. The actual type is a
+            // GrpcChannel (gRPC.NET), which implements IDisposable instead of ChannelBase.ShutdownAsync. We need to
+            // dispose the channel in order to release resources.
             if (channel is GrpcChannel channelDotNet)
             {
                 await Task.Yield();
@@ -295,9 +216,19 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
                 await disposeTask;
                 return;
             }
-#endif
 
             throw Contract.AssertFailure($"Unknown channel type: {channel?.GetType()}");
         }
+
+#else
+
+        private const string GrpcRequiresDotNetMessage = "gRPC connections require .NET. The .NET Framework and .NET Standard builds of the cache can't create them.";
+
+        private static ChannelBase CreateGrpcChannel(OperationContext context, ChannelCreationOptions channelOptions) => throw new PlatformNotSupportedException(GrpcRequiresDotNetMessage);
+
+        public static Task ConnectAsync(this ChannelBase channel, MachineLocation location, IClock clock, TimeSpan timeout) => throw new PlatformNotSupportedException(GrpcRequiresDotNetMessage);
+
+        public static Task DisconnectAsync(this ChannelBase channel) => throw new PlatformNotSupportedException(GrpcRequiresDotNetMessage);
+#endif
     }
 }

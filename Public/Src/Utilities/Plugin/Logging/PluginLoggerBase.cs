@@ -3,12 +3,11 @@
 
 using System;
 using System.Globalization;
-using Grpc.Core.Logging;
 
 namespace BuildXL.Plugin
 {
     /// <nodoc />
-    public abstract class PluginLoggerBase : ILogger, IDisposable
+    public abstract class PluginLoggerBase : IPluginLogger, IDisposable
     {
         /// <nodoc />
         protected readonly Type AssignedType;
@@ -35,7 +34,7 @@ namespace BuildXL.Plugin
         protected abstract void Log(string level, string message);
 
         /// <inheritdoc />
-        public abstract ILogger ForType<T>();
+        public abstract IPluginLogger ForType<T>();
 
         /// <inheritdoc />
         public void Debug(string message)

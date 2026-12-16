@@ -273,20 +273,20 @@ namespace BuildXL.Engine.Distribution.Grpc
         }
 
         // Verbose logging meant for debugging only
-        internal static void EnableVerboseLogging(string path, GrpcEnvironmentOptions.GrpcVerbosity verbosity)
+        internal static void EnableVerboseLogging(string path, GrpcVerbosity verbosity)
         {
             s_debugLogPathBase = path;
 
-            // Adapt from GrpcEnvironmentOptions.GrpcVerbosity.
+            // Adapt from GrpcVerbosity.
             // We are slightly more 'verbose' here (i.e. Debug => Trace and Error => Warning)
             // to account for the finer granularity and considering that the gRPC.NET client logging
             // is not as verbose as the Grpc.Core one.
             s_debugLogVerbosity = verbosity switch
             {
-                GrpcEnvironmentOptions.GrpcVerbosity.Disabled => LogLevel.None,
-                GrpcEnvironmentOptions.GrpcVerbosity.Debug => LogLevel.Trace,
-                GrpcEnvironmentOptions.GrpcVerbosity.Info => LogLevel.Debug,
-                GrpcEnvironmentOptions.GrpcVerbosity.Error => LogLevel.Warning,
+                GrpcVerbosity.Disabled => LogLevel.None,
+                GrpcVerbosity.Debug => LogLevel.Trace,
+                GrpcVerbosity.Info => LogLevel.Debug,
+                GrpcVerbosity.Error => LogLevel.Warning,
                 _ => LogLevel.Error
             };
         }

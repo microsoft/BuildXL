@@ -319,7 +319,7 @@ namespace BuildXL.Utilities.Configuration
         /// Grpc verbosity level
         /// </summary>
         /// <remarks>
-        /// See GrpcEnvironmentOptions.GrpcVerbosity
+        /// 0: disabled, 1: debug, 2: info, 3: error, 4: warning
         /// </remarks>
         public static readonly Setting<int?> GrpcVerbosityLevel = CreateSetting("BuildXLGrpcVerbosityLevel", value => ParseInt32(value, allowZero: true));
 
@@ -335,14 +335,6 @@ namespace BuildXL.Utilities.Configuration
         /// The frequency of heartbeat messages.
         /// </summary>
         public static readonly Setting<int?> GrpcHeartbeatIntervalMs = CreateSetting("BuildXLGrpcHeartbeatIntervalMs", value => ParseInt32(value));
-
-        /// <summary>
-        /// Comma separated list of grpc tracers for grpc logging. Only relevant if GrpcVerbosityEnabled is true
-        /// </summary>
-        /// <remarks>
-        /// See GRPC_TRACE in https://github.com/grpc/grpc/blob/master/doc/environment_variables.md
-        /// </remarks>
-        public static readonly Setting<string> GrpcTraceList = CreateSetting("BuildXLGrpcTraceList", value => value);
         #endregion
 
         /// <summary>

@@ -30,8 +30,6 @@ using BuildXL.Cache.ContentStore.Interfaces.Extensions;
 using BuildXL.Utilities.Core.Tasks;
 using ILogger = BuildXL.Cache.ContentStore.Interfaces.Logging.ILogger;
 
-using GrpcEnvironment = BuildXL.Cache.ContentStore.Service.Grpc.GrpcEnvironment;
-
 #nullable enable
 
 namespace BuildXL.Cache.ContentStore.Service
@@ -148,7 +146,7 @@ namespace BuildXL.Cache.ContentStore.Service
         protected LocalContentServerBase(
             ILogger logger,
             IAbsFileSystem fileSystem,
-            IGrpcServerHost<LocalServerConfiguration>? grpcHost,
+            IGrpcServerHost<LocalServerConfiguration> grpcHost,
             string scenario,
             Func<AbsolutePath, TStore> contentStoreFactory,
             LocalServerConfiguration configuration,
@@ -158,17 +156,11 @@ namespace BuildXL.Cache.ContentStore.Service
             Contract.Requires(fileSystem != null);
             Contract.Requires(configuration != null);
             Contract.Requires(configuration.GrpcPort > 0, "GrpcPort must be provided");
-
-            Contract.Requires(configuration.InitializeGrpcCoreServer || grpcHost != null, "grpcHost must be provided if 'InitializeGrpcCoreServer' is false.");
-            _grpcHost = grpcHost ?? new GrpcCoreHost();
+            Contract.Requires(grpcHost != null, "grpcHost must be provided");
+            _grpcHost = grpcHost;
 
             logger.Debug($"{Name} process id {Process.GetCurrentProcess().Id}");
             logger.Debug($"{Name} constructing {nameof(ServiceConfiguration)}: {configuration}");
-
-            if (configuration.InitializeGrpcCoreServer)
-            {
-                GrpcEnvironment.Initialize(logger, configuration.GrpcEnvironmentOptions, overwriteSafeOptions: true);
-            }
 
             FileSystem = fileSystem;
             Logger = logger;
@@ -343,31 +335,6 @@ namespace BuildXL.Cache.ContentStore.Service
                     () => CheckForExpiredSessionsAsync(context),
                     MinTimeSpan(Config.UnusedSessionHeartbeatTimeout, TimeSpan.FromMinutes(CheckForExpiredSessionsPeriodMinutes)),
                     logAction: message => Tracer.Debug(context, $"{CheckForExpiredSessionsName}: {message}"));
-            }
-        }
-
-        /// <summary>
-        /// Allows using encryption with the gRPC Core server
-        /// </summary>
-        private class GrpcCoreHost : GrpcCoreServerHost, IGrpcServerHost<LocalServerConfiguration>
-        {
-            public Task<BoolResult> StartAsync(OperationContext context, LocalServerConfiguration configuration, IEnumerable<IGrpcServiceEndpoint> endpoints)
-            {
-                return StartAsync(context, Transform(configuration), endpoints);
-            }
-
-            public Task<BoolResult> StopAsync(OperationContext context, LocalServerConfiguration configuration)
-            {
-                return StopAsync(context, Transform(configuration));
-            }
-
-            private GrpcCoreServerHostConfiguration Transform(LocalServerConfiguration configuration)
-            {
-                return new GrpcCoreServerHostConfiguration(
-                    configuration.GrpcPort,
-                    configuration.EncryptedGrpcPort,
-                    configuration.RequestCallTokensPerCompletionQueue,
-                    configuration.GrpcCoreServerOptions);
             }
         }
 

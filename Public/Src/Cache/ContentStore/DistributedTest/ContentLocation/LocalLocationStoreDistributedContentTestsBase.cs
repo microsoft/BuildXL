@@ -121,7 +121,6 @@ namespace ContentStoreTest.Distributed.Sessions
 
         protected bool EnablePublishingCache { get; set; } = false;
 
-        protected virtual bool UseGrpcDotNet => false;
         protected virtual IGrpcServerHost<LocalServerConfiguration> GrpcHost => null;
 
         public string MaxSize { get; set; } = "50 MB";
@@ -303,7 +302,6 @@ namespace ContentStoreTest.Distributed.Sessions
                     GrpcPortFileName = Guid.NewGuid().ToString(),
                     ScenarioName = $"{_overrideScenarioName}_{index}",
                     MaxProactivePushRequestHandlers = ProactivePushCountLimit,
-                    UseGrpcDotNet = UseGrpcDotNet,
                 }
             };
 

@@ -1,13 +1,10 @@
 ﻿// Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-using BuildXL.Cache.ContentStore.Distributed.Utilities;
 using BuildXL.Cache.ContentStore.Interfaces.Stores;
 using BuildXL.Cache.ContentStore.Service.Grpc;
 using BuildXL.Cache.ContentStore.Tracing;
 using BuildXL.Cache.ContentStore.Utils;
-using ProtoBuf.Grpc.Server;
-using static Grpc.Core.Server;
 
 namespace BuildXL.Cache.ContentStore.Distributed.MetadataService
 {
@@ -28,17 +25,6 @@ namespace BuildXL.Cache.ContentStore.Distributed.MetadataService
             Tracer = new Tracer(name + ".Endpoint");
             _service = service;
             LinkLifetime(service);
-        }
-
-        /// <inheritdoc />
-        public void BindServices(ServiceDefinitionCollection services)
-        {
-            var textWriterAdapter = new TextWriterAdapter(
-                StartupContext,
-                Interfaces.Logging.Severity.Info,
-                component: Tracer.Name,
-                operation: "Grpc");
-            services.AddCodeFirst<TService>(_service, MetadataServiceSerializer.BinderConfiguration, textWriterAdapter);
         }
 
         /// <inheritdoc />

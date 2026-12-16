@@ -77,7 +77,6 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
 
             var channelCreationOptions = new ChannelCreationOptions(
                 configuration.Location,
-                GrpcEnvironment.GetClientOptions(configuration.GrpcCoreClientOptions),
                 configuration.GrpcDotNetClientOptions);
             Channel = GrpcChannelFactory.CreateChannel(context, channelCreationOptions, channelType: GetType().Name);
         }

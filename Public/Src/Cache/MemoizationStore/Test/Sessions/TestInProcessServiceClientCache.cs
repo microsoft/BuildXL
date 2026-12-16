@@ -18,6 +18,7 @@ using BuildXL.Cache.ContentStore.Utils;
 using BuildXL.Cache.MemoizationStore.Interfaces.Caches;
 using BuildXL.Cache.MemoizationStore.Interfaces.Sessions;
 using BuildXL.Cache.MemoizationStore.Service;
+using ContentStoreTest.Test;
 using Xunit;
 
 namespace BuildXL.Cache.MemoizationStore.Test.Sessions
@@ -45,7 +46,7 @@ namespace BuildXL.Cache.MemoizationStore.Test.Sessions
             LocalServerConfiguration contentServerConfiguration,
             ServiceClientContentStoreConfiguration clientConfiguration)
         {
-            _server = new LocalCacheServer(logger, fileSystem, grpcHost: null, clientConfiguration.Scenario, contentStoreFactory, contentServerConfiguration, Capabilities.All);
+            _server = new LocalCacheServer(logger, fileSystem, grpcHost: TestGrpc.CreateServerHost(), clientConfiguration.Scenario, contentStoreFactory, contentServerConfiguration, Capabilities.All);
             _client = new ServiceClientCache(logger, fileSystem, clientConfiguration);
             SetThreadPoolSizes();
         }

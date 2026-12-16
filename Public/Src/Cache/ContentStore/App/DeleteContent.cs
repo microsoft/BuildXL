@@ -26,9 +26,6 @@ namespace BuildXL.Cache.ContentStore.App
             )
         {
             Initialize();
-            
-            // We need to initialize this here
-            GrpcEnvironment.Initialize();
 
             var context = new Interfaces.Tracing.Context(_logger);
             var operationContext = new OperationContext(context);
@@ -42,12 +39,7 @@ namespace BuildXL.Cache.ContentStore.App
                     new OperationContext(context),
                     new ServiceClientContentSessionTracer(nameof(Delete)),
                     _fileSystem,
-                    new ServiceClientRpcConfiguration(grpcPort)
-                    {
-                        GrpcCoreClientOptions = new()
-                        {
-                        }
-                    },
+                    new ServiceClientRpcConfiguration(grpcPort),
                     _scenario);
                 
                 var deleteResult = client.DeleteContentAsync(operationContext, contentHash, deleteLocalOnly: false).GetAwaiter().GetResult();

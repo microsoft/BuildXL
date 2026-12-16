@@ -1,8 +1,6 @@
 ﻿// Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-using Grpc.Core.Logging;
-
 namespace BuildXL.Plugin
 {
     /// <nodoc />
@@ -15,7 +13,7 @@ namespace BuildXL.Plugin
         /// <nodoc />
         public string IpcMoniker;
         /// <nodoc />
-        public ILogger Logger;
+        public IPluginLogger Logger;
         /// <summary>
         /// How often (in seconds) the client sends HTTP/2 PING frames.
         /// </summary>

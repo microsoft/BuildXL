@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.ContractsLight;
 using System.Threading.Tasks;
-using BuildXL.Cache.ContentStore.Grpc;
 using BuildXL.Cache.ContentStore.Interfaces.Logging;
 using BuildXL.Cache.ContentStore.Interfaces.Sessions;
 using BuildXL.Cache.ContentStore.Interfaces.Stores;
@@ -87,14 +86,6 @@ namespace BuildXL.Cache.MemoizationStoreAdapter
             /// </summary>
             [DefaultValue(5)]
             public uint LogFlushIntervalSeconds { get; set; } = 5;
-
-            /// <nodoc />
-            [DefaultValue(null)]
-            public GrpcEnvironmentOptions GrpcEnvironmentOptions { get; set; }
-
-            /// <nodoc />
-            [DefaultValue(null)]
-            public GrpcCoreClientOptions GrpcCoreClientOptions { get; set; }
         }
 
         /// <inheritdoc />
@@ -160,17 +151,13 @@ namespace BuildXL.Cache.MemoizationStoreAdapter
                 grpcPort = portReader.ReadPort();
             }
 
-            var rpcConfiguration = new ServiceClientRpcConfiguration(grpcPort)
-            {
-                GrpcCoreClientOptions = configuration.GrpcCoreClientOptions,
-            };
+            var rpcConfiguration = new ServiceClientRpcConfiguration(grpcPort);
 
             return new ServiceClientContentStoreConfiguration(configuration.CacheName, rpcConfiguration, configuration.ScenarioName)
             {
                 RetryCount = configuration.ConnectionRetryCount,
                 RetryIntervalSeconds = configuration.ConnectionRetryIntervalSeconds,
                 TraceOperationStarted = configuration.GrpcTraceOperationStarted,
-                GrpcEnvironmentOptions = configuration.GrpcEnvironmentOptions,
             };
         }
 

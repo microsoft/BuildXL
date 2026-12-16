@@ -14,7 +14,6 @@ using BuildXL.Utilities.Core;
 using BuildXL.Utilities.Instrumentation.Common;
 using Test.BuildXL.TestUtilities.Xunit;
 using Xunit;
-using ILogger = Grpc.Core.Logging.ILogger;
 
 namespace Test.BuildXL.Plugin
 {
@@ -63,7 +62,7 @@ namespace Test.BuildXL.Plugin
             processResultFunc: s_processResultResponseSucceeded
         );
 
-        private readonly ILogger m_logger = new MockLogger();
+        private readonly IPluginLogger m_logger = new MockLogger();
         private readonly int m_port = TcpIpConnectivity.ParsePortNumber(s_pluginPort3);
 
         public PluginManagerTests()

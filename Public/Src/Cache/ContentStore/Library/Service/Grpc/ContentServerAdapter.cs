@@ -29,12 +29,6 @@ public class CopyServerAdapter : ContentServer.ContentServerBase, IGrpcServiceEn
     }
 
     /// <inheritdoc />
-    public void BindServices(Server.ServiceDefinitionCollection services)
-    {
-        services.Add(ContentServer.BindService(this));
-    }
-
-    /// <inheritdoc />
     public void MapServices(IGrpcServiceEndpointCollection endpoints)
     {
         endpoints.MapService<CopyServerAdapter>();

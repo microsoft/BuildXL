@@ -4,7 +4,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using Grpc.Core.Logging;
 
 namespace BuildXL.Plugin.Logging
 {
@@ -28,7 +27,7 @@ namespace BuildXL.Plugin.Logging
         }
 
         /// <inheritdoc />
-        public override ILogger ForType<T>()
+        public override IPluginLogger ForType<T>()
         {
             if (AssignedType == typeof(T))
             {

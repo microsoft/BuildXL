@@ -9,7 +9,6 @@ using BuildXL.Plugin.Grpc;
 using BuildXL.Utilities.Core.Tasks;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
-using GrpcLogger = Grpc.Core.Logging.ILogger;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -33,7 +32,7 @@ namespace BuildXL.Plugin
         public abstract IList<SupportedOperationResponse.Types.SupportedOperation> SupportedOperations { get; }
 
         /// <nodoc />
-        public GrpcLogger Logger { get; }
+        public IPluginLogger Logger { get; }
         /// <nodoc />
         public int Port { get; }
         /// <nodoc />
@@ -46,7 +45,7 @@ namespace BuildXL.Plugin
         /// </summary>
         /// <param name="port"></param>
         /// <param name="logger"></param>
-        public PluginServiceServer(int port, GrpcLogger logger)
+        public PluginServiceServer(int port, IPluginLogger logger)
         {
             Port = port;
             Logger = logger;

@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using System.ComponentModel;
-using BuildXL.Cache.ContentStore.Grpc;
 using BuildXL.Cache.ContentStore.Stores;
 using BuildXL.Cache.Interfaces;
 
@@ -92,14 +91,6 @@ namespace BuildXL.Cache.MemoizationStoreAdapter
         /// <nodoc />
         [DefaultValue(false)]
         public bool GrpcTraceOperationStarted { get; set; }
-
-        /// <nodoc />
-        [DefaultValue(null)]
-        public GrpcEnvironmentOptions GrpcEnvironmentOptions { get; set; }
-
-        /// <nodoc />
-        [DefaultValue(null)]
-        public GrpcCoreClientOptions GrpcCoreClientOptions { get; set; }
 
         #endregion
 

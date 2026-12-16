@@ -10,7 +10,6 @@ using BuildXL.Plugin.Grpc;
 using BuildXL.Utilities.Core;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
-using Grpc.Core.Logging;
 
 #if NET6_0_OR_GREATER
 using System.Net.Http;
@@ -31,7 +30,7 @@ namespace BuildXL.Plugin
         public PluginServiceClient PluginServiceClient { get; }
 
         /// <nodoc />
-        public ILogger Logger { get; }
+        public IPluginLogger Logger { get; }
 
 #if NET6_0_OR_GREATER
         /// <nodoc />
@@ -62,7 +61,7 @@ namespace BuildXL.Plugin
         /// <nodoc />
         public const int MAX_RETRY = 5;
         /// <nodoc />
-        public PluginClient(string ipAddress, int port, ILogger logger = null, int keepAlivePingDelayInSeconds = 0, int keepAlivePingTimeoutInSeconds = 0)
+        public PluginClient(string ipAddress, int port, IPluginLogger logger = null, int keepAlivePingDelayInSeconds = 0, int keepAlivePingTimeoutInSeconds = 0)
         {
 #if NET6_0_OR_GREATER
             Channel = CreateGrpcChannel(ipAddress, port, keepAlivePingDelayInSeconds, keepAlivePingTimeoutInSeconds);

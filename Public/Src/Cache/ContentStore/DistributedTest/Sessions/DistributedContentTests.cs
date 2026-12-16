@@ -893,6 +893,10 @@ namespace ContentStoreTest.Distributed.Sessions
             string? buildId = null,
             int? insideRingBuilderCount = null)
         {
+            if (UseGrpcServer)
+            {
+                TestGrpc.SkipIfUnsupported();
+            }
 
             var context = new Context(Logger);
             var startIndex = outerContext?.Stores.Count ?? 0;

@@ -3,7 +3,6 @@
 
 using System;
 using System.Diagnostics.ContractsLight;
-using BuildXL.Cache.ContentStore.Grpc;
 using BuildXL.Cache.ContentStore.Service;
 using BuildXL.Cache.ContentStore.Sessions;
 using BuildXL.Cache.ContentStore.Utils;
@@ -47,9 +46,6 @@ namespace BuildXL.Cache.ContentStore.Stores
 
         /// <nodoc />
         public bool TraceOperationStarted { get; set; }
-
-        /// <nodoc />
-        public GrpcEnvironmentOptions? GrpcEnvironmentOptions { get; set; }
 
         /// <nodoc />
         public ServiceClientContentStoreConfiguration(

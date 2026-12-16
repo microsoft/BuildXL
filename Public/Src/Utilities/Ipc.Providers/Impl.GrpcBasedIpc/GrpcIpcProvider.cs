@@ -9,7 +9,6 @@ using System.Globalization;
 using BuildXL.Ipc.Common;
 using BuildXL.Ipc.Common.Connectivity;
 using BuildXL.Ipc.Interfaces;
-using Grpc.Core;
 
 namespace BuildXL.Ipc.GrpcBasedIpc
 {
@@ -44,7 +43,8 @@ namespace BuildXL.Ipc.GrpcBasedIpc
 
         IServer IIpcProvider.GetServer(string connectionString, IServerConfig config) => new GrpcIpcServer(TcpIpConnectivity.ParsePortNumber(connectionString), config);
 
-        IServer IIpcProvider.GetServer(IServerConfig config) => new GrpcIpcServer(ServerPort.PickUnused, config);
+        // Port 0 makes the server listen on a port picked by the OS.
+        IServer IIpcProvider.GetServer(IServerConfig config) => new GrpcIpcServer(0, config);
 
         void IIpcProvider.UnsafeSetConnectionStringForMoniker(IpcMoniker ipcMoniker, string connectionString)
         {

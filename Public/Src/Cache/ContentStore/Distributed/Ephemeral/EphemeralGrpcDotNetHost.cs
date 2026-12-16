@@ -32,8 +32,7 @@ using AspNetHost = Microsoft.Extensions.Hosting.Host;
 namespace BuildXL.Cache.ContentStore.Distributed.Ephemeral
 {
     /// <summary>
-    /// Configuration for <see cref="EphemeralGrpcDotNetHost"/>. Mirrors the shape of <see cref="GrpcCoreServerHostConfiguration"/>
-    /// so both hosts are interchangeable — either or both ports may be set; when <see cref="EncryptedGrpcPort"/> is set the
+    /// Configuration for <see cref="EphemeralGrpcDotNetHost"/>. Either or both ports may be set; when <see cref="EncryptedGrpcPort"/> is set the
     /// host loads the certificate identified by <see cref="GrpcEncryptionUtils.GetChannelEncryptionOptions"/>.
     /// </summary>
     public record EphemeralGrpcDotNetHostConfiguration(
@@ -43,7 +42,7 @@ namespace BuildXL.Cache.ContentStore.Distributed.Ephemeral
 
     /// <summary>
     /// Grpc.Net (Kestrel + Grpc.AspNetCore) implementation of <see cref="IGrpcServerHost{TConfiguration}"/> for the
-    /// ephemeral cache. Supports the same unencrypted / TLS listener modes as <see cref="GrpcCoreServerHost"/>.
+    /// ephemeral cache. Supports unencrypted and TLS listeners.
     /// </summary>
     public sealed class EphemeralGrpcDotNetHost : IGrpcServerHost<EphemeralGrpcDotNetHostConfiguration>
     {

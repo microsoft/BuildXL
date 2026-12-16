@@ -68,7 +68,7 @@ namespace BuildXL.Cache.MemoizationStore.Distributed.Test
             var server = new LocalCacheServer(
                 TestGlobal.Logger,
                 FileSystem,
-                grpcHost: null,
+                grpcHost: TestGrpc.CreateServerHost(),
                 scenario,
                 cacheFactory: createBlockingCache,
                 serverConfiguration,
@@ -115,7 +115,7 @@ namespace BuildXL.Cache.MemoizationStore.Distributed.Test
             server = new LocalCacheServer(
                 TestGlobal.Logger,
                 FileSystem,
-                grpcHost: null,
+                grpcHost: TestGrpc.CreateServerHost(),
                 scenario: scenario,
                 cacheFactory: createBlockingCache,
                 serverConfiguration,

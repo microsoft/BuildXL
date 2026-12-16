@@ -19,7 +19,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Cache.ContentStore.Grpc;
 using BuildXL.Cache.ContentStore.Interfaces.Sessions;
-using BuildXL.Cache.ContentStore.Service.Grpc;
 using BuildXL.Cache.MemoizationStore.Interfaces.Sessions;
 using BuildXL.Engine.Cache;
 using BuildXL.Engine.Cache.Fingerprints;
@@ -272,27 +271,13 @@ namespace BuildXL.Engine
             Contract.Requires(configuration != null);
             Contract.Requires(initialConfig != null);
 
-            BuildXL.Cache.ContentStore.Logging.Logger logger = null;
-            GrpcEnvironmentOptions.GrpcVerbosity grpcVerbosity = GrpcEnvironmentOptions.GrpcVerbosity.Disabled;
-            List<string> grpcTrace = null;
             if (EngineEnvironmentSettings.GrpcVerbosityEnabled)
             {
-                var fileLogger = new BuildXL.Cache.ContentStore.Logging.FileLog(configuration.Logging.RpcLog.ToString(context.PathTable) + ".grpc");
-                // Using async logging to avoid making IO work synchronously on a hot path.
-                logger = new BuildXL.Cache.ContentStore.Logging.Logger(synchronous: false, fileLogger);
-                grpcVerbosity = (GrpcEnvironmentOptions.GrpcVerbosity?)EngineEnvironmentSettings.GrpcVerbosityLevel.Value ?? GrpcEnvironmentOptions.GrpcVerbosity.Error;
-                var grpcTraceString = EngineEnvironmentSettings.GrpcTraceList.Value ?? "all";
-                grpcTrace = grpcTraceString.Split(',').ToList();
+                var grpcVerbosity = (GrpcVerbosity?)EngineEnvironmentSettings.GrpcVerbosityLevel.Value ?? GrpcVerbosity.Error;
 
-                // gRPC.NET uses a different logging mechanism, we enable it per-client in the ClientConnectionManager
+                // gRPC.NET logging is enabled per-client in the ClientConnectionManager
                 ClientConnectionManager.EnableVerboseLogging(configuration.Logging.RpcLog.ToString(context.PathTable), grpcVerbosity);
             }
-
-            GrpcEnvironment.Initialize(logger: logger, options: new GrpcEnvironmentOptions { 
-                LoggingVerbosity = grpcVerbosity,
-                Trace = grpcTrace
-            });
-
 
             Logger.Log.GrpcSettings(
                 loggingContext,

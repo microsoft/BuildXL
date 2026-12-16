@@ -81,7 +81,6 @@ export function getGrpcPackages(includeNetStandard: boolean) : (Managed.ManagedN
 export function getGrpcPackagesWithoutNetStandard() : Managed.ManagedNugetPackage[] {
     return [
         ...getProtobufPackages(),
-        importFrom("Grpc.Core").pkg,
         importFrom("Grpc.Core.Api").pkg,
         ...BuildXLSdk.bclAsyncPackages,
     ];
@@ -164,7 +163,6 @@ export function getProtobufNetPackages(includeNetStandard: boolean) : (Managed.M
         importFrom("protobuf-net.Core").pkg,
         importFrom("protobuf-net").pkg,
         importFrom("protobuf-net.Grpc").pkg,
-        importFrom("protobuf-net.Grpc.Native").pkg,
     ];
 }
 
@@ -291,10 +289,5 @@ export const deploymentForBuildXL: Deployment.Definition = {
         App.exe,
 
         ...getGrpcPackages(true),
-
-        ...addIf(qualifier.targetRuntime === "win-x64",
-            importFrom("Grpc.Core").Contents.all.getFile("runtimes/win-x64/native/grpc_csharp_ext.x64.dll")),
-        ...addIf(qualifier.targetRuntime === "osx-x64",
-            importFrom("Grpc.Core").Contents.all.getFile("runtimes/osx-x64/native/libgrpc_csharp_ext.x64.dylib")),
     ]
 };

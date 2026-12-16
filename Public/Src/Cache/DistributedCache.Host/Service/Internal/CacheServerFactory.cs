@@ -10,6 +10,7 @@ using BuildXL.Cache.ContentStore.Distributed.NuCache;
 using BuildXL.Cache.ContentStore.FileSystem;
 using BuildXL.Cache.ContentStore.Interfaces.FileSystem;
 using BuildXL.Cache.ContentStore.Interfaces.Logging;
+using BuildXL.Cache.ContentStore.Interfaces.Results;
 using BuildXL.Cache.ContentStore.Interfaces.Stores;
 using BuildXL.Cache.ContentStore.Interfaces.Time;
 using BuildXL.Cache.ContentStore.Service;
@@ -113,19 +114,9 @@ namespace BuildXL.Cache.Host.Service.Internal
                 distributedSettings,
                 new AbsolutePath(_arguments.DataRootPath),
                 isDistributed: !isLocal);
-            var localServerConfiguration = CreateLocalServerConfiguration(cacheConfig.LocalCasSettings.ServiceSettings, serviceConfiguration, distributedSettings);
+            var localServerConfiguration = CreateLocalServerConfiguration(cacheConfig.LocalCasSettings.ServiceSettings, serviceConfiguration);
 
-            if (localServerConfiguration.InitializeGrpcCoreServer)
-            {
-                // Initialization of the GrpcEnvironment is nasty business: we have a wrapper class around the internal
-                // state. The internal state has a flag inside that marks whether it's been initialized or not. If we do
-                // any Grpc activity, the internal state will be initialized, and all further attempts to change things
-                // will throw. Since we may need to initialize a Grpc client before we do a Grpc server, this means we
-                // need to call this early, even if it doesn't have anything to do with what's going on here.
-                GrpcEnvironment.Initialize(_logger, localServerConfiguration.GrpcEnvironmentOptions, overwriteSafeOptions: true);
-            }
-
-            var grpcHost = CreateGrpcHost(localServerConfiguration);
+            var grpcHost = CreateGrpcHost(_arguments.GrpcHost, distributedSettings);
 
             if (isLocal)
             {
@@ -139,18 +130,35 @@ namespace BuildXL.Cache.Host.Service.Internal
         }
 
         /// <summary>
-        /// Returns the host for the server's gRPC endpoints. A null host makes the server use Grpc.Core.
+        /// Returns the host for the server's gRPC endpoints: the given host if there is one, otherwise a new one.
         /// </summary>
-        private IGrpcServerHost<LocalServerConfiguration> CreateGrpcHost(LocalServerConfiguration localServerConfiguration)
+        internal static IGrpcServerHost<LocalServerConfiguration> CreateGrpcHost(IGrpcServerHost<LocalServerConfiguration> grpcHost, DistributedContentSettings distributedSettings)
         {
-#if NET6_0_OR_GREATER
-            if (_arguments.GrpcHost is null && localServerConfiguration.UseGrpcDotNet)
+            if (grpcHost is not null)
             {
-                return new LocalContentServerGrpcDotNetHost();
+                return grpcHost;
             }
-#endif
 
-            return _arguments.GrpcHost;
+#if NET6_0_OR_GREATER
+            // With EnableAspNetCoreGrpc, the ASP.NET Core host serves the endpoints on the same port.
+            return distributedSettings?.EnableAspNetCoreGrpc == true
+                ? new NoOpGrpcServerHost()
+                : new LocalContentServerGrpcDotNetHost();
+#else
+            throw new PlatformNotSupportedException("The cache service's gRPC server requires .NET. The .NET Framework and .NET Standard builds of the cache can't run it.");
+#endif
+        }
+
+        /// <summary>
+        /// Starts no gRPC server. Used with EnableAspNetCoreGrpc, where the ASP.NET Core host maps the server's gRPC endpoints.
+        /// </summary>
+        internal sealed class NoOpGrpcServerHost : IGrpcServerHost<LocalServerConfiguration>
+        {
+            /// <inheritdoc />
+            public Task<BoolResult> StartAsync(OperationContext context, LocalServerConfiguration configuration, IEnumerable<IGrpcServiceEndpoint> endpoints) => BoolResult.SuccessTask;
+
+            /// <inheritdoc />
+            public Task<BoolResult> StopAsync(OperationContext context, LocalServerConfiguration configuration) => BoolResult.SuccessTask;
         }
 
         private bool IsLauncherEnabled(DistributedCacheServiceConfiguration cacheConfig) =>
@@ -343,8 +351,7 @@ namespace BuildXL.Cache.Host.Service.Internal
 
         internal static LocalServerConfiguration CreateLocalServerConfiguration(
             LocalCasServiceSettings localCasServiceSettings,
-            ServiceConfiguration serviceConfiguration,
-            DistributedContentSettings distributedSettings)
+            ServiceConfiguration serviceConfiguration)
         {
             serviceConfiguration.GrpcPort = localCasServiceSettings.GrpcPort;
             serviceConfiguration.BufferSizeForGrpcCopies = localCasServiceSettings.BufferSizeForGrpcCopies;
@@ -353,20 +360,9 @@ namespace BuildXL.Cache.Host.Service.Internal
 
             var localContentServerConfiguration = new LocalServerConfiguration(serviceConfiguration);
 
-            // Need to disable the Grpc server when asp.net core gprc server is used.
-            localContentServerConfiguration.DisableGrpcCoreServer = distributedSettings.EnableAspNetCoreGrpc || localContentServerConfiguration.UseGrpcDotNet;
-
             localCasServiceSettings.UnusedSessionTimeoutMinutes.ApplyIfNotNull(value => localContentServerConfiguration.UnusedSessionTimeout = TimeSpan.FromMinutes(value));
             localCasServiceSettings.UnusedSessionHeartbeatTimeoutMinutes.ApplyIfNotNull(value => localContentServerConfiguration.UnusedSessionHeartbeatTimeout = TimeSpan.FromMinutes(value));
-            localCasServiceSettings.GrpcCoreServerOptions.ApplyIfNotNull(value => localContentServerConfiguration.GrpcCoreServerOptions = value);
-            localCasServiceSettings.GrpcEnvironmentOptions.ApplyIfNotNull(value => localContentServerConfiguration.GrpcEnvironmentOptions = value);
             localCasServiceSettings.DoNotShutdownSessionsInUse.ApplyIfNotNull(value => localContentServerConfiguration.DoNotShutdownSessionsInUse = value);
-            // On .NET, Grpc.Net is the default server and 'UseGrpcDotNet: false' still selects Grpc.Core. The default
-            // stays off with EnableAspNetCoreGrpc, where the ASP.NET Core host serves gRPC on the same port.
-            // .NET Framework only has the Grpc.Core server, so the setting is ignored there.
-#if NET6_0_OR_GREATER
-            localContentServerConfiguration.UseGrpcDotNet = localCasServiceSettings.UseGrpcDotNet ?? !distributedSettings.EnableAspNetCoreGrpc;
-#endif
             localCasServiceSettings.GrpcDotNetServerOptions.ApplyIfNotNull(value => localContentServerConfiguration.GrpcDotNetServerOptions = value);
             return localContentServerConfiguration;
         }

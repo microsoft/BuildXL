@@ -75,7 +75,7 @@ namespace ContentStoreTest.Stores
             Server = new LocalContentServer(
                 _logger,
                 _fileSystem,
-                grpcHost: null,
+                grpcHost: TestGrpc.CreateServerHost(),
                 Configuration.Scenario,
                 contentStoreFactory ?? (path => new FileSystemContentStore(FileSystem, SystemClock.Instance, path)),
                 localContentServerConfiguration?.OverrideServiceConfiguration(_configuration) ??
@@ -119,7 +119,7 @@ namespace ContentStoreTest.Stores
             Server = new LocalContentServer(
                 _logger,
                 _fileSystem,
-                grpcHost: null,
+                grpcHost: TestGrpc.CreateServerHost(),
                 Configuration.Scenario,
                 path => new FileSystemContentStore(FileSystem, SystemClock.Instance, path),
                 TestConfigurationHelper.CreateLocalContentServerConfiguration(_configuration));

@@ -7,7 +7,6 @@ using System.ComponentModel;
 using System.Diagnostics.ContractsLight;
 using System.Threading.Tasks;
 using BuildXL.Cache.ContentStore.Distributed.NuCache;
-using BuildXL.Cache.ContentStore.Grpc;
 using BuildXL.Cache.ContentStore.Interfaces.Logging;
 using BuildXL.Cache.ContentStore.Interfaces.Stores;
 using BuildXL.Cache.ContentStore.Sessions;
@@ -128,14 +127,6 @@ namespace BuildXL.Cache.MemoizationStoreAdapter
             /// <nodoc />
             [DefaultValue(60 * 60)]
             public int RocksDbMemoizationStoreGarbageCollectionIntervalInSeconds { get; set; }
-
-            /// <nodoc />
-            [DefaultValue(null)]
-            public GrpcEnvironmentOptions GrpcEnvironmentOptions { get; set; }
-
-            /// <nodoc />
-            [DefaultValue(null)]
-            public GrpcCoreClientOptions GrpcCoreClientOptions { get; set; }
 
             /// <nodoc />
             [DefaultValue((int)ContentStore.Interfaces.Stores.ImplicitPin.PutAndGet)]
@@ -370,10 +361,7 @@ namespace BuildXL.Cache.MemoizationStoreAdapter
             Contract.Requires(config.RetryIntervalSeconds >= 0);
             Contract.Requires(config.RetryCount >= 0);
 
-            var serviceClientRpcConfiguration = new ServiceClientRpcConfiguration()
-            {
-                GrpcCoreClientOptions = config.GrpcCoreClientOptions,
-            };
+            var serviceClientRpcConfiguration = new ServiceClientRpcConfiguration();
             if (config.GrpcPort > 0)
             {
                 serviceClientRpcConfiguration.Location = serviceClientRpcConfiguration.Location.WithPort(config.GrpcPort);
@@ -386,7 +374,6 @@ namespace BuildXL.Cache.MemoizationStoreAdapter
                 {
                     RetryIntervalSeconds = (uint)config.RetryIntervalSeconds,
                     RetryCount = (uint)config.RetryCount,
-                    GrpcEnvironmentOptions = config.GrpcEnvironmentOptions,
                 };
             }
 

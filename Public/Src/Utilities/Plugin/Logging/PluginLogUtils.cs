@@ -6,7 +6,6 @@ using System.Globalization;
 using System.IO;
 using BuildXL.Utilities.Instrumentation.Common;
 using BuildXL.Plugin.Logging;
-using ILogger = Grpc.Core.Logging.ILogger;
 
 namespace BuildXL.Plugin
 {
@@ -24,7 +23,7 @@ namespace BuildXL.Plugin
         }
 
         /// <nodoc />
-        public static ILogger CreateLoggerForPluginClients(LoggingContext loggingContext, string pluginId)
+        public static IPluginLogger CreateLoggerForPluginClients(LoggingContext loggingContext, string pluginId)
         {
             return new ForwardedLogger((level, message) =>
                 Tracing.Logger.Log.PluginManagerForwardedPluginClientMessage(

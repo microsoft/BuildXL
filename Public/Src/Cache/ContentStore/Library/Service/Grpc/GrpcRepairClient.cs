@@ -32,7 +32,6 @@ namespace BuildXL.Cache.ContentStore.Service.Grpc
         {
             var channelOptions = new ChannelCreationOptions(
                 MachineLocation.UnencryptedLocalCacheService.WithPort((int)grpcPort),
-                GrpcEnvironment.GetClientOptions(),
                 GrpcDotNetOptions: null);
             _channel = GrpcChannelFactory.CreateChannel(new OperationContext(new Context(NullLogger.Instance)), channelOptions, channelType: nameof(GrpcRepairClient));
             _client = new ContentServer.ContentServerClient(_channel);

@@ -49,9 +49,6 @@ namespace Library {
             ...BuildXLSdk.systemThreadingChannelsPackages,
             importFrom("System.Threading.Tasks.Extensions").pkg,
         ],
-        runtimeContent: [
-            importFrom("Sdk.Protocols.Grpc").Deployment.runtimeContent,
-        ],
         allowUnsafeBlocks: true,
         skipDocumentationGeneration: true,
         nullable: true,

@@ -4,7 +4,6 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using BuildXL.Plugin.Grpc;
-using Grpc.Core.Logging;
 
 namespace BuildXL.Plugin
 {
@@ -19,7 +18,7 @@ namespace BuildXL.Plugin
         };
 
         /// <nodoc />
-        public MockPluginServer(int port, ILogger logger): base(port, logger)
+        public MockPluginServer(int port, IPluginLogger logger): base(port, logger)
         {
         }
 

@@ -356,15 +356,6 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
-          "Name": "Grpc.Core",
-          "Version": "2.46.6"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
           "Name": "Grpc.Core.Api",
           "Version": "2.71.0"
         }
@@ -3984,15 +3975,6 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "protobuf-net.Grpc.AspNetCore",
-          "Version": "1.0.152"
-        }
-      }
-    },
-    {
-      "Component": {
-        "Type": "NuGet",
-        "NuGet": {
-          "Name": "protobuf-net.Grpc.Native",
           "Version": "1.0.152"
         }
       }

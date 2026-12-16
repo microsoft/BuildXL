@@ -392,8 +392,7 @@ namespace ContentStoreTest.Grpc
             }
         }
 
-        // TODO ST: add derived type
-        protected virtual IGrpcServerHost<LocalServerConfiguration> GrpcHost => null;
+        protected virtual IGrpcServerHost<LocalServerConfiguration> GrpcHost => TestGrpc.CreateServerHost();
 
         private LocalContentServer CreateServer(
             string scenario,

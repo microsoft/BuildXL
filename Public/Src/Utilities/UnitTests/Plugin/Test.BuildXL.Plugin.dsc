@@ -29,8 +29,5 @@ namespace Plugin {
                 importFrom("System.Text.Json").pkg,
             ]),
         ],
-        runtimeContent: [
-            importFrom("Sdk.Protocols.Grpc").Deployment.runtimeContent,
-        ]
     });
 }

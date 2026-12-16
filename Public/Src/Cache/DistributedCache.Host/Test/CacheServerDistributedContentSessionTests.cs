@@ -33,19 +33,12 @@ namespace ContentStoreTest.Distributed.Sessions
     [Trait("Category", "WindowsOSOnly")] // 'redis-server' executable no longer exists
     public class CacheServerDistributedContentTests : ContentMetadataStoreDistributedContentTests, IClassFixture<LocalRedisFixture>
     {
-        protected override bool UseGrpcDotNet => true;
-
         public CacheServerDistributedContentTests(
             LocalRedisFixture redis,
             ITestOutputHelper output)
             : base(redis, output)
         {
             UseGrpcServer = true;
-            
-            GrpcEnvironment.Initialize(TestGlobal.Logger, new BuildXL.Cache.ContentStore.Grpc.GrpcEnvironmentOptions()
-            {
-                LoggingVerbosity = BuildXL.Cache.ContentStore.Grpc.GrpcEnvironmentOptions.GrpcVerbosity.Info
-            });
         }
 
         /// <inheritdoc />

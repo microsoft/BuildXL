@@ -1,12 +1,12 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-using System.Collections.Generic;
-using System.IO;
-using BuildXL.Cache.ContentStore.Interfaces.FileSystem;
-using BuildXL.Cache.ContentStore.Service;
+#if NET6_0_OR_GREATER
+
+using System;
 using BuildXL.Cache.Host.Configuration;
 using BuildXL.Cache.Host.Service.Internal;
+using BuildXL.Launcher.Server;
 using FluentAssertions;
 using Xunit;
 
@@ -15,33 +15,19 @@ namespace BuildXL.Cache.Host.Test
     public class CacheServerFactoryTests
     {
         [Theory]
-        [InlineData(null, false)]
-        [InlineData(true, false)]
-        [InlineData(false, false)]
-        [InlineData(null, true)]
-        public void SelectsGrpcServer(bool? useGrpcDotNet, bool enableAspNetCoreGrpc)
+        [InlineData(false, typeof(LocalContentServerGrpcDotNetHost))]
+        // The ASP.NET Core host maps the endpoints, so the server must not start its own host on the same port.
+        [InlineData(true, typeof(CacheServerFactory.NoOpGrpcServerHost))]
+        public void CreatesGrpcHostWhenNoneIsPassed(bool enableAspNetCoreGrpc, Type expectedHostType)
         {
-            var root = new AbsolutePath(Path.GetTempPath());
-            var serviceConfiguration = new ServiceConfiguration(
-                new Dictionary<string, AbsolutePath> { ["Default"] = root },
-                root,
-                gracefulShutdownSeconds: 0,
-                grpcPort: 1234);
-            var serviceSettings = new LocalCasServiceSettings { GrpcPort = 1234, UseGrpcDotNet = useGrpcDotNet };
             var distributedSettings = DistributedContentSettings.CreateDisabled();
             distributedSettings.EnableAspNetCoreGrpc = enableAspNetCoreGrpc;
 
-            var configuration = CacheServerFactory.CreateLocalServerConfiguration(serviceSettings, serviceConfiguration, distributedSettings);
+            var host = CacheServerFactory.CreateGrpcHost(grpcHost: null, distributedSettings);
 
-#if NET6_0_OR_GREATER
-            // Grpc.Net is the default on .NET unless the ASP.NET Core host serves gRPC; an explicit setting wins.
-            var expectGrpcDotNet = useGrpcDotNet ?? !enableAspNetCoreGrpc;
-#else
-            // .NET Framework only has the Grpc.Core server.
-            var expectGrpcDotNet = false;
-#endif
-            configuration.UseGrpcDotNet.Should().Be(expectGrpcDotNet);
-            configuration.InitializeGrpcCoreServer.Should().Be(!enableAspNetCoreGrpc && !expectGrpcDotNet);
+            host.Should().BeOfType(expectedHostType);
         }
     }
 }
+
+#endif

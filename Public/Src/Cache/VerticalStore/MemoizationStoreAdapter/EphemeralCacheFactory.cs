@@ -111,7 +111,6 @@ public class EphemeralCacheFactory : BlobCacheFactoryBase<EphemeralCacheConfig>,
 
         var rpcConfiguration = new ServiceClientRpcConfiguration(grpcPort)
         {
-            GrpcCoreClientOptions = configuration.GrpcCoreClientOptions,
             UseLocalOnlyCasOperations = configuration.UseContentServerLocalCas,
         };
 
@@ -120,7 +119,6 @@ public class EphemeralCacheFactory : BlobCacheFactoryBase<EphemeralCacheConfig>,
             RetryCount = configuration.ConnectionRetryCount,
             RetryIntervalSeconds = configuration.ConnectionRetryIntervalSeconds,
             TraceOperationStarted = configuration.GrpcTraceOperationStarted,
-            GrpcEnvironmentOptions = configuration.GrpcEnvironmentOptions,
         };
 
         return LocalCache.CreateRpcContentStore(logger, serviceClientContentStoreConfiguration);

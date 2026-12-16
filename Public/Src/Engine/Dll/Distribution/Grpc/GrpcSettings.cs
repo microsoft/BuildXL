@@ -66,6 +66,27 @@ namespace BuildXL.Engine.Distribution.Grpc
         }
     }
 
+    /// <summary>
+    /// gRPC logging verbosity, as set by <see cref="EngineEnvironmentSettings.GrpcVerbosityLevel"/>.
+    /// </summary>
+    internal enum GrpcVerbosity
+    {
+        /// <nodoc />
+        Disabled = 0,
+
+        /// <nodoc />
+        Debug = 1,
+
+        /// <nodoc />
+        Info = 2,
+
+        /// <nodoc />
+        Warning = 4, // The value is important because the config contains just a numerical value and we want to preserve backward compatibility with the old values, so 3 should be an error.
+
+        /// <nodoc />
+        Error = 3,
+    }
+
     internal static class GrpcSettings
     {
 

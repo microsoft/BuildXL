@@ -99,7 +99,7 @@ namespace BuildXL.Cache.Host.Configuration
         public bool IsDistributedContentEnabled { get; set; }
 
         /// <summary>
-        /// Feature flag to turn off Grpc.Core grpc server and instead use AspNet.Core grpc implementation
+        /// Feature flag to turn off the built-in Grpc.Net server and instead serve gRPC from the ASP.NET Core host
         /// </summary>
         [DataMember]
         public bool EnableAspNetCoreGrpc { get; set; }
@@ -411,9 +411,6 @@ namespace BuildXL.Cache.Host.Configuration
         /// <remarks>
         /// It is OK to embed serializable types with no DataContract inside
         /// </remarks>
-        [DataMember]
-        public GrpcCoreClientOptions GrpcCopyClientGrpcCoreClientOptions { get; set; }
-
         [DataMember]
         public GrpcDotNetClientOptions GrpcCopyClientGrpcDotNetClientOptions { get; set; }
 

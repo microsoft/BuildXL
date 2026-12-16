@@ -10,6 +10,7 @@ using BuildXL.Cache.ContentStore.Interfaces.Stores;
 using BuildXL.Cache.ContentStore.Interfaces.Time;
 using ContentStoreTest.Extensions;
 using ContentStoreTest.Stores;
+using ContentStoreTest.Test;
 using Xunit;
 using BuildXL.Utilities;
 
@@ -73,7 +74,7 @@ namespace ContentStoreTest.Sessions
             return new LocalContentServer(
                 Logger,
                 FileSystem,
-                grpcHost: null,
+                grpcHost: TestGrpc.CreateServerHost(),
                 Scenario,
                 path =>
                     new FileSystemContentStore(FileSystem, SystemClock.Instance, path),

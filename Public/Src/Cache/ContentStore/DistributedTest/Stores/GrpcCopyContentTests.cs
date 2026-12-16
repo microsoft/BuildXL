@@ -43,9 +43,7 @@ namespace ContentStoreTest.Distributed.Stores
         private int? _copyToLimit = null;
         private int? _proactivePushCountLimit = null;
 
-        protected virtual IGrpcServerHost<LocalServerConfiguration> GrpcHost => null;
-
-        protected virtual bool UseGrpcDotNetServer => false;
+        protected virtual IGrpcServerHost<LocalServerConfiguration> GrpcHost => TestGrpc.CreateServerHost();
 
         public GrpcCopyContentTests(ITestOutputHelper output)
             : base(() => new PassThroughFileSystem(TestGlobal.Logger), TestGlobal.Logger, output)
@@ -423,7 +421,7 @@ namespace ContentStoreTest.Distributed.Stores
                     GrpcHost,
                     testName,
                     contentStoreFactory,
-                    new LocalServerConfiguration(configuration) { UseGrpcDotNet = UseGrpcDotNetServer });
+                    new LocalServerConfiguration(configuration));
 
                 await server.StartupAsync(_context).ShouldBeSuccess();
                 var sessionData = new LocalContentServerSessionData(testName, Capabilities.ContentOnly, ImplicitPin.PutAndGet, pins: null);

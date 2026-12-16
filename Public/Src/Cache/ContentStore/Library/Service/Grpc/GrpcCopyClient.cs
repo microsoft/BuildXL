@@ -82,7 +82,6 @@ public sealed class GrpcCopyClient : StartupShutdownSlimBase
     {
         return new ChannelCreationOptions(
             key.Location,
-            GrpcCoreOptions: GrpcEnvironment.GetClientOptions(configuration.GrpcCoreClientOptions),
             GrpcDotNetOptions: configuration.GrpcDotNetClientOptions);
     }
 

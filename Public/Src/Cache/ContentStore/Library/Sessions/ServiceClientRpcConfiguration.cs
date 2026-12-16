@@ -62,13 +62,6 @@ namespace BuildXL.Cache.ContentStore.Sessions
         public bool TraceGrpcCalls { get; set; }
 
         /// <summary>
-        /// gRPC options that apply to gRPC Core, the C library that actually performs communication with gRPC.
-        ///
-        /// WARNING: Do NOT modify unless you know what you are doing.
-        /// </summary>
-        public GrpcCoreClientOptions? GrpcCoreClientOptions { get; set; }
-
-        /// <summary>
         /// Options used by Grpc.Net client.
         /// </summary>
         public GrpcDotNetClientOptions? GrpcDotNetClientOptions { get; set; }

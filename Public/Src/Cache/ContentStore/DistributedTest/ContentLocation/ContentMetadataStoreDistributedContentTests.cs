@@ -34,8 +34,6 @@ namespace ContentStoreTest.Distributed.Sessions
         }
 
         /// <inheritdoc />
-        protected override bool UseGrpcDotNet => true;
-        /// <inheritdoc />
         protected override IGrpcServerHost<LocalServerConfiguration> GrpcHost { get; } = new LocalContentServerGrpcDotNetHost();
     }
 #endif

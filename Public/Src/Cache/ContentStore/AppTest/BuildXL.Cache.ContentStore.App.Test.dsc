@@ -4,7 +4,7 @@
 import * as ManagedSdk from "Sdk.Managed";
 
 namespace AppTest {
-    export declare const qualifier : BuildXLSdk.AllSupportedQualifiersWithoutMacOSArm64;
+    export declare const qualifier : BuildXLSdk.AllSupportedQualifiers;
 
     @@public
     export const dll = BuildXLSdk.cacheTest({

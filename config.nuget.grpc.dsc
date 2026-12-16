@@ -20,7 +20,6 @@ export const pkgs = [
     // grpc.net 2.71.0 has a dependency on System.Net.Http.WinHttpHandler
     { id: "System.Net.Http.WinHttpHandler", version: "8.0.0"},
 
-    { id: "Grpc.Core", version: "2.46.6" },
     { id: "Grpc.Core.Api", version: grpcCoreVersion },
     // 2.84.0 adds universal macOS generators that run natively on Apple Silicon.
     { id: "Grpc.Tools", version: "2.84.0" },
@@ -33,7 +32,6 @@ export const pkgs = [
     { id: "protobuf-net.Core", version: "3.0.101" },
     { id: "protobuf-net", version: "3.0.101" },
     { id: "protobuf-net.Grpc", version: "1.0.152" },
-    { id: "protobuf-net.Grpc.Native", version: "1.0.152" },
     { id: "protobuf-net.Grpc.AspNetCore", version: "1.0.152" },
 
     { id: "System.ServiceModel.Http", version: "4.10.0" },

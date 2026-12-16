@@ -114,24 +114,6 @@ namespace BuildXL.Cache.Host.Configuration
 
         /// <nodoc />
         [DataMember]
-        public GrpcCoreServerOptions GrpcCoreServerOptions { get; set; }
-
-        /// <nodoc />
-        [DataMember]
-        public GrpcEnvironmentOptions GrpcEnvironmentOptions { get; set; }
-
-        /// <summary>
-        /// Returns true if gRPC.NET is used instead of gRPC.Core on the server side.
-        /// </summary>
-        /// <remarks>
-        /// When not set, .NET builds use gRPC.NET unless <see cref="DistributedContentSettings.EnableAspNetCoreGrpc"/> is set.
-        /// .NET Framework builds always use gRPC.Core.
-        /// </remarks>
-        [DataMember]
-        public bool? UseGrpcDotNet { get; set; }
-
-        /// <nodoc />
-        [DataMember]
         public GrpcDotNetServerOptions GrpcDotNetServerOptions { get; set; }
     }
 }

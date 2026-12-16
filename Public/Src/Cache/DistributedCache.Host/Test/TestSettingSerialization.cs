@@ -82,13 +82,13 @@ namespace BuildXL.Cache.Host.Configuration.Test
         public void NonDataContractsMemberIsDeserialized()
         {
             var dcs = DistributedContentSettings.CreateDisabled();
-            dcs.GrpcCopyClientGrpcCoreClientOptions = new ContentStore.Grpc.GrpcCoreClientOptions() {
-                MaxReconnectBackoffMs = 120,
+            dcs.RocksDbPerformanceSettings = new RocksDbPerformanceSettings() {
+                MaxBackgroundCompactions = 120,
             };
 
             var newDcs = TestSerializationRoundTrip(dcs);
-            Assert.NotNull(newDcs.GrpcCopyClientGrpcCoreClientOptions);
-            Assert.Equal(dcs.GrpcCopyClientGrpcCoreClientOptions.MaxReconnectBackoffMs, newDcs.GrpcCopyClientGrpcCoreClientOptions.MaxReconnectBackoffMs);
+            Assert.NotNull(newDcs.RocksDbPerformanceSettings);
+            Assert.Equal(dcs.RocksDbPerformanceSettings.MaxBackgroundCompactions, newDcs.RocksDbPerformanceSettings.MaxBackgroundCompactions);
         }
 
         [Fact]

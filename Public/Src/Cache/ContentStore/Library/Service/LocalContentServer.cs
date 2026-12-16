@@ -48,7 +48,7 @@ namespace BuildXL.Cache.ContentStore.Service
         public LocalContentServer(
             ILogger logger,
             IAbsFileSystem fileSystem,
-            IGrpcServerHost<LocalServerConfiguration>? grpcHost,
+            IGrpcServerHost<LocalServerConfiguration> grpcHost,
             string scenario,
             Func<AbsolutePath, IContentStore> contentStoreFactory,
             LocalServerConfiguration localContentServerConfiguration,

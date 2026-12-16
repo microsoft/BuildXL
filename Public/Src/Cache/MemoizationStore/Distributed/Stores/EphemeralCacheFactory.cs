@@ -76,11 +76,6 @@ public static partial class EphemeralCacheFactory
     {
         context.TracingContext.Warning($"Creating cache with BuildXL version {Branding.Version}", nameof(EphemeralCacheFactory));
 
-        GrpcEnvironment.Initialize(context.TracingContext.Logger, new GrpcEnvironmentOptions()
-        {
-            LoggingVerbosity = GrpcEnvironmentOptions.GrpcVerbosity.Disabled,
-        });
-
         clock ??= SystemClock.Instance;
         return configuration switch
         {
@@ -534,7 +529,6 @@ public static partial class EphemeralCacheFactory
                     ConnectionTimeout = configuration.ConnectionTimeout,
                     DisconnectionTimeout = configuration.ConnectionTimeout,
                     TimeToFirstByteTimeout = configuration.ConnectionTimeout,
-                    GrpcCoreClientOptions = new GrpcCoreClientOptions(),
                     GrpcDotNetClientOptions = new GrpcDotNetClientOptions(),
                     BandwidthCheckerConfiguration = new BandwidthChecker.Configuration(
                         // We use a very high frequency bandwidth checker because we need to very quickly cancel copies
@@ -571,17 +565,6 @@ public static partial class EphemeralCacheFactory
         var host = new EphemeralHost(
             new EphemeralCacheConfiguration
             {
-                GrpcConfiguration = new GrpcCoreServerHostConfiguration(GrpcPort: grpcPort, EncryptedGrpcPort: encryptedGrpcPort, GrpcCoreServerOptions: new GrpcCoreServerOptions()
-                {
-
-                    Http2MinTimeBetweenPingsMs = (int)Math.Ceiling(TimeSpan.FromSeconds(1).TotalMilliseconds),
-                    Http2MaxPingsWithoutData = 120,
-                    Http2MaxPingStrikes = 2,
-                    KeepaliveTimeMs = (int)Math.Ceiling(TimeSpan.FromMinutes(1).TotalMilliseconds),
-                    KeepaliveTimeoutMs = (int)Math.Ceiling(TimeSpan.FromSeconds(30).TotalMilliseconds),
-                    MaxConcurrentStreams = int.MaxValue,
-                    MaxConnectionIdleMs = (int)Math.Ceiling(TimeSpan.FromMinutes(1).TotalMilliseconds),
-                }),
                 GrpcDotNetConfiguration = new EphemeralGrpcDotNetHostConfiguration(GrpcPort: grpcPort, EncryptedGrpcPort: encryptedGrpcPort, GrpcOptions: GrpcDotNetServerOptions.Default),
                 Workspace = configuration.RootPath / "workspace",
                 EnableContentRecoveryOnPlaceFailure = configuration.EnableContentRecoveryOnPlaceFailure,

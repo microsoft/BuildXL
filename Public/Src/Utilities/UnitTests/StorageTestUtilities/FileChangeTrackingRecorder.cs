@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.ContractsLight;
 using System.IO;
 using BuildXL.Native.IO;
@@ -217,11 +216,6 @@ namespace Test.BuildXL.StorageTestUtilities
                     path,
                     identity);
             }
-        }
-
-        public bool TrackAbsentRelativePath([NotNull] string trackedParentPath, [NotNull] string relativeAbsentPath)
-        {
-            return false;
         }
     }
 }

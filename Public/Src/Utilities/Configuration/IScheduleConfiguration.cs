@@ -214,11 +214,6 @@ namespace BuildXL.Utilities.Configuration
         bool CanonicalizeFilterOutputs { get; }
 
         /// <summary>
-        /// Schedule meta pips
-        /// </summary>
-        bool ScheduleMetaPips { get; }
-
-        /// <summary>
         /// Number of retries for processes that users can specify.
         /// </summary>
         /// <remarks>
@@ -248,11 +243,6 @@ namespace BuildXL.Utilities.Configuration
         /// Stores pip outputs to cache.
         /// </summary>
         bool StoreOutputsToCache { get; }
-
-        /// <summary>
-        /// Infers the non-existence of a path based on the parent path when checking the real file system in file system view.
-        /// </summary>
-        bool InferNonExistenceBasedOnParentPathInRealFileSystem { get; }
 
         /// <summary>
         /// Enables incremental scheduling to schedule fewer pips.
@@ -412,12 +402,6 @@ namespace BuildXL.Utilities.Configuration
         /// </summary>
         ManageMemoryMode? ManageMemoryMode { get; }
 
-        /// <summary>
-        /// Ignores any filters that might have been specified for composite shared opaques.
-        /// Temporary option. For A/B testing purposes only.
-        /// </summary>
-        bool? DisableCompositeOpaqueFilters { get; }
-        
         /// <summary>
         /// Enable plugin mode
         /// </summary>

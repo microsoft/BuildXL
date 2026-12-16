@@ -323,12 +323,6 @@ namespace BuildXL.Scheduler
         BuildSetCalculatorScheduleDependenciesUntilCleanAndMaterialized,
 
         /// <summary>
-        /// The amount of time it took to compute the meta pips affected after the scheduled nodes are identified.
-        /// </summary>
-        [CounterType(CounterType.Stopwatch)]
-        BuildSetCalculatorComputeAffectedMetaPips,
-
-        /// <summary>
         /// The amount of time it took during outputs processing to validate observed inputs.
         /// </summary>
         [CounterType(CounterType.Stopwatch)]

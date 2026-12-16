@@ -775,23 +775,6 @@ namespace BuildXL.Engine.Cache.Artifacts
         }
 
         /// <summary>
-        /// Tracks a non-existent relative path chain from a tracked parent root.
-        /// If trackedParentPath = 'C:\foo' and relativeAbsentPath = 'a\b\c'
-        /// Then the following paths are tracked as absent: 'C:\foo\a', 'C:\foo\a\b', 'C:\foo\a\b\c'.
-        /// ADVANCED. Use with care.
-        /// See <see cref="IFileChangeTrackingSubscriptionSource.TrackAbsentRelativePath"/>
-        /// </summary>
-        public bool TrackAbsentPath(AbsolutePath trackedParentPath, AbsolutePath absentChildPath)
-        {
-            using (Counters.StartStopwatch(LocalDiskContentStoreCounter.TrackAbsentPathTime))
-            {
-                string expandedTrackedParentPath = trackedParentPath.ToString(m_pathTable);
-                string relativePath = trackedParentPath.ExpandRelative(m_pathTable, absentChildPath);
-                return m_fileChangeTrackerSelector.GetTracker(absentChildPath).TrackAbsentRelativePath(expandedTrackedParentPath, relativePath);
-            }
-        }
-
-        /// <summary>
         /// Probes for the existence of a file or directory at the given path.
         /// Changes to existence (e.g. creation of a file where one was previously not present) are tracked.
         /// </summary>

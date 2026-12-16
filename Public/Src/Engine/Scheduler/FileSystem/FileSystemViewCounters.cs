@@ -11,28 +11,6 @@ namespace BuildXL.Scheduler.FileSystem
     public enum FileSystemViewCounters
     {
         /// <summary>
-        /// Counts number of paths which were inferred to be non-existent based on non-existent parent path
-        /// </summary>
-        InferredNonExistentPaths_NonExistentParent,
-
-        /// <summary>
-        /// Counts number of paths which were inferred to be non-existent because parent path is a file
-        /// </summary>
-        InferredNonExistentPaths_FileParent,
-
-        /// <summary>
-        /// Counts number of paths which were inferred to be non-existent because parent directory is enumerated and the
-        /// path was not found
-        /// </summary>
-        InferredNonExistentPaths_EnumeratedDirectParent,
-
-        /// <summary>
-        /// Counts number of paths which were inferred to be non-existent because ancestor directory is enumerated and the
-        /// path was not found
-        /// </summary>
-        InferredNonExistentPaths_EnumeratedAncestor,
-
-        /// <summary>
         /// Number of existence checks to disk
         /// </summary>
         RealFileSystemDiskProbes,

@@ -98,7 +98,7 @@ namespace BuildXL.Storage.Tracing
 
         ChangeDetectionSingleVolumeScanJournalResultTelemetry = 8025,
         ChangedPathsDetectedByJournalScanning = 8026,
-        ChangeDetectionParentPathIsUntrackedOnTrackingAbsentRelativePath = 8027,
+        // was ChangeDetectionParentPathIsUntrackedOnTrackingAbsentRelativePath = 8027,
         IgnoredRecordsDueToUnchangedJunctionRootCount = 8028,
         TrackChangesToFileDiagnostic = 8029,
 

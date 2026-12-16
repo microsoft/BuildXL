@@ -159,8 +159,6 @@ namespace BuildXL.Storage.ChangeTracking
         /// </summary>
         public readonly VolumeMap VolumeMap;
 
-        private int m_untrackedParentPathOnTrackingAbsentRelativePathCount = 0;
-
         /// <summary>
         /// Max concurrency threshold for processing changed records.
         /// </summary>
@@ -1519,39 +1517,6 @@ namespace BuildXL.Storage.ChangeTracking
         #endregion
 
         #region Tracking path existence (may mark paths with the 'Absent' flag)
-
-        /// <summary>
-        /// Tracks a non-existent relative path chain from a tracked parent root.
-        /// If trackedParentPath = 'C:\foo' and relativeAbsentPath = 'a\b\c'
-        /// Then the following paths are tracked as absent: 'C:\foo\a', 'C:\foo\a\b', 'C:\foo\a\b\c'.
-        /// ADVANCED. Use with care. This should only be called if the relative has been validated as non-existent
-        /// because the parent path is non-existent or enumerated and the child path was non-existent
-        /// </summary>
-        internal bool TrackAbsentRelativePath(string trackedParentPath, string absentRelativePath)
-        {
-            const int MaxUntrackedParentPathOnTrackingAbsentRelativePath = 5;
-
-            var parentPath = AbsolutePath.Create(m_internalPathTable, trackedParentPath);
-
-            HierarchicalNameTable.NameFlags existingParentPathFlags = m_internalPathTable.GetContainerAndFlags(parentPath.Value).flags;
-            HierarchicalNameTable.NameFlags tracked = Tracked | Absent;
-            if ((existingParentPathFlags & tracked) == 0)
-            {
-                if (Interlocked.Increment(ref m_untrackedParentPathOnTrackingAbsentRelativePathCount) <= MaxUntrackedParentPathOnTrackingAbsentRelativePath)
-                {
-                    Logger.Log.ChangeDetectionParentPathIsUntrackedOnTrackingAbsentRelativePath(m_loggingContext, trackedParentPath, absentRelativePath);
-                }
-
-                // BUG: Parent path has not been tracked.
-                // TODO: Fix me.
-                return false;
-            }
-
-            var childPath = parentPath.Combine(m_internalPathTable, RelativePath.Create(m_internalPathTable.StringTable, absentRelativePath));
-            TrackAbsentPathBetween(parentPath: parentPath, childPath: childPath);
-
-            return true;
-        }
 
         private void TrackAbsentPathBetween(AbsolutePath parentPath, AbsolutePath childPath)
         {

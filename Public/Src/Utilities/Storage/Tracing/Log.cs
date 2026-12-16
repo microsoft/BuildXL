@@ -182,15 +182,6 @@ namespace BuildXL.Storage.Tracing
         public abstract void ChangedPathsDetectedByJournalScanning(LoggingContext context, long volumeSerial, string volumePath, string changedPaths);
 
         [GeneratedEvent(
-            (int)LogEventId.ChangeDetectionParentPathIsUntrackedOnTrackingAbsentRelativePath,
-            EventGenerators = EventGenerators.LocalAndTelemetry,
-            EventLevel = Level.Verbose,
-            Keywords = (int)Keywords.UserMessage,
-            EventTask = (int)Tasks.ChangeDetection,
-            Message = "Parent path '{parentPath}' is untracked on tracking absent relative path '{relativePath}'")]
-        public abstract void ChangeDetectionParentPathIsUntrackedOnTrackingAbsentRelativePath(LoggingContext context, string parentPath, string relativePath);
-
-        [GeneratedEvent(
             (int)LogEventId.ChangeDetectionScanJournalFailedSinceJournalGotOverwritten,
             EventGenerators = EventGenerators.LocalOnly,
             EventLevel = Level.Verbose,

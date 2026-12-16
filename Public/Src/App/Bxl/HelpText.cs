@@ -900,11 +900,6 @@ namespace BuildXL
                 HelpLevel.Verbose);
 
             hw.WriteOption(
-                "/inferNonExistenceBasedOnParentPathInRealFileSystem[+|-]",
-                Strings.HelpText_DisplayHelp_InferNonExistenceBasedOnParentPathInRealFileSystem,
-                HelpLevel.Verbose);
-
-            hw.WriteOption(
                 "/outputMaterializationExclusionRoot:<path>",
                 Strings.HelpText_DisplayHelp_OutputMaterializationExclusionRoot,
                 HelpLevel.Verbose);

@@ -17,7 +17,6 @@ namespace Test.BuildXL.Scheduler
     using System.Collections.Concurrent;
     using global::BuildXL.Scheduler.FileSystem;
     using global::BuildXL.Utilities.Collections;
-    using PathTuple = ValueTuple<AbsolutePath, AbsolutePath>;
 
     [Trait("Category", "FileContentManagerTests")]
     public sealed partial class FileSystemViewTests : PipTestBase
@@ -52,15 +51,15 @@ namespace Test.BuildXL.Scheduler
             harness.VerifyExistence(A("c", "2"), FileSystemViewMode.Real, PathExistence.ExistsAsDirectory, shouldBeProbed: false);
             harness.VerifyExistence(A("c", "4"), FileSystemViewMode.Real, PathExistence.ExistsAsFile, shouldBeProbed: false);
 
-            // Absent paths in enumerated directories do not need to be probed
-            harness.VerifyExistence(A("c", "5"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: false);
-            harness.VerifyExistence(A("c", "nonexistent"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: false);
+            // Absent paths in enumerated directories are probed
+            harness.VerifyExistence(A("c", "5"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: true);
+            harness.VerifyExistence(A("c", "nonexistent"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: true);
 
-            // Child paths of absent paths in enumerated directories do not need to be probed
-            harness.VerifyExistence(A("c", "missing", "subpath", "deep", "chain"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: false);
-            harness.VerifyExistence(A("c", "missing", "subpath", "deep"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: false);
-            harness.VerifyExistence(A("c", "missing", "subpath"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: false);
-            harness.VerifyExistence(A("c", "missing"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: false);
+            // Child paths of absent paths in enumerated directories are probed
+            harness.VerifyExistence(A("c", "missing", "subpath", "deep", "chain"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: true);
+            harness.VerifyExistence(A("c", "missing", "subpath", "deep"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: true);
+            harness.VerifyExistence(A("c", "missing", "subpath"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: true);
+            harness.VerifyExistence(A("c", "missing"), FileSystemViewMode.Real, PathExistence.Nonexistent, shouldBeProbed: true);
         }
 
         [Fact]
@@ -157,7 +156,6 @@ namespace Test.BuildXL.Scheduler
 
             private readonly ConcurrentDictionary<AbsolutePath, int> m_latestWriteCountByPath = new ConcurrentDictionary<AbsolutePath, int>();
 
-            public readonly HashSet<PathTuple> TrackedAbsentPairs = new HashSet<PathTuple>();
             public readonly HashSet<AbsolutePath> EnumeratedDirectories = new HashSet<AbsolutePath>();
             public readonly HashSet<AbsolutePath> AllProbePaths = new HashSet<AbsolutePath>();
             public readonly HashSet<AbsolutePath> ProbePaths = new HashSet<AbsolutePath>();
@@ -320,14 +318,6 @@ namespace Test.BuildXL.Scheduler
                 }
 
                 return PathExistence.Nonexistent;
-            }
-
-            public bool TrackAbsentPath(AbsolutePath trackedParentPath, AbsolutePath absentChildPath)
-            {
-                Assert.True(absentChildPath.IsWithin(m_pathTable, trackedParentPath));
-                Assert.True(absentChildPath.IsWithin(m_pathTable, trackedParentPath));
-                TrackedAbsentPairs.Add((trackedParentPath, absentChildPath));
-                return true;
             }
 
             private void AssertAdd<T>(HashSet<T> set, T value)

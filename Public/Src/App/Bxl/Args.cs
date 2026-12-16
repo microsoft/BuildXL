@@ -584,9 +584,6 @@ namespace BuildXL
                         OptionHandlerFactory.CreateBoolOption(
                             "incrementalScheduling",
                             sign => schedulingConfiguration.IncrementalScheduling = sign),
-                        OptionHandlerFactory.CreateBoolOption(
-                            "inferNonExistenceBasedOnParentPathInRealFileSystem",
-                            sign => schedulingConfiguration.InferNonExistenceBasedOnParentPathInRealFileSystem = sign),
                         OptionHandlerFactory.CreateOption(
                             "injectCacheMisses",
                             opt => HandleArtificialCacheMissOption(opt, cacheConfiguration)),
@@ -1017,9 +1014,6 @@ namespace BuildXL
                         OptionHandlerFactory.CreateOption(
                             "scanChangeJournalTimeLimitInSec",
                             opt => engineConfiguration.ScanChangeJournalTimeLimitInSec = CommandLineUtilities.ParseInt32Option(opt, -1, int.MaxValue)),
-                        OptionHandlerFactory.CreateBoolOption(
-                            "scheduleMetaPips",
-                            sign => schedulingConfiguration.ScheduleMetaPips = sign),
                         OptionHandlerFactory.CreateBoolOption(
                             "schedulerSimulator",
                             sign => schedulingConfiguration.SchedulerSimulator = sign),

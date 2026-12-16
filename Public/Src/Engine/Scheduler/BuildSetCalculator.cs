@@ -178,7 +178,7 @@ namespace BuildXL.Scheduler
         #endregion
 
         /// <summary>
-        /// Result of <see cref="BuildSetCalculator{TProcess,TPath,TFile,TDirectory}.GetNodesToSchedule(bool,System.Collections.Generic.IEnumerable{BuildXL.Pips.DirectedGraph.NodeId},ForceSkipDependenciesMode,bool)"/>
+        /// Result of <see cref="BuildSetCalculator{TProcess,TPath,TFile,TDirectory}.GetNodesToSchedule(bool,System.Collections.Generic.IEnumerable{BuildXL.Pips.DirectedGraph.NodeId},ForceSkipDependenciesMode)"/>
         /// </summary>
         public sealed class GetScheduledNodesResult
         {
@@ -249,13 +249,11 @@ namespace BuildXL.Scheduler
         /// <param name="scheduleDependents">If true, then include all transitive dependents of the explicitly scheduled nodes.</param>
         /// <param name="explicitlyScheduledNodes">Explicitly scheduled nodes.</param>
         /// <param name="forceSkipDepsMode">If not disabled, then skip dependencies. This corresponds to "dirty" build.</param>
-        /// <param name="scheduleMetaPips">If true, metapips will be scheduled</param>
         /// <returns>Nodes to schedule.</returns>
         public GetScheduledNodesResult GetNodesToSchedule(
             bool scheduleDependents,
             IEnumerable<NodeId> explicitlyScheduledNodes,
-            ForceSkipDependenciesMode forceSkipDepsMode,
-            bool scheduleMetaPips)
+            ForceSkipDependenciesMode forceSkipDepsMode)
         {
             int explicitlySelectedNodeCount;
             int explicitlySelectedProcessCount;
@@ -388,7 +386,6 @@ namespace BuildXL.Scheduler
             IEnumerable<NodeId> scheduledNodes;
             var mustExecute = new HashSet<NodeId>();
             var stats = new BuildSetCalculatorStats();
-            var metaPipCount = 0;
 
             using (m_counters.StartStopwatch(PipExecutorCounter.BuildSetCalculatorGetNodesToSchedule))
             {
@@ -396,10 +393,8 @@ namespace BuildXL.Scheduler
                     nodesToSchedule,
                     transitiveDependencyNodeFilter,
                     forceSkipDepsMode,
-                    scheduleMetaPips,
                     mustExecute,
-                    stats,
-                    ref metaPipCount);
+                    stats);
             }
 
             int buildConeDuration = (int) m_counters.GetElapsedTime(PipExecutorCounter.BuildSetCalculatorComputeBuildCone).TotalMilliseconds;
@@ -426,7 +421,7 @@ namespace BuildXL.Scheduler
                 buildConeDuration,
                 scheduledNodes.Count(),
                 scheduledProcessCount,
-                metaPipCount,
+                metaNodes: 0,
                 getScheduledNodesDuration);
 
             int incrementalSchedulingCacheHits = forceSkipDepsMode == ForceSkipDependenciesMode.Disabled
@@ -444,10 +439,8 @@ namespace BuildXL.Scheduler
             HashSet<NodeId> nodesToSchedule,
             VisitationTracker transitiveDependencyNodeFilter,
             ForceSkipDependenciesMode forceSkipDepsMode,
-            bool scheduleMetaPips,
             HashSet<NodeId> mustExecute,
-            BuildSetCalculatorStats stats,
-            ref int metaPipCount)
+            BuildSetCalculatorStats stats)
         {
             if (forceSkipDepsMode == ForceSkipDependenciesMode.Disabled)
             {
@@ -485,49 +478,6 @@ namespace BuildXL.Scheduler
                     numScheduledProcesses,
                     numExecutedProcesses,
                     numExecutedProcessesWithoutDirty - numExecutedProcesses);
-            }
-
-            int scheduledMetaPipCount = 0;
-
-            if (scheduleMetaPips)
-            {
-                using (m_counters.StartStopwatch(PipExecutorCounter.BuildSetCalculatorComputeAffectedMetaPips))
-                {
-                    // We compute the affected meta pips from the scheduled nodes. Simply traversing the graph from
-                    // the scheduled nodes is expensive, so we split the process by first computing the meta-pip frontiers,
-                    // i.e., the meta-pips that directly depend on a scheduled node. This computation can be done in parallel.
-                    // Assumption: the dependents of meta pips are always meta pips.
-
-                    // (1) Compute the meta-pips frontiers from the scheduled nodes.
-                    VisitationTracker visitedNodes = new VisitationTracker(m_graph);
-                    ConcurrentDictionary<NodeId, Unit> metaPipFrontier = new ConcurrentDictionary<NodeId, Unit>();
-
-                    Parallel.ForEach(
-                        nodesToSchedule,
-                        node =>
-                        {
-                            foreach (var oe in m_graph.GetOutgoingEdges(node))
-                            {
-                                if (GetPipType(oe.OtherNode).IsMetaPip())
-                                {
-                                    metaPipFrontier.TryAdd(oe.OtherNode, Unit.Void);
-                                }
-                            }
-                        });
-
-                    // (2) Traverse the graph from the frontiers.
-                    m_visitor.VisitTransitiveDependents(
-                        metaPipFrontier.Keys,
-                        visitedNodes,
-                        node =>
-                        {
-                            nodesToSchedule.Add(node);
-                            ++scheduledMetaPipCount;
-                            return true;
-                        });
-                }
-
-                metaPipCount = scheduledMetaPipCount;
             }
 
             return nodesToSchedule;

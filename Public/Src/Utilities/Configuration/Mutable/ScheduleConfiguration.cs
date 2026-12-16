@@ -73,8 +73,6 @@ namespace BuildXL.Utilities.Configuration.Mutable
             // TODO: Should this ever be enabled? Default to on outside of CloudBuild for now.
             WriteIpcOutput = true;
 
-            InferNonExistenceBasedOnParentPathInRealFileSystem = true;
-
             OutputMaterializationExclusionRoots = new List<AbsolutePath>();
 
             IncrementalScheduling = false;
@@ -354,9 +352,6 @@ namespace BuildXL.Utilities.Configuration.Mutable
         public bool CanonicalizeFilterOutputs { get; set; }
 
         /// <inheritdoc />
-        public bool ScheduleMetaPips { get; set; }
-
-        /// <inheritdoc />
         public int ProcessRetries { get; set; }
 
         /// <inheritdoc />
@@ -370,9 +365,6 @@ namespace BuildXL.Utilities.Configuration.Mutable
 
         /// <inheritdoc />
         public bool StoreOutputsToCache { get; set; }
-
-        /// <inheritdoc />
-        public bool InferNonExistenceBasedOnParentPathInRealFileSystem { get; set; }
 
         /// <inheritdoc />
         public bool IncrementalScheduling { get; set; }
@@ -452,9 +444,6 @@ namespace BuildXL.Utilities.Configuration.Mutable
 
         /// <inheritdoc />
         public ManageMemoryMode? ManageMemoryMode { get; set; }
-
-        /// <inheritdoc />
-        public bool? DisableCompositeOpaqueFilters { get; set; }
 
         /// <inheritdoc />
         public bool? EnablePlugin { get; set; }

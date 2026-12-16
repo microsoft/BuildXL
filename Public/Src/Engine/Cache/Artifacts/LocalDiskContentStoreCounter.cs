@@ -33,12 +33,6 @@ namespace BuildXL.Engine.Cache.Artifacts
         [CounterType(CounterType.Stopwatch)]
         TryProbeAndTrackPathForExistenceTime,
 
-        /// <summary>
-        /// The amount of time spent in TrackAbsentPath
-        /// </summary>
-        [CounterType(CounterType.Stopwatch)]
-        TrackAbsentPathTime,
-
         /// <nodoc/>
         [CounterType(CounterType.Stopwatch)]
         TryMaterializeTime,

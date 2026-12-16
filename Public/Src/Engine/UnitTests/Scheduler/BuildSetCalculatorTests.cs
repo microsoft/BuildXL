@@ -1202,7 +1202,7 @@ namespace Test.BuildXL.Scheduler
 
             public void ComputeAndValidate(NodeId[] explicitlyScheduledNodes, NodeId[] expectedNodes, ForceSkipDependenciesMode forceSkipDepsMode = ForceSkipDependenciesMode.Always, bool scheduleDependents = false)
             {
-                var scheduledNodesResult = GetNodesToSchedule(scheduleDependents, explicitlyScheduledNodes, forceSkipDepsMode, scheduleMetaPips: false);
+                var scheduledNodesResult = GetNodesToSchedule(scheduleDependents, explicitlyScheduledNodes, forceSkipDepsMode);
 
                 // Transform to array index to align with indices when nodes are created into an array
                 Assert.Equal(NormalizeNodes(expectedNodes), NormalizeNodes(scheduledNodesResult.ScheduledNodes));

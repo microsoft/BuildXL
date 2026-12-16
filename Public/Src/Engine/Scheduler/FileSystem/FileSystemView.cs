@@ -53,22 +53,18 @@ namespace BuildXL.Scheduler.FileSystem
 
         private ConcurrentBigMap<AbsolutePath, FileSystemEntry> PathExistenceCache { get; set; }
 
-        private readonly bool m_inferNonExistenceBasedOnParentPathInRealFileSystem;
-
         /// <summary>
         /// Creates a new file system view
         /// </summary>
         public FileSystemView(
             PathTable pathTable, 
             IPipGraphFileSystemView pipGraph, 
-            ILocalDiskFileSystemView localDiskContentStore,
-            bool inferNonExistenceBasedOnParentPathInRealFileSystem = true)
+            ILocalDiskFileSystemView localDiskContentStore)
         {
             PathTable = pathTable;
             PipGraph = pipGraph;
             LocalDiskFileSystem = localDiskContentStore;
             PathExistenceCache = new ConcurrentBigMap<AbsolutePath, FileSystemEntry>();
-            m_inferNonExistenceBasedOnParentPathInRealFileSystem = inferNonExistenceBasedOnParentPathInRealFileSystem;
         }
 
         /// <summary>
@@ -78,10 +74,9 @@ namespace BuildXL.Scheduler.FileSystem
             PathTable pathTable, 
             PipGraph pipGraph, 
             ILocalDiskFileSystemView localDiskContentStore, 
-            int maxInitializationDegreeOfParallelism,
-            bool inferNonExistenceBasedOnParentPathInRealFileSystem = true)
+            int maxInitializationDegreeOfParallelism)
         {
-            var fileSystemView = new FileSystemView(pathTable, pipGraph, localDiskContentStore, inferNonExistenceBasedOnParentPathInRealFileSystem);
+            var fileSystemView = new FileSystemView(pathTable, pipGraph, localDiskContentStore);
             int workerCount = GetInitializationWorkerCount(
                 maxInitializationDegreeOfParallelism,
                 pipGraph.ArtifactContentCount,
@@ -453,15 +448,6 @@ namespace BuildXL.Scheduler.FileSystem
         {
             Contract.Requires(mode == FileSystemViewMode.Real);
 
-            // Optimization. Check if the path can be determined to not exist based on a parent path without
-            // checking file system
-            if (m_inferNonExistenceBasedOnParentPathInRealFileSystem &&
-                TryInferNonExistenceBasedOnParentPathInRealFileSystem(path, out var trackedParentPath, out var intermediateParentPath) &&
-                TrackRealFileSystemAbsentChildPath(trackedParentPath, descendantPath: path))
-            {
-                return PathExistence.Nonexistent;
-            }
-
             // TODO: Some kind of strategy to trigger enumerating directories with commonly probed members 
             // TODO: Perhaps probabilistically enumerate based on hash of path and some counter
             var possibleExistence = LocalDiskFileSystem.TryProbeAndTrackPathForExistence(path.Expand(PathTable), isReadOnly);
@@ -473,85 +459,6 @@ namespace BuildXL.Scheduler.FileSystem
             }
 
             return possibleExistence;
-        }
-
-        private bool TrackRealFileSystemAbsentChildPath(AbsolutePath trackedParentPath, AbsolutePath descendantPath)
-        {
-            var path = descendantPath;
-            while (path.IsValid && path != trackedParentPath)
-            {
-                GetOrAddExistence(path, FileSystemViewMode.Real, PathExistence.Nonexistent);
-                path = path.GetParent(PathTable);
-            }
-
-            return LocalDiskFileSystem.TrackAbsentPath(trackedParentPath, descendantPath);
-        }
-
-        /// <summary>
-        /// Infers if a path is non-existent based on existence state of parent paths.
-        /// </summary>
-        private bool TryInferNonExistenceBasedOnParentPathInRealFileSystem(
-            AbsolutePath path,
-            out AbsolutePath trackedParentPath,
-            out AbsolutePath lastChildPath)
-        {
-            var mode = FileSystemViewMode.Real;
-
-            lastChildPath = path;
-            var parentPath = path.GetParent(PathTable);
-
-            while (parentPath.IsValid)
-            {
-                PathExistence existence;
-                FileSystemEntry entry;
-                if (PathExistenceCache.TryGetValue(parentPath, out entry) && entry.TryGetExistence(mode, out existence))
-                {
-                    if (existence == PathExistence.Nonexistent || existence == PathExistence.ExistsAsFile)
-                    {
-                        // Parent path is non-existent or file, so the probe path cannot exist
-                        Counters.IncrementCounter(existence == PathExistence.Nonexistent ?
-                            FileSystemViewCounters.InferredNonExistentPaths_NonExistentParent :
-                            FileSystemViewCounters.InferredNonExistentPaths_FileParent);
-                        trackedParentPath = parentPath;
-                        return true;
-                    }
-                    else if (existence == PathExistence.ExistsAsDirectory)
-                    {
-                        trackedParentPath = parentPath;
-
-                        if (entry.HasFlag(FileSystemEntryFlags.IsRealFileSystemEnumerated))
-                        {
-                            // Enumerated directory parent, in which case we know the existence state of the child path
-                            // 1. If the child path is not in the existence map, the queried path does not exist because all existent paths are added after enumeration
-                            // 2. If the child path is non-existent in the existence map, the queried path does not exist because child path is 
-                            //    the queried path or a parent path
-                            // 3. If the child path is a file in the existence map, the queried path does not exist IF child path is a parent of the queried path
-                            bool foundChildPathEntry;
-                            if (!(foundChildPathEntry = TryGetKnownPathExistence(lastChildPath, mode, out existence))
-                                || existence == PathExistence.Nonexistent
-                                || (existence == PathExistence.ExistsAsFile && lastChildPath != path))
-                            {
-                                trackedParentPath = (foundChildPathEntry && lastChildPath != path) ? lastChildPath : parentPath;
-                                Counters.IncrementCounter(lastChildPath == path ?
-                                    FileSystemViewCounters.InferredNonExistentPaths_EnumeratedDirectParent :
-                                    FileSystemViewCounters.InferredNonExistentPaths_EnumeratedAncestor);
-                                return true;
-                            }
-                        }
-
-                        return false;
-                    }
-
-                    trackedParentPath = AbsolutePath.Invalid;
-                    return false;
-                }
-
-                lastChildPath = parentPath;
-                parentPath = parentPath.GetParent(PathTable);
-            }
-
-            trackedParentPath = AbsolutePath.Invalid;
-            return false;
         }
 
         /// <summary>

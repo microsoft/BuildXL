@@ -157,8 +157,7 @@ namespace BuildXL.Engine
                 var scheduledNodesResult = buildSetCalculator.GetNodesToSchedule(
                     scheduleDependents: false,
                     explicitlyScheduledNodes: nodesRangeSet,
-                    forceSkipDepsMode: ForceSkipDependenciesMode.Disabled,
-                    scheduleMetaPips: false);
+                    forceSkipDepsMode: ForceSkipDependenciesMode.Disabled);
 
                 return scheduledNodesResult.ScheduledNodes.Where(nodeId => Scheduler.GetPipType(nodeId.ToPipId()) == PipType.Process);
             }

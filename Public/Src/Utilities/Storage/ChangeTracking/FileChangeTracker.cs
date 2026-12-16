@@ -698,18 +698,6 @@ namespace BuildXL.Storage.ChangeTracking
         }
 
         /// <summary>
-        /// Tracks a non-existent relative path chain from a tracked parent root.
-        /// If trackedParentPath = 'C:\foo' and relativeAbsentPath = 'a\b\c'
-        /// Then the following paths are tracked as absent: 'C:\foo\a', 'C:\foo\a\b', 'C:\foo\a\b\c'.
-        /// ADVANCED. Use with care. This should only because if the relative has been guaranteed to be non-existent
-        /// because the parent path non-existent or enumerated and the child path was non-existent
-        /// </summary>
-        public bool TrackAbsentRelativePath([NotNull] string trackedParentPath, [NotNull] string relativeAbsentPath)
-        {
-            return m_changeTrackingSet?.TrackAbsentRelativePath(trackedParentPath, relativeAbsentPath) ?? false;
-        }
-
-        /// <summary>
         /// Probes for the existence of a path, while possibly also tracking the result.
         /// </summary>
         /// <returns>A <see cref="PathExistence"/>.</returns>

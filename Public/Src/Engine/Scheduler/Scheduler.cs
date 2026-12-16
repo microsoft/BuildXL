@@ -6393,8 +6393,7 @@ namespace BuildXL.Scheduler
                         Context.PathTable,
                         PipGraph,
                         m_localDiskContentStore,
-                        maxInitializationDegreeOfParallelism: m_scheduleConfiguration.MaxProcesses,
-                        inferNonExistenceBasedOnParentPathInRealFileSystem: m_scheduleConfiguration.InferNonExistenceBasedOnParentPathInRealFileSystem);
+                        maxInitializationDegreeOfParallelism: m_scheduleConfiguration.MaxProcesses);
                 }
 
                 State = new PipExecutionState(
@@ -6954,7 +6953,7 @@ namespace BuildXL.Scheduler
                     }
 
                     // if the filter is specified, restrict the final content
-                    if (pip.ContentFilter != null && environment.Configuration.Schedule.DisableCompositeOpaqueFilters != true)
+                    if (pip.ContentFilter != null)
                     {
                         var regex = new Regex(pip.ContentFilter.Value.Regex,
                             RegexOptions.IgnoreCase,
@@ -7902,7 +7901,6 @@ namespace BuildXL.Scheduler
                 }
 
                 // We don't select nodes explicitly (through filters). This also means that we select all nodes.
-                // BuildSetCalculator will add the meta-pips after calculating the nodes to scheduled.
                 explicitlySelectedNodes = DirectedGraph.Nodes.Where(node => !m_pipTable.GetPipType(node.ToPipId()).IsMetaPip());
                 forceSkipDepsMode = ForceSkipDependenciesMode.Disabled;
             }
@@ -7911,8 +7909,7 @@ namespace BuildXL.Scheduler
             var scheduledNodesResult = buildSetCalculator.GetNodesToSchedule(
                 scheduleDependents: scheduleDependents,
                 explicitlyScheduledNodes: explicitlySelectedNodes,
-                forceSkipDepsMode: forceSkipDepsMode,
-                scheduleMetaPips: m_configuration.Schedule.ScheduleMetaPips);
+                forceSkipDepsMode: forceSkipDepsMode);
 
             // Update counters to reflect pips that are marked clean from incremental scheduling
             m_numProcessesIncrementalSchedulingPruned = scheduledNodesResult.IncrementalSchedulingCacheHitProcesses - scheduledNodesResult.CleanMaterializedProcessFrontierCount;

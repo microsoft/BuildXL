@@ -1119,8 +1119,6 @@ namespace BuildXL.Engine
             // Distributed build overrides (including all CB builds because one worker CB builds are configured as distributed)
             if (mutableConfig.Distribution.BuildRole != DistributedBuildRoles.None)
             {
-                mutableConfig.Schedule.ScheduleMetaPips = false;
-
                 if (!mutableConfig.Schedule.StoreOutputsToCache)
                 {
                     mutableConfig.Schedule.StoreOutputsToCache = true;

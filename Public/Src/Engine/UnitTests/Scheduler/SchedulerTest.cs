@@ -88,7 +88,6 @@ namespace Test.BuildXL.Scheduler
             bool pausePipQueue = false,
             bool disableLazyOutputMaterialization = false,
             bool disablePipSerialization = false,
-            bool scheduleMetaPips = false,
             int maxProcesses = 1,
             bool enableJournal = false,
             bool enableIncrementalScheduling = false,
@@ -112,7 +111,6 @@ namespace Test.BuildXL.Scheduler
             m_configuration.Schedule.MaxLight = 1;
             m_configuration.Schedule.EnableLazyOutputMaterialization = enableLazyOutputMaterialization;
             m_configuration.Sandbox.FileAccessIgnoreCodeCoverage = true;
-            m_configuration.Schedule.ScheduleMetaPips = scheduleMetaPips;
             m_configuration.Schedule.StopDirtyOnSucceedFastPips = stopDirtyOnSucceedFastPips;
 
             if (enableIncrementalScheduling)

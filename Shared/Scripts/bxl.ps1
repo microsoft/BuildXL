@@ -645,7 +645,6 @@ if (-not $DoNotUseDefaultCacheConfigFilePath -and $SharedCacheMode -ne "ADO") {
 }
 
 if ($useDeployment.EnableServerMode) {
-    Log "Server mode enabled."
     $AdditionalBuildXLArguments += "/server"
     $AdditionalBuildXLArguments += "/serverDeploymentDir:$($useDeployment.serverDeploymentDir)"
 }

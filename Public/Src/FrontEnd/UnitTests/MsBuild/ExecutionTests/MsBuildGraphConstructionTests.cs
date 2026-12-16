@@ -15,6 +15,8 @@ using TypeScript.Net.Extensions;
 using Xunit;
 using System.IO;
 using BuildXL.Utilities.Configuration.Mutable;
+using Test.BuildXL.TestUtilities;
+using Test.BuildXL.TestUtilities.Xunit;
 
 namespace Test.BuildXL.FrontEnd.MsBuild
 {
@@ -91,6 +93,50 @@ namespace Test.BuildXL.FrontEnd.MsBuild
             var process = RunEngineAndRetrieveProcess(config);
 
             Assert.True(process.DirectoryOutputs.Any(dir => dir.Path == AbsolutePath.Create(PathTable, s_expectedOutputPath)));
+        }
+
+        [FactIfSupported(requiresWindowsBasedOperatingSystem: true)]
+        public void GraphConstructionUsesConfiguredDetours()
+        {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
+            using var observations = new TempFileStorage(canGetFileNames: true, rootPath: TestOutputDirectory);
+            string observationRoot = observations.GetUniqueDirectory("detours-graph-");
+
+            foreach (SandboxKind sandboxKind in new[] { SandboxKind.Default, SandboxKind.WinDetours2 })
+            {
+                string projectName = $"{sandboxKind}.proj";
+                string forkDirectory = Path.Combine(observationRoot, $"{sandboxKind}-fork");
+                string publicDirectory = Path.Combine(observationRoot, $"{sandboxKind}-public");
+                string invalidDirectory = Path.Combine(observationRoot, $"{sandboxKind}-invalid");
+                string project =
+$@"<Project>
+    <PropertyGroup>
+        <NativeModules>$([System.Diagnostics.Process]::GetCurrentProcess().Modules)</NativeModules>
+        <HasForkPayload>$(NativeModules.ToUpperInvariant().Contains('DETOURSSERVICES.DLL'))</HasForkPayload>
+        <HasPublicPayload>$(NativeModules.ToUpperInvariant().Contains('DETOURSSERVICES2.DLL'))</HasPublicPayload>
+        <OutputPath>{invalidDirectory}</OutputPath>
+        <OutputPath Condition=""'$(HasForkPayload)' == 'True' And '$(HasPublicPayload)' == 'False'"">{forkDirectory}</OutputPath>
+        <OutputPath Condition=""'$(HasForkPayload)' == 'False' And '$(HasPublicPayload)' == 'True'"">{publicDirectory}</OutputPath>
+    </PropertyGroup>
+    <Target Name='Build'>
+        <Message Text='Hello World'/>
+    </Target>
+</Project>";
+                var config = (CommandLineConfiguration)Build(
+                    environment: new Dictionary<string, string> { ["MSBUILDENABLEALLPROPERTYFUNCTIONS"] = "1" },
+                    filenameEntryPoint: projectName)
+                    .AddSpec(R(projectName), project)
+                    .PersistSpecsAndGetConfiguration();
+                ((UnsafeSandboxConfiguration)config.Sandbox.UnsafeSandboxConfiguration).SandboxKind = sandboxKind;
+
+                var process = RunEngineAndRetrieveProcess(config);
+                string expectedDirectory = sandboxKind == SandboxKind.WinDetours2 ? publicDirectory : forkDirectory;
+                var expectedPath = AbsolutePath.Create(PathTable, expectedDirectory);
+                Assert.True(
+                    process.DirectoryOutputs.Any(dir => dir.Path == expectedPath),
+                    $"Expected graph tool with {sandboxKind} to predict '{expectedPath.ToString(PathTable)}'. "
+                    + $"Actual outputs: {string.Join(", ", process.DirectoryOutputs.Select(dir => dir.Path.ToString(PathTable)))}");
+            }
         }
 
         [Theory]

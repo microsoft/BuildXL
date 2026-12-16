@@ -70,10 +70,18 @@ namespace Node {
     const nodeOsxArm64Dir = `node-${nodeVersion}-darwin-arm64`;
     const nodeLinuxDir = `node-${nodeVersion}-linux-x64`;
 
+    function assertSupportedHost(host: Context.CurrentHostInformation) : void {
+        // Windows ARM64 uses the existing win-x64 package under emulation.
+        Contract.assert(
+            host.cpuArchitecture === "x64" ||
+            ((host.os === "win" || host.os === "macOS") && host.cpuArchitecture === "arm64"),
+            "Only x64 and Windows/macOS arm64 Node tool runtimes are supported.");
+    }
+
     function getNodePackage(): OpaqueDirectory {
         const host = Context.getCurrentHost();
-    
-        Contract.assert(host.cpuArchitecture === "x64" || (host.os === "macOS" && host.cpuArchitecture === "arm64"), "Only x64 and macOS arm64 versions are supported.");
+
+        assertSupportedHost(host);
     
         let pkgContents : OpaqueDirectory = undefined;
         
@@ -142,7 +150,7 @@ namespace Node {
     function getNodeTool() : Transformer.ToolDefinition {
         const host = Context.getCurrentHost();
     
-        Contract.assert(host.cpuArchitecture === "x64" || (host.os === "macOS" && host.cpuArchitecture === "arm64"), "Only x64 and macOS arm64 versions are supported.");
+        assertSupportedHost(host);
     
         let executable : RelativePath = undefined;
         let pkgContents : OpaqueDirectory = nodePackage;
@@ -173,7 +181,7 @@ namespace Node {
     function getNpmCli() : File {
         const host = Context.getCurrentHost();
     
-        Contract.assert(host.cpuArchitecture === "x64" || (host.os === "macOS" && host.cpuArchitecture === "arm64"), "Only x64 and macOS arm64 versions are supported.");
+        assertSupportedHost(host);
     
         let executable : RelativePath = undefined;
         let pkgContents : StaticDirectory = nodePackage;

@@ -6,7 +6,10 @@ using System.IO;
 using System.Linq;
 using BuildXL.Engine;
 using BuildXL.Utilities.Configuration;
+using BuildXL.Utilities.Configuration.Mutable;
+using BuildXL.Utilities.Core;
 using Test.BuildXL.FrontEnd.Core;
+using Test.BuildXL.TestUtilities.Xunit;
 using Xunit;
 
 namespace Test.BuildXL.FrontEnd.Rush
@@ -25,6 +28,35 @@ namespace Test.BuildXL.FrontEnd.Rush
 
         // We don't actually need to execute anything, scheduling is enough
         protected override EnginePhases Phase => EnginePhases.Schedule;
+
+        [FactIfSupported(requiresWindowsBasedOperatingSystem: true)]
+        public void GraphConstructionUsesConfiguredDetours()
+        {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
+            foreach (SandboxKind sandboxKind in new[] { SandboxKind.Default, SandboxKind.WinDetours2 })
+            {
+                string nodeName = $"Observed{sandboxKind}";
+                var environment = new Dictionary<string, string>
+                {
+                    ["RUSH_BUILD_GRAPH_MOCK_NODES"] = nodeName,
+                    ["RUSH_BUILD_GRAPH_MOCK_ROOT"] = RelativeSourceRoot.Replace(@"\", @"\\\\"),
+                    ["RUSH_BUILD_GRAPH_MOCK_REPORT_DETOURS"] = "1",
+                };
+                var config = (CommandLineConfiguration)Build(
+                    rushLocation: PathToBuildGraphPluginMockTool,
+                    rushBaseLibLocation: null,
+                    environment: environment)
+                    .PersistSpecsAndGetConfiguration();
+                ((UnsafeSandboxConfiguration)config.Sandbox.UnsafeSandboxConfiguration).SandboxKind = sandboxKind;
+                File.WriteAllText(config.Layout.SourceDirectory.Combine(PathTable, "rush.json").ToString(PathTable), "{}");
+
+                var result = RunEngine(config);
+                Assert.True(result.IsSuccess);
+                var process = result.EngineState.RetrieveProcess(nodeName, nodeName);
+                string expectedPayload = sandboxKind == SandboxKind.WinDetours2 ? "DetoursServices2.dll" : "DetoursServices.dll";
+                Assert.Contains($"payload={expectedPayload}", RetrieveProcessArguments(process));
+            }
+        }
 
         [Fact]
         public void TestEmptyGraph()

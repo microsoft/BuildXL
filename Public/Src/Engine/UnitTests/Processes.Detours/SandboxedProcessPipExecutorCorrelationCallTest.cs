@@ -57,8 +57,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorZwCreateOpenQueryFile: false,
                     context: context,
                     pip: process,
-                    detoursListener: correlator,
-                    errorString: out _);
+                    detoursListener: correlator);
 
                 if (string.Equals(callArguments, "CorrelateCopyFileTransacted", StringComparison.Ordinal)
                     && result.Status != SandboxedProcessPipExecutionStatus.Succeeded)
@@ -123,8 +122,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorZwCreateOpenQueryFile: false,
                     context: context,
                     pip: process,
-                    detoursListener: correlator,
-                    errorString: out _);
+                    detoursListener: correlator);
 
                 VerifyNormalSuccess(context, result);
 
@@ -184,8 +182,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorZwCreateOpenQueryFile: false,
                     context: context,
                     pip: process,
-                    detoursListener: correlator,
-                    errorString: out _);
+                    detoursListener: correlator);
 
                 if (string.Equals(callArgument, "CorrelateMoveFileTransacted", StringComparison.Ordinal)
                     && result.Status != SandboxedProcessPipExecutionStatus.Succeeded)
@@ -255,8 +252,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorZwCreateOpenQueryFile: false,
                     context: context,
                     pip: process,
-                    detoursListener: correlator,
-                    errorString: out _);
+                    detoursListener: correlator);
 
                 if (string.Equals(callArgument, "CorrelateMoveDirectoryTransacted", StringComparison.Ordinal)
                     && result.Status != SandboxedProcessPipExecutionStatus.Succeeded)

@@ -39,11 +39,11 @@ namespace BuildXL.Processes
     /// </remarks>
     public sealed class SandboxedProcess : ISandboxedProcess
     {
-        private static BinaryPaths? s_binaryPaths;
         private static bool s_setMaxWorkingSetToPeakBeforeResume = false;
         private static readonly Guid s_payloadGuid = new("7CFDBB96-C3D6-47CD-9026-8FA863C52FEC");
         private static readonly UIntPtr s_defaultMin = new(204800);
 
+        private readonly BinaryPaths m_binaryPaths;
         private readonly int m_bufferSize;
 
         private readonly FileAccessManifest m_fileAccessManifest;
@@ -84,8 +84,7 @@ namespace BuildXL.Processes
                 || (info.FileAccessManifest.ReportFileAccesses && info.FileAccessManifest.LogProcessData && info.FileAccessManifest.ReportProcessArgs),
                 "Trace file is enabled, but some of the required options in the file access manifest are not.");
 
-            // there could be a race here, but it just doesn't matter
-            s_binaryPaths ??= new BinaryPaths(); // this can take a while; performs I/O
+            m_binaryPaths = BinaryPaths.GetForSandboxKind(info.SandboxKind); // this can take a while; performs I/O
 
             m_fileAccessManifest = info.FileAccessManifest;
             m_bufferSize = SandboxedProcessInfo.BufferSize;
@@ -468,8 +467,9 @@ namespace BuildXL.Processes
                     var setup = new FileAccessSetup
                     {
                         ReportPath = "#" + childHandle.DangerousGetHandle().ToInt64(),
-                        DllNameX64 = s_binaryPaths!.DllNameX64,
-                        DllNameX86 = s_binaryPaths!.DllNameX86,
+                        DllNameX64 = m_binaryPaths.DllNameX64,
+                        DllNameX86 = m_binaryPaths.DllNameX86,
+                        DllNameArm64 = m_binaryPaths.DllNameArm64,
                     };
 
                     bool debugFlagsMatch = true;
@@ -491,8 +491,7 @@ namespace BuildXL.Processes
                             s_payloadGuid,
                             manifestBytes,
                             childHandle,
-                            s_binaryPaths!.DllNameX64,
-                            s_binaryPaths!.DllNameX86);
+                            m_binaryPaths);
                     }
 
                     // At this point, we believe calling 'kill' will result in an eventual callback for job teardown.

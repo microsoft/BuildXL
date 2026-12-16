@@ -2057,6 +2057,15 @@
       "Component": {
         "Type": "NuGet",
         "NuGet": {
+          "Name": "Microsoft.Windows.SDK.CPP.arm64",
+          "Version": "10.0.22621.755"
+        }
+      }
+    },
+    {
+      "Component": {
+        "Type": "NuGet",
+        "NuGet": {
           "Name": "Microsoft.Windows.SDK.CPP.x64",
           "Version": "10.0.22621.755"
         }

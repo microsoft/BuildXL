@@ -117,6 +117,26 @@ namespace Test.BuildXL.Processes
             XAssert.AreEqual(echoMessage, stdout.Trim());
         }
 
+        [Fact]
+        public void WinDetours2RequiresWindows()
+        {
+            var info = GetEchoProcessInfo("not started");
+            info.SandboxKind = SandboxKind.None;
+            using (ISandboxedProcess process = SandboxedProcessFactory.Create(info, forceSandboxing: false, isWindowsOS: false))
+            {
+                Assert.IsType<UnsandboxedProcess>(process);
+            }
+
+            info.SandboxKind = SandboxKind.WinDetours2;
+            var exception = Assert.Throws<PlatformNotSupportedException>(() =>
+            {
+                using ISandboxedProcess process = SandboxedProcessFactory.Create(info, forceSandboxing: false, isWindowsOS: false);
+            });
+            Assert.Contains(nameof(SandboxKind.WinDetours2), exception.Message);
+            Assert.Contains("Windows", exception.Message);
+            Assert.Equal(SandboxKind.WinDetours2, info.SandboxKind);
+        }
+
         [TheoryIfSupported(requiresWindowsBasedOperatingSystem: true)]
         [InlineData(false)]
         [InlineData(true)]

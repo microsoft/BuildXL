@@ -20,6 +20,7 @@ namespace Test.Ninja {
         assemblyName: "Test.BuildXL.FrontEnd.Ninja",
         sources: globR(d`.`, "*.cs"),
         references: [
+            importFrom("Newtonsoft.Json").pkg,
             importFrom("BuildXL.Utilities").dll,
             importFrom("BuildXL.Utilities").Configuration.dll,
             importFrom("BuildXL.Utilities").Script.Constants.dll,
@@ -52,6 +53,10 @@ namespace Test.Ninja {
             {
                 subfolder: "tools/NinjaGraphBuilder",
                 contents: [ importFrom("BuildXL.Tools").NinjaGraphBuilder.exe ]
+            },
+            {
+                subfolder: "ninjsonMock",
+                contents: [NinjsonMock.exe]
             }
         ]
     });

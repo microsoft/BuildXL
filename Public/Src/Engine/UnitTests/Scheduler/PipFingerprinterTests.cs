@@ -719,6 +719,62 @@ namespace Test.BuildXL.Scheduler
         }
 
         [Fact]
+        public void WindowsDetoursIdentitySurvivesPipSaltBypass()
+        {
+            var pathTable = m_context.PathTable;
+            var executable = FileArtifact.CreateSourceFile(AbsolutePath.Create(pathTable, X("/x/pkgs/tool.exe")));
+            var regularProcess = GetDefaultProcessBuilder(pathTable, executable).Build();
+            var bypassedProcess = GetDefaultProcessBuilder(pathTable, executable)
+                .WithOptions(Process.Options.BypassFingerprintSalt)
+                .Build();
+            regularProcess.IndependentStaticFingerprint = FingerprintUtilities.CreateRandom();
+            bypassedProcess.IndependentStaticFingerprint = FingerprintUtilities.CreateRandom();
+            var configuration = new ConfigurationImpl();
+            var unsafeConfiguration = (UnsafeSandboxConfiguration)configuration.Sandbox.UnsafeSandboxConfiguration;
+
+            foreach (bool useStoredIndependentFingerprint in new[] { false, true })
+            {
+                ContentFingerprint fingerprintFor(Process process, SandboxKind kind, string userSalt)
+                {
+                    unsafeConfiguration.SandboxKind = kind;
+                    var salts = new ExtraFingerprintSalts(configuration, userSalt, null, null);
+                    PipFingerprinter fingerprinter = useStoredIndependentFingerprint
+                        ? new PipStaticFingerprinter(pathTable, extraFingerprintSalts: salts)
+                        : new PipContentFingerprinter(pathTable, GetContentHashLookup(executable), salts);
+                    return fingerprinter.ComputeWeakFingerprint(process);
+                }
+
+                var regularFingerprint = fingerprintFor(regularProcess, SandboxKind.Default, "user-salt");
+                Assert.NotEqual(regularFingerprint, fingerprintFor(regularProcess, SandboxKind.Default, "other-user-salt"));
+                Assert.Equal(regularFingerprint, fingerprintFor(regularProcess, SandboxKind.WinDetours, "user-salt"));
+                var regularUpgradeFingerprint = fingerprintFor(regularProcess, SandboxKind.WinDetours2, "user-salt");
+                Assert.NotEqual(regularFingerprint, regularUpgradeFingerprint);
+                Assert.NotEqual(regularUpgradeFingerprint, fingerprintFor(regularProcess, SandboxKind.WinDetours2, "other-user-salt"));
+
+                var bypassedFingerprint = fingerprintFor(bypassedProcess, SandboxKind.Default, "user-salt");
+                Assert.Equal(bypassedFingerprint, fingerprintFor(bypassedProcess, SandboxKind.Default, "other-user-salt"));
+                Assert.Equal(bypassedFingerprint, fingerprintFor(bypassedProcess, SandboxKind.WinDetours, "user-salt"));
+                var bypassedUpgradeFingerprint = fingerprintFor(bypassedProcess, SandboxKind.WinDetours2, "user-salt");
+                Assert.NotEqual(bypassedFingerprint, bypassedUpgradeFingerprint);
+                Assert.Equal(bypassedUpgradeFingerprint, fingerprintFor(bypassedProcess, SandboxKind.WinDetours2, "other-user-salt"));
+
+                var independentFingerprint = bypassedProcess.IndependentStaticFingerprint;
+                bypassedProcess.IndependentStaticFingerprint = FingerprintUtilities.CreateRandom();
+                var changedIndependentFingerprint = fingerprintFor(bypassedProcess, SandboxKind.Default, "user-salt");
+                if (useStoredIndependentFingerprint)
+                {
+                    Assert.NotEqual(bypassedFingerprint, changedIndependentFingerprint);
+                }
+                else
+                {
+                    Assert.Equal(bypassedFingerprint, changedIndependentFingerprint);
+                }
+
+                bypassedProcess.IndependentStaticFingerprint = independentFingerprint;
+            }
+        }
+
+        [Fact]
         public void TestChoose()
         {
             var chosen = new HashSet<string>(

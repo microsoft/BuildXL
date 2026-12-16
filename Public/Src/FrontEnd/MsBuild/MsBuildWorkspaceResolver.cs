@@ -820,7 +820,8 @@ namespace BuildXL.FrontEnd.MsBuild
                 buildParameters,
                 beforeLaunch: () => ConnectToServerPipeAndLogProgress(outputFileString),
                 useEBPFLinuxSandbox: Configuration.Sandbox.EnableEBPFLinuxSandbox,
-                ebpfRingBufferSizeMultiplier: Configuration.Sandbox.EBPFRingBufferSizeMultiplier);
+                ebpfRingBufferSizeMultiplier: Configuration.Sandbox.EBPFRingBufferSizeMultiplier,
+                sandboxKind: Configuration.Sandbox.UnsafeSandboxConfiguration.SandboxKind);
         }
 
         private void SerializeResponseFile(string responseFile, MSBuildGraphBuilderArguments arguments)

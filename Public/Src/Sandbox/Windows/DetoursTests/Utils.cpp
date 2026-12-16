@@ -19,6 +19,28 @@
 
 using namespace std;
 
+CreateFile3Function GetCreateFile3()
+{
+    HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
+    if (kernel32 == nullptr)
+    {
+        return nullptr;
+    }
+
+    return reinterpret_cast<CreateFile3Function>(reinterpret_cast<void*>(GetProcAddress(kernel32, "CreateFile3")));
+}
+
+DeleteFile2WFunction GetDeleteFile2W()
+{
+    HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
+    if (kernel32 == nullptr)
+    {
+        return nullptr;
+    }
+
+    return reinterpret_cast<DeleteFile2WFunction>(reinterpret_cast<void*>(GetProcAddress(kernel32, "DeleteFile2W")));
+}
+
 _NtCreateFile GetNtCreateFile()
 {
     return reinterpret_cast<_NtCreateFile>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandle(L"ntdll.dll"), "NtCreateFile")));

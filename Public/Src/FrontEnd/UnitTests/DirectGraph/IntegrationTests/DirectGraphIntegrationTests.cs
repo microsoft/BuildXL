@@ -38,6 +38,48 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
 
         protected override bool DisableDefaultSourceResolver => true;
 
+        [FactIfSupported(requiresWindowsBasedOperatingSystem: true)]
+        public void GraphConstructionUsesConfiguredDetours()
+        {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
+            string observingEmitter = Path.Combine(TestDeploymentDir, "tools", "DetoursGraphEmitter", "DetoursGraphEmitter.exe");
+            foreach (SandboxKind sandboxKind in new[] { SandboxKind.Default, SandboxKind.WinDetours2 })
+            {
+                string moduleName = $"Observed{sandboxKind}";
+                string graphFile = $"{moduleName}.json";
+                var config = Build()
+                    .Configuration($$"""
+                        config({
+                            resolvers: [{
+                                kind: "DirectGraph",
+                                moduleNames: [a`{{moduleName}}`],
+                                workingDirectory: d`.`,
+                                tool: f`{{observingEmitter}}`,
+                                arguments: ["{{graphFile}}"],
+                            }],
+                            mounts: [{ name: a`out`, path: p`out`, trackSourceFileChanges: true, isReadable: true, isWritable: true }],
+                        });
+                        """)
+                    .AddFile(graphFile, Graph(moduleName, moduleName))
+                    .PersistSpecsAndGetConfiguration();
+
+                var mutableConfig = (CommandLineConfiguration)config;
+                ((UnsafeSandboxConfiguration)mutableConfig.Sandbox.UnsafeSandboxConfiguration).SandboxKind = sandboxKind;
+                mutableConfig.Engine.Phase = EnginePhases.Execute;
+                mutableConfig.Sandbox.FileSystemMode = FileSystemMode.RealAndMinimalPipGraph;
+                mutableConfig.DisableInBoxSdkSourceResolver = true;
+
+                using var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TestOutputDirectory);
+                var result = CreateAndRunEngine(config, CreateAppDeployment(tempFiles), testRootDirectory: null, rememberAllChangedTrackedInputs: true, engine: out _);
+                Assert.True(result.IsSuccess);
+                Assert.Equal(moduleName, File.ReadAllText(Path.Combine(TestRoot, "out", $"{moduleName}.txt")));
+                AssertWarningEventLogged(global::BuildXL.Engine.DirectGraph.Tracing.LogEventId.GraphBuilderToolWarning);
+                string warning = EventListener.GetLogMessagesForEventId((int)global::BuildXL.Engine.DirectGraph.Tracing.LogEventId.GraphBuilderToolWarning).Last();
+                string expectedPayload = sandboxKind == SandboxKind.WinDetours2 ? "DetoursServices2.dll" : "DetoursServices.dll";
+                Assert.Contains($"payload={expectedPayload}", warning);
+            }
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]

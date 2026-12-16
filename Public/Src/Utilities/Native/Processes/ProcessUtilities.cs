@@ -170,8 +170,22 @@ namespace BuildXL.Native.Processes
             => s_nativeMethods.AssignProcessToJobObject(hJob, hProcess);
 
         /// <nodoc />
-        public static IProcessInjector CreateProcessInjector(Guid payloadGuid, SafeHandle remoteInjectorPipe, SafeHandle reportPipe, string dllX86, string dllX64, ArraySegment<byte> payload)
-            => s_nativeMethods.CreateProcessInjector(payloadGuid, remoteInjectorPipe, reportPipe, dllX86, dllX64, payload);
+        public static IProcessInjector CreateProcessInjector(
+            Guid payloadGuid,
+            SafeHandle remoteInjectorPipe,
+            SafeHandle reportPipe,
+            string dllX86,
+            string dllX64,
+            string dllArm64,
+            ArraySegment<byte> payload)
+            => s_nativeMethods.CreateProcessInjector(
+                payloadGuid,
+                remoteInjectorPipe,
+                reportPipe,
+                dllX86,
+                dllX64,
+                dllArm64,
+                payload);
 
         /// <summary>
         /// Serialize an environment variable dictionary to the form expected by CreateProcess.
@@ -235,6 +249,12 @@ namespace BuildXL.Native.Processes
         /// <nodoc />
         public static bool ApplyDriveMappings(PathMapping[] mappings)
             => s_nativeMethods.ApplyDriveMappings(mappings);
+
+        /// <summary>
+        /// Applies drive mappings to the current process and to the Detours injector that <paramref name="sandboxKind"/> selects.
+        /// </summary>
+        public static bool ApplyDriveMappings(PathMapping[] mappings, SandboxKind sandboxKind)
+            => s_nativeMethods.ApplyDriveMappings(mappings, sandboxKind);
 
         /// <summary>
         /// Creates or opens a job object.

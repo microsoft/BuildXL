@@ -121,6 +121,7 @@ namespace BuildXL.FrontEnd.Utilities
             string workingDirectory,
             string description,
             BuildParameters.IBuildParameters buildParameters,
+            SandboxKind sandboxKind,
             Action beforeLaunch = null,   // Invoked right before the process starts
             Action onResult = null,      // Action to be taken after getting a successful result
             bool useEBPFLinuxSandbox = false,
@@ -165,6 +166,7 @@ namespace BuildXL.FrontEnd.Utilities
                     PipSemiStableHash = fileAccessManifest.PipId,
                     PipDescription = description,
                     EnvironmentVariables = buildParameters,
+                    SandboxKind = sandboxKind,
                 };
 
             // We don't expect many failures (none for the typical case). A concurrent bag should be fine.

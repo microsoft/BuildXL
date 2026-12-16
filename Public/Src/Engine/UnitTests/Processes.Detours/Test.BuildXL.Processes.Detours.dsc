@@ -12,7 +12,6 @@ const SubstitutePlugin86 = Processes.TestPrograms.SubstituteProcessExecutionPlug
 
 namespace Processes.Detours {
     function test(platform: string) : BuildXLSdk.TestResult {
-        const detours = platform === "x64" ? DetoursTest64 : DetoursTest86;
         const assemblyName = "Test.BuildXL.Processes.Detours";
 
         return BuildXLSdk.test({
@@ -22,6 +21,8 @@ namespace Processes.Detours {
                 unsafeTestRunArguments: {
                     runWithUntrackedDependencies: !BuildXLSdk.Flags.IsEBPFSandboxForTestsEnabled,
                 },
+                // Applying a root mapping permanently changes the test host's device map.
+                parallelGroups: ["RootMapDeviceMapTest", "RootMapSeedingTest"],
             },
             // Use XUnit because the unit tests create junction and directory symlinks. 
             // QTest runs Robocopy on the temporary directory where the tests create those junctions and directory symlinks.
@@ -30,6 +31,8 @@ namespace Processes.Detours {
             assemblyName: assemblyName,
             sources: globR(d`.`, "*.cs"),
             references: [
+                importFrom("BuildXL.Cache.ContentStore").Hashing.dll,
+                importFrom("BuildXL.Engine.ProcessesTestBase").ProcessesTestBase.dll,
                 importFrom("BuildXL.Engine").ProcessPipExecutor.dll,
                 importFrom("BuildXL.Engine").Processes.dll,
                 importFrom("BuildXL.Engine").Processes.External.dll,
@@ -39,17 +42,26 @@ namespace Processes.Detours {
                 importFrom("BuildXL.Utilities").Storage.dll,
                 importFrom("BuildXL.Utilities").Configuration.dll,
                 importFrom("BuildXL.Utilities").Utilities.Core.dll,
+                importFrom("BuildXL.Utilities.UnitTests").TestProcess.exe,
                 importFrom("BuildXL.Utilities.UnitTests").Storage.dll,
                 Processes.test_BuildXL_Processes_dll,
+                importFrom("System.Reflection.Metadata").pkg,
             ],
             runtimeContent: [
                 TestSubstituteProcessExecutionShim.exe,
                 ...addIfLazy(qualifier.targetRuntime === "win-x64", () => [
                     {
-                        subfolder: a`${platform}`,
+                        subfolder: a`x64`,
                         contents: [
-                            detours.inputFile,
-                            detours.exe.binaryFile
+                            DetoursTest64.inputFile,
+                            DetoursTest64.exe.binaryFile
+                        ]
+                    },
+                    {
+                        subfolder: a`x86`,
+                        contents: [
+                            DetoursTest86.inputFile,
+                            DetoursTest86.exe.binaryFile
                         ]
                     },
                     {
@@ -61,10 +73,26 @@ namespace Processes.Detours {
                         contents: [ SubstitutePlugin86.dll.binaryFile ]
                     }
                 ]),
+                ...addIfLazy(
+                    Context.getCurrentHost().os === "win"
+                        && qualifier.targetRuntime === "win-x64"
+                        && platform === "x64",
+                    () => [
+                        {
+                            subfolder: a`ARM64`,
+                            contents: [
+                                importFrom("BuildXL.Sandbox.Windows.Arm64DetoursTests")
+                                    .withQualifier({platform: "arm64"})
+                                    .buildExecutable().binaryFile,
+                            ],
+                        },
+                    ]),
             ],
-            defineConstants: platform === "x64"
-                ? ["TEST_PLATFORM_X64"]
-                : ["TEST_PLATFORM_X86"]
+            defineConstants: [
+                platform === "x64"
+                    ? "TEST_PLATFORM_X64"
+                    : "TEST_PLATFORM_X86",
+            ]
         });
     }
 

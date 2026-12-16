@@ -553,11 +553,103 @@ typedef struct ManifestDllBlock_t
     typedef CHAR        DllStringType; // $Note(bxl-team): cannot be WCHAR because IMAGE_EXPORT_DIRECTORY used by detours only supports ASCII
     typedef const DllStringType *PCDllStringType;
 
+    static constexpr OffsetType X86X64PathCount = 2U;
+    static constexpr OffsetType X86X64Arm64PathCount = 3U;
+    static constexpr size_t DllX86Index = 0U;
+    static constexpr size_t DllX64Index = 1U;
+    static constexpr size_t DllArm64Index = 2U;
+
     OffsetType          StringBlockSize;
     OffsetType          StringCount;
     OffsetType          DllOffsets[ANYSIZE_ARRAY];
     //The strings follow the table of offsets
     //DllStringType       StringBlock[ANYSIZE_ARRAY];
+
+    static constexpr size_t GetMinimumSize() noexcept
+    {
+#ifdef _DEBUG
+        return sizeof(OffsetType) * 2U + sizeof(TagType);
+#else
+        return sizeof(OffsetType) * 2U;
+#endif
+    }
+
+    /// Validates the DLL block produced by managed FileAccessManifest.WriteDllBlock: a string count,
+    /// offset table and four-byte-padded strings holding the x86/x64[/ARM64] Detours DLL paths.
+    /// Rejects truncated or malformed payloads before callers read the paths; terminator scans stay within validated bounds.
+    /// The caller must guarantee GetMinimumSize() bytes are readable: StringCount is read before the size check.
+    /// Returns nullptr on success, otherwise an error describing why the block cannot be consumed.
+    const char* CheckValid(size_t availableSize) const noexcept
+    {
+        const char* tagError = CheckValid();
+        if (tagError != nullptr)
+        {
+            return tagError;
+        }
+
+        if (StringCount != X86X64PathCount
+            && StringCount != X86X64Arm64PathCount)
+        {
+            return "ManifestDllBlock must contain two or three strings.";
+        }
+
+        const size_t headerSize = GetMinimumSize() + sizeof(OffsetType) * StringCount;
+        if (availableSize < headerSize || StringBlockSize > availableSize - headerSize)
+        {
+            return "ManifestDllBlock exceeds the available payload.";
+        }
+
+        // The low two bits (0x3) must be clear: FileAccessManifest.WriteDllBlock serializes four-byte-padded strings.
+        if (StringBlockSize == 0U || (StringBlockSize & 0x3U) != 0U)
+        {
+            return "ManifestDllBlock string data must be nonempty and four-byte aligned.";
+        }
+
+        for (size_t index = 0; index < StringCount; ++index)
+        {
+            const OffsetType offset = DllOffsets[index];
+            if (offset >= StringBlockSize || (offset & 0x3U) != 0U)
+            {
+                return "ManifestDllBlock contains an invalid string offset.";
+            }
+
+            if ((index == 0U && offset != 0U)
+                || (index > 0U && offset <= DllOffsets[index - 1U]))
+            {
+                return "ManifestDllBlock string offsets are not strictly increasing.";
+            }
+        }
+
+        PCDllStringType stringBlock = reinterpret_cast<PCDllStringType>(DllOffsets + StringCount);
+        if (stringBlock == nullptr)
+        {
+            return "ManifestDllBlock string data is missing.";
+        }
+
+        for (size_t index = 0; index < StringCount; ++index)
+        {
+            const size_t end = index + 1U < StringCount
+                ? DllOffsets[index + 1U]
+                : StringBlockSize;
+            bool isNullTerminated = false;
+
+            for (size_t position = DllOffsets[index]; position < end; ++position)
+            {
+                if (stringBlock[position] == '\0')
+                {
+                    isNullTerminated = true;
+                    break;
+                }
+            }
+
+            if (!isNullTerminated)
+            {
+                return "ManifestDllBlock contains a string without a terminator.";
+            }
+        }
+
+        return nullptr;
+    }
 
     /// GetDllString
     ///
@@ -579,13 +671,8 @@ typedef struct ManifestDllBlock_t
     /// size of the StringBlock (in StringBlockSize).
     size_t GetSize() const noexcept
     {
-        size_t size = 0;
-
-#ifdef _DEBUG
-        size += sizeof(TagType);
-#endif
-        // Two count values + variable number of offsets
-        size += sizeof(OffsetType) * (2U + StringCount);
+        size_t size = GetMinimumSize();
+        size += sizeof(OffsetType) * StringCount;
         size += StringBlockSize;
 
         return size;

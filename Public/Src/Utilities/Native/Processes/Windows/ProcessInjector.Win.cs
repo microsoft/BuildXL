@@ -1,24 +1,63 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+#if !FEATURE_SAFE_PROCESS_HANDLE
+using SafeProcessHandle = BuildXL.Interop.Windows.SafeProcessHandle;
+#endif
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+using BuildXL.Utilities.Core;
+using Microsoft.Win32.SafeHandles;
 using static BuildXL.Native.Processes.Windows.ProcessUtilitiesWin;
 
 namespace BuildXL.Native.Processes.Windows
 {
     /// <nodoc />
-    public sealed class ProcessInjectorWin : IProcessInjector, IDisposable
+    public sealed class ProcessInjectorWin : IDetouredProcessInjector, IDisposable
     {
         [SuppressMessage("Microsoft.Reliability", "CA2006:UseSafeHandleToEncapsulateNativeResources")]
         private IntPtr m_injector;
 
+        private readonly IDetouredProcessNativeMethods m_nativeMethods;
+
         /// <nodoc />
         public ProcessInjectorWin(
             Guid payloadGuid,
-            SafeHandle remoteInjectorPipe, SafeHandle reportPipe, string dllX86, string dllX64, ArraySegment<byte> payload)
+            SafeHandle remoteInjectorPipe,
+            SafeHandle reportPipe,
+            string dllX86,
+            string dllX64,
+            string dllArm64,
+            ArraySegment<byte> payload)
+            : this(DetouredProcessNativeMethods.WinDetours, payloadGuid, remoteInjectorPipe, reportPipe, dllX86, dllX64, dllArm64, payload)
         {
+        }
+
+        internal ProcessInjectorWin(
+            SandboxKind sandboxKind,
+            Guid payloadGuid,
+            SafeHandle remoteInjectorPipe,
+            SafeHandle reportPipe,
+            string dllX86,
+            string dllX64,
+            string dllArm64,
+            ArraySegment<byte> payload)
+            : this(DetouredProcessNativeMethods.GetForSandboxKind(sandboxKind), payloadGuid, remoteInjectorPipe, reportPipe, dllX86, dllX64, dllArm64, payload)
+        {
+        }
+
+        internal ProcessInjectorWin(
+            IDetouredProcessNativeMethods nativeMethods,
+            Guid payloadGuid,
+            SafeHandle remoteInjectorPipe,
+            SafeHandle reportPipe,
+            string dllX86,
+            string dllX64,
+            string dllArm64,
+            ArraySegment<byte> payload)
+        {
+            m_nativeMethods = nativeMethods ?? throw new ArgumentNullException(nameof(nativeMethods));
             var payloadPtr = IntPtr.Zero;
             var payloadHandle = default(GCHandle);
             var payloadSize = 0;
@@ -30,12 +69,25 @@ namespace BuildXL.Native.Processes.Windows
                 payloadSize = payload.Count;
             }
 
-            Assert64Process();
-            m_injector = DetouredProcessInjector_Create64(ref payloadGuid, remoteInjectorPipe, reportPipe, dllX86, dllX64, payloadSize, payloadPtr);
-
-            if (payloadHandle.IsAllocated)
+            try
             {
-                payloadHandle.Free();
+                Assert64Process();
+                m_injector = m_nativeMethods.CreateInjector(
+                    ref payloadGuid,
+                    remoteInjectorPipe,
+                    reportPipe,
+                    dllX86,
+                    dllX64,
+                    dllArm64,
+                    payloadSize,
+                    payloadPtr);
+            }
+            finally
+            {
+                if (payloadHandle.IsAllocated)
+                {
+                    payloadHandle.Free();
+                }
             }
         }
 
@@ -49,7 +101,39 @@ namespace BuildXL.Native.Processes.Windows
         public uint Inject(uint processId, bool inheritedHandles)
         {
             Assert64Process();
-            return DetouredProcessInjector_Inject64(m_injector, processId, inheritedHandles);
+            return m_nativeMethods.Inject(m_injector, processId, inheritedHandles);
+        }
+
+        /// <inheritdoc />
+        CreateDetouredProcessStatus IDetouredProcessInjector.CreateDetouredProcess(
+            string lpcwCommandLine,
+            int dwCreationFlags,
+            IntPtr lpEnvironment,
+            string lpcwWorkingDirectory,
+            SafeHandle hStdInput,
+            SafeHandle hStdOutput,
+            SafeHandle hStdError,
+            SafeHandle hJob,
+            out SafeProcessHandle phProcess,
+            out SafeThreadHandle phThread,
+            out int pdwProcessId,
+            out int errorCode)
+        {
+            Assert64Process();
+            return m_nativeMethods.CreateDetouredProcess(
+                lpcwCommandLine,
+                dwCreationFlags,
+                lpEnvironment,
+                lpcwWorkingDirectory,
+                hStdInput,
+                hStdOutput,
+                hStdError,
+                hJob,
+                m_injector,
+                out phProcess,
+                out phThread,
+                out pdwProcessId,
+                out errorCode);
         }
 
         /// <nodoc />
@@ -65,7 +149,7 @@ namespace BuildXL.Native.Processes.Windows
             if (!IsDisposed)
             {
                 Assert64Process();
-                DetouredProcessInjector_Destroy64(m_injector);
+                m_nativeMethods.Destroy(m_injector);
 
                 m_injector = IntPtr.Zero;
             }
@@ -76,34 +160,5 @@ namespace BuildXL.Native.Processes.Windows
         {
             InternalDispose();
         }
-
-
-        [SuppressMessage("Microsoft.Globalization", "CA2101:SpecifyMarshalingForPInvokeStringArguments")]
-        [DllImport(ExternDll.BuildXLNatives64, EntryPoint = "DetouredProcessInjector_Create", SetLastError = true)]
-        private static extern IntPtr DetouredProcessInjector_Create64(
-            ref Guid payloadGuid,
-            SafeHandle remoteInterjectorPipe,
-            SafeHandle reportPipe,
-            [MarshalAs(UnmanagedType.LPStr)]
-            string dllX86,
-            [MarshalAs(UnmanagedType.LPStr)]
-            string dllX64,
-            [MarshalAs(UnmanagedType.U4)]
-            int payloadSize,
-            IntPtr payload);
-
-        [DllImport(ExternDll.BuildXLNatives64, EntryPoint = "DetouredProcessInjector_Destroy", SetLastError = true)]
-        private static extern void DetouredProcessInjector_Destroy64(
-            IntPtr injector);
-
-        [DllImport(ExternDll.BuildXLNatives64, EntryPoint = "DetouredProcessInjector_Inject", CharSet = CharSet.Ansi, SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.U4)]
-        private static extern uint DetouredProcessInjector_Inject64(
-            IntPtr injector,
-            [MarshalAs(UnmanagedType.U4)]
-            uint processId,
-            [MarshalAs(UnmanagedType.Bool)]
-            bool inheritedHandles);
     }
 }
-

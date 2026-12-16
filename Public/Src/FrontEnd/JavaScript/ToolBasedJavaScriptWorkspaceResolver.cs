@@ -442,7 +442,8 @@ namespace BuildXL.FrontEnd.JavaScript
                buildParameters,
                useEBPFLinuxSandbox: Configuration.Sandbox.EnableEBPFLinuxSandbox,
                ebpfRingBufferSizeMultiplier: ebpfRingBufferSizeMultiplier,
-               enableLogging: ResolverSettings.EnableProjectGraphVerboseLogging ?? false
+               enableLogging: ResolverSettings.EnableProjectGraphVerboseLogging ?? false,
+               sandboxKind: Configuration.Sandbox.UnsafeSandboxConfiguration.SandboxKind
                );
                
             pipSemiStableHash = manifest.PipId;

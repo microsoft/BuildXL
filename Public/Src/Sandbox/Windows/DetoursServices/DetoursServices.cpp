@@ -28,6 +28,7 @@
 #include "StringOperations.h"
 #include "HandleOverlay.h"
 #include "DetouredProcessInjector.h"
+#include "ProcessInjectionDiagnostics.h"
 #include "SendReport.h"
 #include <Psapi.h>
 #include <atomic>
@@ -244,9 +245,6 @@ HANDLE g_reportFileHandle;
 
 bool g_BreakOnAccessDenied;
 
-LPCSTR g_lpDllNameX86;
-LPCSTR g_lpDllNameX64;
-
 DetouredProcessInjector* g_pDetouredProcessInjector = nullptr;
 
 HANDLE g_hPrivateHeap = nullptr;
@@ -285,6 +283,9 @@ CreateProcessA_t Real_CreateProcessA;
 CreateProcessAsUserW_t Real_CreateProcessAsUserW;
 CreateProcessAsUserA_t Real_CreateProcessAsUserA;
 CreateFileW_t Real_CreateFileW;
+#if BUILDXL_DETOURS_HOOK_KERNELBASE_CREATEFILEW
+CreateFileW_t Real_KernelBaseCreateFileW;
+#endif
 
 RtlFreeHeap_t Real_RtlFreeHeap;
 RtlAllocateHeap_t Real_RtlAllocateHeap;
@@ -627,7 +628,10 @@ InternalCreateDetouredProcess(
         // Do not retry process injection on the same process handle on failure. This is because the target process may
         // have been updated with the Detours dll. Trying to inject the same process again will result in ERROR_INVALID_OPERATION.
         // Instead of retrying process injection, retry the process creation as a whole.
-        error = pInjector->InjectProcess(lpProcessInformation->hProcess, fullInheritHandles);
+        error = pInjector->InjectProcess(
+            lpProcessInformation->hProcess,
+            lpProcessInformation->dwProcessId,
+            fullInheritHandles);
         fProcDetoured = error == ERROR_SUCCESS;
     }
 
@@ -1011,6 +1015,8 @@ static int __cdecl CrtDebugHook(int nReportType, wchar_t* szMsg, int* pnRet) {
 
 #ifdef DETOURS_SERVICES_NATIVES_LIBRARY
 
+static bool g_processDataReportingInitialized = false;
+
 // Flipped to true when DllProcessAttach has completed for the Detouring case.
 std::atomic<bool> g_isAttached{ false };
 
@@ -1018,7 +1024,12 @@ static bool DllProcessDetach()
 {
     g_isAttached.store(false, std::memory_order_release);
 
-    if (ShouldLogProcessData())
+    ReleaseProcessInjectionDiagnostics(
+        BuildXLDetourTraceRelease,
+        BuildXLDetourTraceMessage,
+        DebuggerOutputDebugString);
+
+    if (g_processDataReportingInitialized && ShouldLogProcessData())
     {
         FILETIME creationTime;
         FILETIME exitTime;
@@ -1107,6 +1118,11 @@ static bool DllProcessDetach()
         delete g_pDetouredProcessInjector;
     }
 
+    ReleaseProcessInjectionDiagnostics(
+        BuildXLDetourTraceRelease,
+        BuildXLDetourTraceMessage,
+        DebuggerOutputDebugString);
+
     if (g_hPrivateHeap != nullptr)
     {
         HeapDestroy(g_hPrivateHeap);
@@ -1150,6 +1166,31 @@ then the process cannot execute with the desired behavior (of enforcing file acc
 */
 #ifdef DETOURS_SERVICES_NATIVES_LIBRARY
 
+#if BUILDXL_DETOURS_HOOK_KERNELBASE_CREATEFILEW
+static bool InitializeKernelBaseCreateFileW()
+{
+    const HMODULE kernelBase = GetModuleHandleW(L"KernelBase.dll");
+    if (kernelBase == nullptr)
+    {
+        Dbg(L"Failed to find KernelBase.dll for CreateFileW interception.");
+        return false;
+    }
+
+    // GetProcAddress is untyped; the export has the CreateFileW signature.
+#pragma warning(push)
+#pragma warning(disable : 4191)
+    Real_KernelBaseCreateFileW = reinterpret_cast<CreateFileW_t>(GetProcAddress(kernelBase, "CreateFileW"));
+#pragma warning(pop)
+    if (Real_KernelBaseCreateFileW == nullptr)
+    {
+        Dbg(L"Failed to find KernelBase!CreateFileW for interception.");
+        return false;
+    }
+
+    return true;
+}
+#endif
+
 static bool DllProcessAttach()
 {
 #if MEASURE_DETOURED_NT_CLOSE_IMPACT
@@ -1189,6 +1230,7 @@ static bool DllProcessAttach()
     if (ShouldLogProcessData())
     {
         RetrieveParentProcessId();
+        g_processDataReportingInitialized = true;
     }
 
     g_invariantLocale = _wcreate_locale(LC_CTYPE, L"");
@@ -1208,14 +1250,17 @@ static bool DllProcessAttach()
             std::to_wstring(DetouredProcessInjector::HandleToUint64(g_reportFileHandle)).c_str());
     }
 
-#define ATTACH(Name) \
-    Real_##Name = ::Name; \
+#define ATTACH_POINTER(Name) \
     error = DetourAttach((PVOID*)&Real_##Name, Detoured_##Name); \
     if (error != ERROR_SUCCESS) { \
         Dbg(L"Failed to attach to function: " L#Name); \
         failed = true; \
     }
-    // end #define ATTACH
+    // end #define ATTACH_POINTER
+
+#define ATTACH(Name) \
+    Real_##Name = ::Name; \
+    ATTACH_POINTER(Name)
 
     bool failed = false;
 
@@ -1237,6 +1282,18 @@ static bool DllProcessAttach()
 
         if (GetProcessKind() != SpecialProcessKind::WinDbg) {
             ATTACH(CreateFileW);
+#if BUILDXL_DETOURS_HOOK_KERNELBASE_CREATEFILEW
+            // System CRT API sets can bypass the kernel32 forwarding entry.
+            if (!InitializeKernelBaseCreateFileW())
+            {
+                failed = true;
+            }
+            else if (DetourCodeFromPointer((PVOID)Real_KernelBaseCreateFileW, nullptr)
+                != DetourCodeFromPointer((PVOID)::CreateFileW, nullptr))
+            {
+                ATTACH_POINTER(KernelBaseCreateFileW);
+            }
+#endif
             ATTACH(CreateFileA);
 
             ATTACH(GetVolumePathNameW);
@@ -1354,6 +1411,7 @@ static bool DllProcessAttach()
     }
 
 #undef ATTACH
+#undef ATTACH_POINTER
 
     g_isAttached.store(true, std::memory_order_release);
 

@@ -529,6 +529,16 @@ namespace BuildXL.Scheduler.Tracing
         /// </summary>
         public bool DynamicGraphMode;
 
+        /// <summary>
+        /// The configured sandbox kind used to reconstruct fingerprint salts.
+        /// </summary>
+        public SandboxKind SandboxKind;
+
+        /// <summary>
+        /// The producing host architecture for WinDetours2 pip fingerprints.
+        /// </summary>
+        public HostCpuArchitecture HostCpuArchitecture;
+
         /// <inheritdoc />
         public ExecutionLogEventMetadata<BuildSessionConfigurationEventData> Metadata => ExecutionLogMetadata.BuildSessionConfiguration;
 
@@ -569,6 +579,8 @@ namespace BuildXL.Scheduler.Tracing
             TreatStatAsProbe = salts.TreatStatAsProbe;
             ExperimentalSharedOpaqueTracking = salts.ExperimentalSharedOpaqueTracking;
             DynamicGraphMode = salts.DynamicGraphMode;
+            SandboxKind = salts.SandboxKind;
+            HostCpuArchitecture = salts.HostCpuArchitecture;
         }
 
         /// <summary>
@@ -610,7 +622,9 @@ namespace BuildXL.Scheduler.Tracing
                        linuxFingerprintingVersion: LinuxFingerprintingVersion,
                        treatStatAsProbe: TreatStatAsProbe,
                        experimentalSharedOpaqueTracking: ExperimentalSharedOpaqueTracking,
-                       dynamicGraphMode: DynamicGraphMode
+                       dynamicGraphMode: DynamicGraphMode,
+                       sandboxKind: SandboxKind,
+                       hostCpuArchitecture: HostCpuArchitecture
                    )
                    {
                        // Constructor appends EngineEnvironmentSettings.FingerprintSalt
@@ -655,6 +669,11 @@ namespace BuildXL.Scheduler.Tracing
             writer.Write(TreatStatAsProbe);
             writer.Write(ExperimentalSharedOpaqueTracking);
             writer.Write(DynamicGraphMode);
+            writer.Write((byte)SandboxKind);
+            if (SandboxKind == SandboxKind.WinDetours2)
+            {
+                writer.Write((byte)HostCpuArchitecture);
+            }
         }
 
         /// <inheritdoc />
@@ -692,6 +711,8 @@ namespace BuildXL.Scheduler.Tracing
             TreatStatAsProbe = reader.ReadBoolean();
             ExperimentalSharedOpaqueTracking = reader.ReadBoolean();
             DynamicGraphMode = reader.ReadBoolean();
+            SandboxKind = (SandboxKind)reader.ReadByte();
+            HostCpuArchitecture = SandboxKind == SandboxKind.WinDetours2 ? (HostCpuArchitecture)reader.ReadByte() : default;
         }
     }
 

@@ -5,6 +5,7 @@
 
 int CallCreateNamedPipeTest();
 int CallCreatePipeTest();
+int CallReopenPipeAfterFileHandleReuse();
 int CallDirectoryEnumerationTest();
 int CallDeleteFileTest();
 int CallDeleteFileStdRemoveTest();

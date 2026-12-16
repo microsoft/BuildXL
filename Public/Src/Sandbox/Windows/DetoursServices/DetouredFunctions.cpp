@@ -3197,8 +3197,8 @@ static bool TryGetUsn(
 // If we are not attached this is not App use of RAM but the OS proess startup side of the world.
 extern std::atomic<bool> g_isAttached;
 
-IMPLEMENTED(Detoured_CreateFileW)
-HANDLE WINAPI Detoured_CreateFileW(
+static HANDLE CreateFileWImpl(
+    _In_     CreateFileW_t         createFileW,
     _In_     LPCWSTR               lpFileName,
     _In_     DWORD                 dwDesiredAccess,
     _In_     DWORD                 dwShareMode,
@@ -3213,7 +3213,7 @@ HANDLE WINAPI Detoured_CreateFileW(
     // Is it a real file access. Some code in Windows (urlmon.dll) inspects reparse points when mapping a path to a particular security "Zone".
     if (scope.Detoured_IsDisabled() || IsNullOrEmptyW(lpFileName) || IsSpecialDeviceName(lpFileName))
     {
-        return Real_CreateFileW(
+        return createFileW(
             lpFileName,
             dwDesiredAccess,
             dwShareMode,
@@ -3256,7 +3256,7 @@ HANDLE WINAPI Detoured_CreateFileW(
         if (ForceReadOnlyForRequestedReadWrite() && accessCheck.Result != ResultAction::Allow)
         {
             // If ForceReadOnlyForRequestedReadWrite() is true, then we allow read for requested read-write access so long as the tool is allowed to read.
-            // In such a case, we change the desired access to read only (see the call to Real_CreateFileW below).
+            // In such a case, we change the desired access to read only (see the call to createFileW below).
             // As a consequence, the tool can fail if it indeed wants to write to the file.
             if (WantsReadAccess(dwDesiredAccess) && policyResult.AllowRead())
             {
@@ -3319,7 +3319,7 @@ HANDLE WINAPI Detoured_CreateFileW(
         }
     }
 
-    HANDLE handle = Real_CreateFileW(
+    HANDLE handle = createFileW(
         lpFileName,
         desiredAccess,
         sharedAccess,
@@ -3484,6 +3484,27 @@ HANDLE WINAPI Detoured_CreateFileW(
     return handle;
 }
 
+IMPLEMENTED(Detoured_CreateFileW)
+HANDLE WINAPI Detoured_CreateFileW(
+    _In_     LPCWSTR               lpFileName,
+    _In_     DWORD                 dwDesiredAccess,
+    _In_     DWORD                 dwShareMode,
+    _In_opt_ LPSECURITY_ATTRIBUTES lpSecurityAttributes,
+    _In_     DWORD                 dwCreationDisposition,
+    _In_     DWORD                 dwFlagsAndAttributes,
+    _In_opt_ HANDLE                hTemplateFile)
+{
+    return CreateFileWImpl(
+        Real_CreateFileW,
+        lpFileName,
+        dwDesiredAccess,
+        dwShareMode,
+        lpSecurityAttributes,
+        dwCreationDisposition,
+        dwFlagsAndAttributes,
+        hTemplateFile);
+}
+
 IMPLEMENTED(Detoured_CloseHandle)
 BOOL WINAPI Detoured_CloseHandle(_In_ HANDLE handle)
 {
@@ -3500,6 +3521,29 @@ BOOL WINAPI Detoured_CloseHandle(_In_ HANDLE handle)
 
     return Real_CloseHandle(handle);
 }
+
+#if BUILDXL_DETOURS_HOOK_KERNELBASE_CREATEFILEW
+IMPLEMENTED(Detoured_KernelBaseCreateFileW)
+HANDLE WINAPI Detoured_KernelBaseCreateFileW(
+    _In_     LPCWSTR               lpFileName,
+    _In_     DWORD                 dwDesiredAccess,
+    _In_     DWORD                 dwShareMode,
+    _In_opt_ LPSECURITY_ATTRIBUTES lpSecurityAttributes,
+    _In_     DWORD                 dwCreationDisposition,
+    _In_     DWORD                 dwFlagsAndAttributes,
+    _In_opt_ HANDLE                hTemplateFile)
+{
+    return CreateFileWImpl(
+        Real_KernelBaseCreateFileW,
+        lpFileName,
+        dwDesiredAccess,
+        dwShareMode,
+        lpSecurityAttributes,
+        dwCreationDisposition,
+        dwFlagsAndAttributes,
+        hTemplateFile);
+}
+#endif
 
 IMPLEMENTED(Detoured_CreateFileA)
 HANDLE WINAPI Detoured_CreateFileA(
@@ -6601,6 +6645,17 @@ static bool PathFromObjectAttributes(POBJECT_ATTRIBUTES objectAttributes, ULONG 
         {
             return false;
         }
+
+#if defined(BUILDXL_DETOURS_PINNED_PUBLIC)
+        // A missed close can leave a disk overlay on a handle now owned by a pipe.
+        const DWORD lastError = GetLastError();
+        const DWORD rootType = GetFileType(objectAttributes->RootDirectory);
+        SetLastError(lastError);
+        if (rootType == FILE_TYPE_PIPE)
+        {
+            return false;
+        }
+#endif
     }
 
     // Convert the ObjectName (buffer with a size) to be null-terminated.

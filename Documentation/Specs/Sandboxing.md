@@ -11,6 +11,8 @@ Glossary for some of the unfamiliar words you'll see in the code.
 ## Windows Sandboxing
 For Windows sandboxing we utilize a much more refined and battle-tested version of the [Detours](https://github.com/Microsoft/Detours) codebase, forked a couple of years ago. Detours allows starting a process suspended and then hooking any desired set of Win32 APIs to provide callbacks into custom code, which can implement patterns like counting calls, tracking filesystem calls for accesses, redirecting filesystem paths, blocking access to paths, tracking registry usage, and so on.
 
+BuildXL is moving to the latest version of Microsoft Detours to support monitoring ARM64 and ARM64EC child processes. See the [Windows ARM-aware Detours runtime design](WindowsArm64Detours.md). This mode is currently opt-in with `/sandboxKind:WinDetours2` and is expected to become the default once it is more thoroughly tested.
+
 Most of the core Detours file names from that repo appear in the Windows sandboxing codebase, but with numerous notes about changes made versus the original. We add a DetoursServices wrapper that implements many important layered enhancements atop the base Detours framework, including detouring a large number of Win32 APIs related to filesystem I/O, adding the ability to block accesses to paths, and reporting out directory enumerations, file probes (checking for file presence), file opens and closes, data reads, and data writes. We also properly handle transitions across 32-bit <-> 64-bit process boundaries.
 
 The blocking capabilities are utilized by the BuildXL sandbox code to block access to disallowed paths, e.g. paths that are known to have been created by other pips that have not been declared as dependencies in the pip dependency graph.

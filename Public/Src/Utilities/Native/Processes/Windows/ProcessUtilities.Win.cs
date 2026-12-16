@@ -11,6 +11,7 @@ using ProcessPtr = System.IntPtr;
 #endif
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.ContractsLight;
 using System.Linq;
@@ -30,6 +31,10 @@ namespace BuildXL.Native.Processes.Windows
     /// </summary>
     public unsafe partial class ProcessUtilitiesWin : IProcessUtilities
     {
+        private const ushort ImageFileMachineI386 = 0x014c; // winnt.h IMAGE_FILE_MACHINE_I386
+        private const ushort ImageFileMachineAmd64 = 0x8664; // winnt.h IMAGE_FILE_MACHINE_AMD64
+        private const ushort ImageFileMachineArm64 = 0xAA64; // winnt.h IMAGE_FILE_MACHINE_ARM64
+
         /// <inheritdoc />
         public int NormalizeAndHashPath(string path, out byte[] normalizedPathBytes)
         {
@@ -115,6 +120,32 @@ namespace BuildXL.Native.Processes.Windows
         public IntPtr GetCurrentProcess()
             => ExternGetCurrentProcess();
 
+        /// <summary>Returns the Windows host architecture, even when the calling process is emulated.</summary>
+        public static Architecture GetNativeOSArchitecture()
+        {
+            ushort nativeMachine;
+            try
+            {
+                if (!ExternIsWow64Process2(ExternGetCurrentProcess(), out _, out nativeMachine))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "IsWow64Process2");
+                }
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // Windows versions predating this export do not support ARM64 emulation of x86/x64 apps.
+                return Environment.Is64BitOperatingSystem ? Architecture.X64 : Architecture.X86;
+            }
+
+            return nativeMachine switch
+            {
+                ImageFileMachineI386 => Architecture.X86,
+                ImageFileMachineAmd64 => Architecture.X64,
+                ImageFileMachineArm64 => Architecture.Arm64,
+                _ => throw new PlatformNotSupportedException($"Unsupported Windows native machine 0x{nativeMachine:X4}."),
+            };
+        }
+
         /// <inheritdoc />
         [SuppressMessage("Microsoft.Reliability", "CA2001:AvoidCallingProblematicMethods")]
         public bool IsWow64Process(SafeProcessHandle? process)
@@ -148,8 +179,22 @@ namespace BuildXL.Native.Processes.Windows
             => ExternAssignProcessToJobObject(hJob, hProcess);
 
         /// <inheritdoc />
-        public IProcessInjector CreateProcessInjector(Guid payloadGuid, SafeHandle remoteInjectorPipe, SafeHandle reportPipe, string dllX86, string dllX64, ArraySegment<byte> payload)
-            => new ProcessInjectorWin(payloadGuid, remoteInjectorPipe, reportPipe, dllX86, dllX64, payload);
+        public IProcessInjector CreateProcessInjector(
+            Guid payloadGuid,
+            SafeHandle remoteInjectorPipe,
+            SafeHandle reportPipe,
+            string dllX86,
+            string dllX64,
+            string dllArm64,
+            ArraySegment<byte> payload)
+            => new ProcessInjectorWin(
+                payloadGuid,
+                remoteInjectorPipe,
+                reportPipe,
+                dllX86,
+                dllX64,
+                dllArm64,
+                payload);
 
         /// <inheritdoc />
         public byte[]? SerializeEnvironmentBlock(IReadOnlyDictionary<string, string>? environmentVariables)
@@ -209,7 +254,27 @@ namespace BuildXL.Native.Processes.Windows
         {
             Assert64Process();
 
-            var status = ExternCreateDetouredProcess(
+            if (injector is IDetouredProcessInjector ownedInjector)
+            {
+                return ownedInjector.CreateDetouredProcess(
+                    lpcwCommandLine,
+                    dwCreationFlags,
+                    lpEnvironment,
+                    lpcwWorkingDirectory,
+                    hStdInput,
+                    hStdOutput,
+                    hStdError,
+                    hJob,
+                    out phProcess,
+                    out phThread,
+                    out pdwProcessId,
+                    out errorCode);
+            }
+
+            IntPtr injectorPointer = injector == null ? IntPtr.Zero : injector.Injector();
+
+            // TODO: Enforce that creation failures provide a nonzero error code.
+            return DetouredProcessNativeMethods.WinDetours.CreateDetouredProcess(
                 lpcwCommandLine,
                 dwCreationFlags,
                 lpEnvironment,
@@ -218,16 +283,11 @@ namespace BuildXL.Native.Processes.Windows
                 hStdOutput,
                 hStdError,
                 hJob,
-                injector == null ? IntPtr.Zero : injector.Injector(),
+                injectorPointer,
                 out phProcess,
                 out phThread,
-                out pdwProcessId);
-
-            errorCode = status == CreateDetouredProcessStatus.Succeeded ? 0 : Marshal.GetLastWin32Error();
-
-            // TODO: Enforce this postcondition.
-            // Contract.Assume(status == CreateDetouredProcessStatus.Succeeded || errorCode != 0, "Expected a valid error code on failure.");
-            return status;
+                out pdwProcessId,
+                out errorCode);
         }
 
         /// <inheritdoc />
@@ -260,10 +320,17 @@ namespace BuildXL.Native.Processes.Windows
         public bool WaitNamedPipe(string pipeName, uint timeout) => ExternWaitNamedPipe(pipeName, timeout);
 
         /// <inheritdoc />
-        public bool ApplyDriveMappings(PathMapping[] mappings)
+        public bool ApplyDriveMappings(PathMapping[] mappings) => ApplyDriveMappings(mappings, SandboxKind.Default);
+
+        /// <inheritdoc />
+        public bool ApplyDriveMappings(PathMapping[] mappings, SandboxKind sandboxKind)
         {
             Assert64Process();
-            return ExternRemapDevices(mappings.Length, mappings);
+
+            // Each bridge translates targets through the engine's current device map. Seed the pinned-public bridge
+            // first: it only retains its map for WinDetours2 injectors, and the fork's map then replaces the engine's.
+            bool seeded = sandboxKind != SandboxKind.WinDetours2 || DetouredProcessNativeMethods.WinDetours2.ApplyDriveMappings(mappings);
+            return DetouredProcessNativeMethods.WinDetours.ApplyDriveMappings(mappings) && seeded;
         }
 
         /// <inheritdoc />
@@ -327,6 +394,10 @@ namespace BuildXL.Native.Processes.Windows
         [ResourceExposure(ResourceScope.Process)]
         private static extern IntPtr ExternGetCurrentProcess();
 
+        [DllImport(ExternDll.Kernel32, EntryPoint = "IsWow64Process2", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ExternIsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+
         [DllImport(ExternDll.Kernel32, EntryPoint = "IsWow64Process", SetLastError = true, CallingConvention = CallingConvention.Winapi)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool ExternIsWow64Process(
@@ -376,22 +447,6 @@ namespace BuildXL.Native.Processes.Windows
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool ExternAssignProcessToJobObject(IntPtr hJob, ProcessPtr hProcess);
 
-        [DllImport(ExternDll.BuildXLNatives64, EntryPoint = "CreateDetouredProcess", SetLastError = true, BestFitMapping = false, ThrowOnUnmappableChar = true)]
-        [return: MarshalAs(UnmanagedType.I4)]
-        private static extern CreateDetouredProcessStatus ExternCreateDetouredProcess(
-            [MarshalAs(UnmanagedType.LPWStr)] string lpcwCommandLine,
-            int dwCreationFlags,
-            IntPtr lpEnvironment,
-            [MarshalAs(UnmanagedType.LPWStr)] string lpcwWorkingDirectory,
-            SafeHandle hStdInput,
-            SafeHandle hStdOutput,
-            SafeHandle hStdError,
-            SafeHandle hJob,
-            IntPtr injector,
-            out SafeProcessHandle phProcess,
-            out SafeThreadHandle phThread,
-            out int pdwProcessId);
-
         [DllImport(ExternDll.BuildXLNatives64, EntryPoint = "CreateDetachedProcess", SetLastError = true, BestFitMapping = false, ThrowOnUnmappableChar = true)]
         [return: MarshalAs(UnmanagedType.I4)]
         private static extern CreateDetachedProcessStatus ExternCreateDetachedProcess(
@@ -415,13 +470,6 @@ namespace BuildXL.Native.Processes.Windows
         [DllImport(ExternDll.Kernel32, EntryPoint = "WaitNamedPipe", CharSet = CharSet.Unicode, SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool ExternWaitNamedPipe(string pipeName, uint timeout);
-
-        [DllImport(ExternDll.BuildXLNatives64, EntryPoint = "RemapDevices", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool ExternRemapDevices(
-            int mapCount,
-            [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPStr)]
-            PathMapping[] mappings);
 
         [DllImport(ExternDll.BuildXLNatives64, EntryPoint = "FindFileAccessPolicyInTree", SetLastError = true, BestFitMapping = false, ThrowOnUnmappableChar = true)]
         [return: MarshalAs(UnmanagedType.Bool)]

@@ -383,6 +383,7 @@ config({
                 // Windows SDK
                 // CODESYNC: This version should be updated together with the version number in Public/Sdk/Experimental/Msvc/WindowsSdk/windowsSdk.dsc
                 { id: "Microsoft.Windows.SDK.cpp", version: "10.0.22621.755", osSkip: [ "macOS", "unix" ] },
+                { id: "Microsoft.Windows.SDK.CPP.arm64", version: "10.0.22621.755", osSkip: [ "macOS", "unix" ] },
                 { id: "Microsoft.Windows.SDK.CPP.x86", version: "10.0.22621.755", osSkip: [ "macOS", "unix" ] },
                 { id: "Microsoft.Windows.SDK.CPP.x64", version: "10.0.22621.755", osSkip: [ "macOS", "unix" ] },
 
@@ -784,6 +785,13 @@ config({
         {
             name: a`ThirdParty_mono`,
             path: p`third_party/mono@abad3612068e7333956106e7be02d9ce9e346f92`,
+            trackSourceFileChanges: true,
+            isWritable: false,
+            isReadable: true
+        },
+        {
+            name: a`ThirdParty_detours`,
+            path: p`third_party/detours`,
             trackSourceFileChanges: true,
             isWritable: false,
             isReadable: true

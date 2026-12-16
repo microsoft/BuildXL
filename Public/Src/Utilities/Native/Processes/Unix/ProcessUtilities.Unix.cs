@@ -148,7 +148,14 @@ namespace BuildXL.Native.Processes.Unix
             => throw new NotImplementedException();
 
         /// <inheritdoc />
-        public IProcessInjector CreateProcessInjector(Guid payloadGuid, SafeHandle remoteInjectorPipe, SafeHandle reportPipe, string dllX86, string dllX64, ArraySegment<byte> payload)
+        public IProcessInjector CreateProcessInjector(
+            Guid payloadGuid,
+            SafeHandle remoteInjectorPipe,
+            SafeHandle reportPipe,
+            string dllX86,
+            string dllX64,
+            string dllArm64,
+            ArraySegment<byte> payload)
             => throw new NotImplementedException();
 
         /// <inheritdoc />
@@ -172,6 +179,10 @@ namespace BuildXL.Native.Processes.Unix
 
         /// <inheritdoc />
         public bool ApplyDriveMappings(PathMapping[] mappings)
+            => throw new NotImplementedException();
+
+        /// <inheritdoc />
+        public bool ApplyDriveMappings(PathMapping[] mappings, SandboxKind sandboxKind)
             => throw new NotImplementedException();
 
         /// <inheritdoc />

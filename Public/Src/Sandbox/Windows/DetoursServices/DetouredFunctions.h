@@ -127,6 +127,18 @@ HANDLE WINAPI Detoured_CreateFileW(
     __in_opt HANDLE hTemplateFile
     );
 
+#if BUILDXL_DETOURS_HOOK_KERNELBASE_CREATEFILEW
+HANDLE WINAPI Detoured_KernelBaseCreateFileW(
+    __in     LPCWSTR lpFileName,
+    __in     DWORD dwDesiredAccess,
+    __in     DWORD dwShareMode,
+    __in_opt LPSECURITY_ATTRIBUTES lpSecurityAttributes,
+    __in     DWORD dwCreationDisposition,
+    __in     DWORD dwFlagsAndAttributes,
+    __in_opt HANDLE hTemplateFile
+    );
+#endif
+
 // See CreateFile on MSDN: http://msdn.microsoft.com/en-us/library/windows/desktop/aa363858(v=vs.85).aspx
 HANDLE WINAPI Detoured_CreateFileA(
     __in     LPCSTR lpFileName,

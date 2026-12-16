@@ -51,7 +51,11 @@ namespace Helpers {
     export function getDotNetCoreToolTemplate(version: DotNetCoreVersion) : Transformer.ExecuteArgumentsComposible {
         const host = Context.getCurrentHost();
         
-        Contract.assert(host.cpuArchitecture === "x64" || (host.os === "macOS" && host.cpuArchitecture === "arm64"), "Only x64 and macOS arm64 .NET tool runtimes are supported.");
+        // Windows ARM64 uses the existing win-x64 tool runtimes under emulation.
+        Contract.assert(
+            host.cpuArchitecture === "x64" ||
+            ((host.os === "win" || host.os === "macOS") && host.cpuArchitecture === "arm64"),
+            "Only x64 and Windows/macOS arm64 .NET tool runtimes are supported.");
 
         const pkgContents  = getRuntimePackageExports(version, host);
 

@@ -9,6 +9,7 @@ namespace Deployment {
 
     const Core64 = Core.withQualifier({platform: "x64"});
     const Core86 = Core.withQualifier({platform: "x86"});
+    const CoreArm64 = Core.withQualifier({platform: "arm64"});
 
     @@public
     export const detours: SdkDeployment.Definition = Runtime.isHostOsWindows && {
@@ -17,8 +18,10 @@ namespace Deployment {
                 subfolder: "x64",
                 contents: [{
                     contents: [
-                        Core64.detoursDll.binaryFile,
-                        Core64.detoursDll.debugFile,
+                        Core64.buildXlForkPayloadDll.binaryFile,
+                        Core64.buildXlForkPayloadDll.debugFile,
+                        Core64.pinnedPublicDetoursPayloadDll.binaryFile,
+                        Core64.pinnedPublicDetoursPayloadDll.debugFile,
                     ]
                 }]
             },
@@ -26,9 +29,20 @@ namespace Deployment {
                 subfolder: "x86",
                 contents: [{
                     contents: [
-                        Core86.detoursDll.binaryFile,
-                        Core86.detoursDll.debugFile,
+                        Core86.buildXlForkPayloadDll.binaryFile,
+                        Core86.buildXlForkPayloadDll.debugFile,
+                        Core86.pinnedPublicDetoursPayloadDll.binaryFile,
+                        Core86.pinnedPublicDetoursPayloadDll.debugFile,
                         // BuildXL is only x64 process. No x86.
+                    ]
+                }],
+            },
+            {
+                subfolder: "ARM64",
+                contents: [{
+                    contents: [
+                        CoreArm64.pinnedPublicDetoursPayloadDll.binaryFile,
+                        CoreArm64.pinnedPublicDetoursPayloadDll.debugFile,
                     ]
                 }],
             },
@@ -42,8 +56,10 @@ namespace Deployment {
                 subfolder: "x64",
                 contents: [{
                     contents: [
-                        Core64.nativesDll.binaryFile,
-                        Core64.nativesDll.debugFile,
+                        Core64.buildXlForkNativeBridgeDll.binaryFile,
+                        Core64.buildXlForkNativeBridgeDll.debugFile,
+                        Core64.pinnedPublicDetoursNativeBridgeDll.binaryFile,
+                        Core64.pinnedPublicDetoursNativeBridgeDll.debugFile,
                     ]
                 }]
             },

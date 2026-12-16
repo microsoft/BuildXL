@@ -20,12 +20,18 @@ namespace BuildXL.Utilities.Configuration.Mutable
         {
             CurrentOS = BuildXL.Interop.Dispatch.CurrentOS();
 
-            CpuArchitecture = RuntimeInformation.OSArchitecture switch
+            CpuArchitecture = ToHostCpuArchitecture(RuntimeInformation.OSArchitecture);
+        }
+
+        /// <summary>Maps a runtime architecture to the corresponding BuildXL host architecture.</summary>
+        public static HostCpuArchitecture ToHostCpuArchitecture(Architecture architecture)
+        {
+            return architecture switch
             {
                 Architecture.X64 => HostCpuArchitecture.X64,
                 Architecture.X86 => HostCpuArchitecture.X86,
                 Architecture.Arm64 => HostCpuArchitecture.Arm64,
-                _ => throw new PlatformNotSupportedException($"Unsupported OS architecture '{RuntimeInformation.OSArchitecture}'."),
+                _ => throw new PlatformNotSupportedException($"Unsupported OS architecture '{architecture}'."),
             };
         }
 

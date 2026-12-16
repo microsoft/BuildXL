@@ -33,6 +33,31 @@ namespace Test.BuildXL.FrontEnd.Ninja
         {
         }
 
+        [FactIfSupported(requiresWindowsBasedOperatingSystem: true)]
+        public void GraphConstructionUsesConfiguredDetours()
+        {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
+            string mockTool = Path.Combine(TestDeploymentDir, "ninjsonMock", "Test.BuildXL.FrontEnd.NinjsonMock.exe");
+            foreach (SandboxKind sandboxKind in new[] { SandboxKind.Default, SandboxKind.WinDetours2 })
+            {
+                string outputName = $"Observed{sandboxKind}.txt";
+                var environment = new List<(string, string)>
+                {
+                    ("CUSTOM_NINJA_PATH", mockTool.Replace(@"\", @"\\")),
+                    ("NINJA_GRAPH_MOCK_SHELL", SHELL.Replace(@"\", @"\\")),
+                    ("NINJA_GRAPH_MOCK_OUTPUT", outputName),
+                };
+                var config = BuildAndGetConfiguration(CreateHelloWorldProject(outputName), environment: environment);
+                ((UnsafeSandboxConfiguration)config.Sandbox.UnsafeSandboxConfiguration).SandboxKind = sandboxKind;
+
+                var result = RunEngineWithConfig(config);
+                Assert.True(result.IsSuccess);
+                string expectedPayload = sandboxKind == SandboxKind.WinDetours2 ? "DetoursServices2.dll" : "DetoursServices.dll";
+                string outputPath = Path.Combine(SourceRoot, DefaultProjectRoot, outputName);
+                Assert.Contains($"payload={expectedPayload}", File.ReadAllText(outputPath));
+            }
+        }
+
         [Fact]
         public void EndToEndSinglePipExecution()
         {

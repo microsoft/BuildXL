@@ -2458,10 +2458,15 @@ namespace BuildXL.ProcessPipExecutor
 
             if (!OperatingSystemHelper.IsUnixOS)
             {
-                var binaryPaths = new BinaryPaths();
+                var binaryPaths = new BinaryPaths(m_sandboxConfig.UnsafeSandboxConfiguration.SandboxKind);
 
                 AddUntrackedScopeToManifest(AbsolutePath.Create(m_pathTable, binaryPaths.DllDirectoryX64));
                 AddUntrackedScopeToManifest(AbsolutePath.Create(m_pathTable, binaryPaths.DllDirectoryX86));
+
+                if (!string.IsNullOrEmpty(binaryPaths.DllDirectoryArm64))
+                {
+                    AddUntrackedScopeToManifest(AbsolutePath.Create(m_pathTable, binaryPaths.DllDirectoryArm64));
+                }
             }
 
             // For some static system mounts (currently only for AppData\Roaming) we allow CreateDirectory requests for all processes.

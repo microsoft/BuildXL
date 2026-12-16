@@ -18,6 +18,7 @@ export const exe = Native.Exe.build({
     sources: globR(d`.`, "*.cpp"),
     includes: [
         ...globR(d`.`, "*.h"),
+        importFrom("BuildXL.Sandbox.Windows").Detours.PinnedPublic.includes,
         importFrom("WindowsSdk").UM.include,
         importFrom("WindowsSdk").Shared.include,
         importFrom("WindowsSdk").Ucrt.include,
@@ -27,6 +28,7 @@ export const exe = Native.Exe.build({
         ...importFrom("WindowsSdk").UM.standardLibs,
         importFrom("VisualCpp").lib,
         importFrom("WindowsSdk").Ucrt.lib,
+        importFrom("BuildXL.Sandbox.Windows").Detours.PinnedPublic.lib.binaryFile,
     ],
 });
 

@@ -424,8 +424,7 @@ namespace BuildXL.Processes.Internal
             Guid payloadGuid,
             ArraySegment<byte> payloadData,
             SafeFileHandle inheritableReportHandle,
-            string dllNameX64,
-            string dllNameX86)
+            BinaryPaths binaryPaths)
         {
             using (m_syncSemaphore.AcquireSemaphore())
             {
@@ -464,7 +463,6 @@ namespace BuildXL.Processes.Internal
                 {
                     // set up the environment block parameter
                     var environmentHandle = default(GCHandle);
-                    var payloadHandle = default(GCHandle);
 
                     SafeFileHandle hStdInput = null;
                     SafeFileHandle hStdOutput = null;
@@ -580,8 +578,7 @@ namespace BuildXL.Processes.Internal
                             payloadGuid,
                             inheritableReportHandle,
                             payloadData,
-                            dllNameX64,
-                            dllNameX86,
+                            binaryPaths,
                             m_numRetriesPipeReadOnCancel,
                             m_debugReporter,
                             m_loggingContext,
@@ -661,11 +658,6 @@ namespace BuildXL.Processes.Internal
                         if (environmentHandle.IsAllocated)
                         {
                             environmentHandle.Free();
-                        }
-
-                        if (payloadHandle.IsAllocated)
-                        {
-                            payloadHandle.Free();
                         }
 
                         if (hStdInput != null && !hStdInput.IsInvalid)

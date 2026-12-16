@@ -404,11 +404,16 @@ namespace BuildXL.Processes
         ///     - else: creates an instance that supports sandboxing.
         /// </summary>
         // TODO: move this to BuildXL.Native.Processes
-        private static ISandboxedProcess Create(SandboxedProcessInfo sandboxedProcessInfo, bool forceSandboxing)
+        internal static ISandboxedProcess Create(SandboxedProcessInfo sandboxedProcessInfo, bool forceSandboxing, bool isWindowsOS)
         {
             var sandboxKind = sandboxedProcessInfo.SandboxKind == SandboxKind.None && forceSandboxing
                 ? SandboxKind.Default
                 : sandboxedProcessInfo.SandboxKind;
+
+            if (sandboxKind == SandboxKind.WinDetours2 && !isWindowsOS)
+            {
+                throw new PlatformNotSupportedException($"Sandbox kind '{sandboxKind}' is only supported on Windows.");
+            }
 
             if (sandboxKind == SandboxKind.None)
             {
@@ -439,7 +444,7 @@ namespace BuildXL.Processes
             ISandboxedProcess? result = null;
             try
             {
-                result = Create(info, forceSandboxing: stateTuple.Item2);
+                result = Create(info, forceSandboxing: stateTuple.Item2, isWindowsOS: OperatingSystemHelper.IsWindowsOS);
                 result.Start(); // this can take a while; performs I/O
             }
             catch

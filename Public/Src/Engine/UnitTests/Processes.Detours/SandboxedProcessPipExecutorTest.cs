@@ -211,6 +211,95 @@ namespace Test.BuildXL.Processes.Detours
         }
 
         [Fact]
+        public async Task PayloadDirectoriesUseConfiguredDetours()
+        {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
+            var context = BuildXLContext.CreateInstanceForTesting();
+            var pathTable = context.PathTable;
+            string binaryDirectory = Path.GetDirectoryName(AssemblyHelper.GetAssemblyLocation(typeof(BinaryPaths).Assembly));
+            const FileAccessPolicy untrackedPolicy = FileAccessPolicy.AllowAll | FileAccessPolicy.AllowRealInputTimestamps;
+            const FileAccessPolicy rootPolicy = FileAccessPolicy.AllowReadIfNonexistent
+                | FileAccessPolicy.ReportDirectoryEnumerationAccess | FileAccessPolicy.ReportAccessIfNonexistent;
+
+            using (var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory))
+            {
+                var executable = FileArtifact.CreateSourceFile(AbsolutePath.Create(pathTable, CmdHelper.CmdX64));
+                var pip = new Process(
+                    executable,
+                    tempFiles.GetUniqueDirectory(pathTable),
+                    PipDataBuilder.CreatePipData(pathTable.StringTable, " ", PipDataFragmentEscaping.NoEscaping, "/d /c exit 0"),
+                    FileArtifact.Invalid,
+                    PipData.Invalid,
+                    ReadOnlyArray<EnvironmentVariable>.Empty,
+                    FileArtifact.Invalid,
+                    FileArtifact.Invalid,
+                    FileArtifact.Invalid,
+                    tempFiles.GetUniqueDirectory(pathTable),
+                    null,
+                    null,
+                    ReadOnlyArray<FileArtifact>.FromWithoutCopy(executable),
+                    ReadOnlyArray<FileArtifactWithAttributes>.Empty,
+                    ReadOnlyArray<DirectoryArtifact>.Empty,
+                    ReadOnlyArray<DirectoryArtifact>.Empty,
+                    ReadOnlyArray<PipId>.Empty,
+                    ReadOnlyArray<AbsolutePath>.From(CmdHelper.GetCmdDependencies(pathTable)),
+                    ReadOnlyArray<AbsolutePath>.From(CmdHelper.GetCmdDependencyScopes(pathTable)),
+                    ReadOnlyArray<StringId>.Empty,
+                    ReadOnlyArray<int>.Empty,
+                    ReadOnlyArray<ProcessSemaphoreInfo>.Empty,
+                    provenance: PipProvenance.CreateDummy(context),
+                    toolDescription: StringId.Invalid,
+                    additionalTempDirectories: ReadOnlyArray<AbsolutePath>.Empty);
+
+                foreach (var sandboxKind in new[] { SandboxKind.Default, SandboxKind.WinDetours, SandboxKind.WinDetours2, SandboxKind.Default })
+                {
+                    var observer = new ProcessInfoCapturingPlugin();
+                    var sandboxConfiguration = new SandboxConfiguration
+                    {
+                        FileAccessIgnoreCodeCoverage = true,
+                        UnsafeSandboxConfigurationMutable = { SandboxKind = sandboxKind },
+                    };
+
+                    var result = await RunProcess(
+                        context,
+                        sandboxConfiguration,
+                        pip,
+                        null,
+                        new Dictionary<string, string>(),
+                        SemanticPathExpander.Default,
+                        plugin: observer);
+                    VerifyNormalSuccess(context, result);
+                    XAssert.IsNotNull(observer.ProcessInfo);
+                    XAssert.AreEqual(sandboxKind, observer.ProcessInfo.SandboxKind);
+                    var manifest = observer.ProcessInfo.FileAccessManifest;
+                    XAssert.IsTrue(manifest.IsFinalized);
+
+                    var validation = new ValidationDataCreator(manifest, pathTable);
+                    foreach (string architecture in new[] { "X86", "X64" })
+                    {
+                        string directory = Path.Combine(binaryDirectory, architecture);
+                        validation.AddScopeCheck(
+                            Path.Combine(directory, "policy-probe.dll"),
+                            AbsolutePath.Create(pathTable, directory),
+                            untrackedPolicy);
+                    }
+
+                    string arm64Directory = Path.Combine(binaryDirectory, "ARM64");
+                    bool useDetours2 = sandboxKind == SandboxKind.WinDetours2;
+                    validation.AddScopeCheck(
+                        Path.Combine(arm64Directory, "policy-probe.dll"),
+                        AbsolutePath.Create(pathTable, useDetours2 ? arm64Directory : binaryDirectory),
+                        useDetours2 ? untrackedPolicy : rootPolicy);
+                    validation.AddScopeCheck(
+                        Path.Combine(binaryDirectory, "UnrelatedDirectory", "policy-probe.dll"),
+                        AbsolutePath.Create(pathTable, binaryDirectory),
+                        rootPolicy);
+                    ValidationDataCreator.TestManifestRetrieval(validation.DataItems, manifest, serializeManifest: false);
+                }
+            }
+        }
+
+        [Fact]
         public async Task Bug185033()
         {
             var context = BuildXLContext.CreateInstanceForTesting();
@@ -2610,6 +2699,28 @@ namespace Test.BuildXL.Processes.Detours
             }
         }
 
+        private sealed class ProcessInfoCapturingPlugin : IProcessPipExecutionPlugin
+        {
+            public IReadOnlyCollection<string> LoadedPluginSupportedMessageTypes => Array.Empty<string>();
+
+            public SandboxedProcessInfo ProcessInfo { get; private set; }
+
+            public void SetProcessInfo(SandboxedProcessInfo processInfo)
+            {
+                ProcessInfo = processInfo;
+            }
+
+            public Task<string> ProcessStdOutAndErrorAsync(string message, bool isErrorOutput)
+            {
+                return Task.FromResult(message);
+            }
+
+            public Task<ProcessPipExecutionPluginResult> ProcessResultAsync(SandboxedProcessResult result)
+            {
+                return Task.FromResult(new ProcessPipExecutionPluginResult());
+            }
+        }
+
         private Task AssertProcessFailsExecution(
             BuildXLContext context,
             ISandboxConfiguration config,
@@ -2691,7 +2802,8 @@ namespace Test.BuildXL.Processes.Detours
             SemanticPathExpander expander,
             IDirectoryArtifactContext directoryArtifactContext = null,
             Action<int> processIdListener = null,
-            ReparsePointResolver reparsePointResolver = null)
+            ReparsePointResolver reparsePointResolver = null,
+            IProcessPipExecutionPlugin plugin = null)
         {
             Func<string, Task<bool>> dummyMakeOutputPrivate = pathStr => Task.FromResult(true);
             var loggingContext = CreateLoggingContextForTest();
@@ -2733,7 +2845,8 @@ namespace Test.BuildXL.Processes.Detours
                 tempDirectoryCleaner: MoveDeleteCleaner,
                 processIdListener: processIdListener,
                 directoryTranslator: directoryTranslator,
-                reparsePointResolver: reparsePointResolver).RunAsync(sandboxConnection: GetEBPFAwareSandboxConnection());
+                reparsePointResolver: reparsePointResolver,
+                plugin: plugin).RunAsync(sandboxConnection: GetEBPFAwareSandboxConnection());
         }
 
         private static void VerifyExitCode(BuildXLContext context, SandboxedProcessPipExecutionResult result, int expectedExitCode)

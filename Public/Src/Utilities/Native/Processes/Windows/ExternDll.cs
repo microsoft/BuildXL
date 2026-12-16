@@ -12,7 +12,12 @@ namespace BuildXL.Native.Processes.Windows
         public const string Kernel32 = "KERNEL32.DLL";
         public const string DetoursServices32 = @"X86\DetoursServices.dll";
         public const string DetoursServices64 = @"X64\DetoursServices.dll";
+        public const string DetoursServicesArm64 = @"ARM64\DetoursServices.dll";
         public const string BuildXLNatives64 = @"X64\BuildXLNatives.dll";
+        public const string DetoursServices32V2 = @"X86\DetoursServices2.dll";
+        public const string DetoursServices64V2 = @"X64\DetoursServices2.dll";
+        public const string DetoursServicesArm64V2 = @"ARM64\DetoursServices2.dll";
+        public const string BuildXLNatives64V2 = @"X64\BuildXLNatives2.dll";
         public const string Psapi = "Psapi.dll";
         public const string Ntdll = "ntdll.dll";
         public const string Container = "container.dll";

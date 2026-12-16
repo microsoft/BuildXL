@@ -48,7 +48,7 @@ std::wstring DebugStringFormat(PCWSTR formattedString, ...) {
     return result;
 }
 
-#ifdef DETOURS_SERVICES_NATIVES_LIBRARY
+#if _WIN32
 
 void DebuggerOutputDebugString(PCWSTR text, bool shouldBreak)
 {
@@ -72,6 +72,10 @@ void DebuggerOutputDebugString(PCWSTR text, bool shouldBreak)
         }
     }
 }
+
+#endif // _WIN32
+
+#ifdef DETOURS_SERVICES_NATIVES_LIBRARY
 
 static void WriteMessage(PCWSTR text)
 {

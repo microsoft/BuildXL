@@ -6,12 +6,13 @@ import * as Managed from "Sdk.Managed";
 import * as BuildXLSdk from "Sdk.BuildXL";
 
 export declare const qualifier: {
-    platform: "x86" | "x64";
+    platform: "x86" | "x64" | "arm64";
 };
 
 const isInternal = Environment.getFlag("[Sdk.BuildXL]microsoftInternal"); // Indicates whether to use the MSVC nuget package
 const pkgContents = getMsvcPackage();
 const rootFolder = isInternal ? r`lib/native` : r`.`;
+const hostPlatform = qualifier.platform === "x86" ? "x86" : "x64";
 
 @@public
 export const cvtResTool = createMsvcTool(a`CvtRes.exe`, "Microsoft Resource to Object Converter");
@@ -27,8 +28,8 @@ export const libTool = createMsvcTool(a`Lib.exe`, "Microsoft Library Manager");
 
 @@public 
 export const espXEngineDll = isInternal
-    ? pkgContents.getFile(r`lib/native/bin/${"Host" + qualifier.platform}/${qualifier.platform}/EspXEngine.dll`)
-    : pkgContents.getFile(r`bin/${"Host" + qualifier.platform}/${qualifier.platform}/EspXEngine.dll`);
+    ? pkgContents.getFile(r`lib/native/bin/${"Host" + hostPlatform}/${qualifier.platform}/EspXEngine.dll`)
+    : pkgContents.getFile(r`bin/${"Host" + hostPlatform}/${qualifier.platform}/EspXEngine.dll`);
 
 export namespace AtlMfc {
     @@public
@@ -53,7 +54,7 @@ export const lib = pkgContents.ensureContents({subFolder: r`${rootFolder}/lib/sp
 export const msvcBreakawayProcesses : PathAtom[] = [a`VCTIP.EXE`];
 
 // narrowed down sealed directory with just the tools folder
-const toolContents = pkgContents.ensureContents({subFolder: r`${rootFolder}/bin/${"Host" + qualifier.platform}/${qualifier.platform}`});
+const toolContents = pkgContents.ensureContents({subFolder: r`${rootFolder}/bin/${"Host" + hostPlatform}/${qualifier.platform}`});
 
 function createMsvcTool(exe: PathAtom, description: string) : Transformer.ToolDefinition
 {
@@ -75,7 +76,7 @@ function createMsvcTool(exe: PathAtom, description: string) : Transformer.ToolDe
             d`${Context.getMount("ProgramData").path}/Microsoft/VisualStudio/Packages`,
         ],
         runtimeDependencies: [
-            f`${Context.getMount("ProgramData").path}/Microsoft/VisualStudio/Setup/${qualifier.platform}/Microsoft.VisualStudio.Setup.Configuration.Native.dll`,
+            f`${Context.getMount("ProgramData").path}/Microsoft/VisualStudio/Setup/${hostPlatform}/Microsoft.VisualStudio.Setup.Configuration.Native.dll`,
         ],
     };
 }

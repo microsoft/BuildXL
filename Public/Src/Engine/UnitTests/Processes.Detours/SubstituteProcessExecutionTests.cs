@@ -5,12 +5,14 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Threading.Tasks;
 using BuildXL.Processes;
 using BuildXL.ProcessPipExecutor;
 using BuildXL.Utilities.Core;
 using BuildXL.Utilities.Instrumentation.Common;
+using Test.BuildXL.Executables.TestProcess;
 using Test.BuildXL.TestUtilities.Xunit;
 using Xunit;
 
@@ -26,6 +28,7 @@ namespace Test.BuildXL.Processes.Detours
         private const string SubstituteProcessExecutionShimFileName = "TestSubstituteProcessExecutionShim.exe";
         private const string SubstituteProcessExecutionPluginFileName = "SubstituteProcessExecutionPlugin.dll";
         private const string SubstituteProcessExecutionPluginFolderName = "SubstitutePlugin";
+        private const string TestProcessFileName = "Test.BuildXL.Executables.TestProcess.exe";
         private const string ShimOutput = "TestShim: Entered with command line: ";
 
         public SubstituteProcessExecutionTests(ITestOutputHelper output)
@@ -258,14 +261,14 @@ namespace Test.BuildXL.Processes.Detours
 
         [Theory]
         [MemberData(nameof(TruthTable.GetTable), 2, MemberType = typeof(TruthTable))]
-        public async Task TestShimChildProcessWithPluginAndEmptyMatchesAsync(bool shimAllProcesses, bool shouldBeShimmed)
+        public async Task TestShimChildProcessWithPluginAndEmptyMatchesAsync(bool shimAllProcesses, bool pluginMatchesCommand)
         {
             var stdOutSb = new StringBuilder(128);
             var stdErrSb = new StringBuilder();
             
             SandboxedProcessResult result = await RunWithPluginAsync(
                 shimAllProcesses: shimAllProcesses,
-                shouldBeShimmed: shouldBeShimmed,
+                pluginMatchesCommand: pluginMatchesCommand,
                 shouldFindMatch: false,
                 processMatches: new string[0],
                 stdOutSb: stdOutSb,
@@ -278,22 +281,50 @@ namespace Test.BuildXL.Processes.Detours
             m_output.WriteLine($"stderr: {stdErr}");
 
             AssertSuccess(result, stdErr);
-            AssertShimmedIf(stdOut, shimAllProcesses != shouldBeShimmed);
-            XAssert.Contains(stdOut, GetChildOutputForPluginTest(shouldBeShimmed));
+            AssertShimmedIf(stdOut, shimAllProcesses != pluginMatchesCommand);
+            XAssert.Contains(stdOut, GetChildOutputForPluginTest(pluginMatchesCommand));
         }
 
         [Theory]
-        [MemberData(nameof(TruthTable.GetTable), 3, MemberType = typeof(TruthTable))]
-        public async Task TestShimChildProcessWithPluginAndNonEmptyMatchesAsync(bool shimAllProcesses, bool shouldBeShimmed, bool shouldFindMatch)
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task TestShimChildProcessWithX86ParentAsync(bool shimAllProcesses)
         {
             var stdOutSb = new StringBuilder(128);
             var stdErrSb = new StringBuilder();
 
             SandboxedProcessResult result = await RunWithPluginAsync(
                 shimAllProcesses: shimAllProcesses,
-                shouldBeShimmed: shouldBeShimmed,
+                pluginMatchesCommand: true,
+                shouldFindMatch: false,
+                processMatches: new string[0],
+                stdOutSb: stdOutSb,
+                stdErrSb: stdErrSb,
+                useX86Parent: true);
+
+            string stdOut = stdOutSb.ToString();
+            string stdErr = stdErrSb.ToString();
+
+            m_output.WriteLine($"stdout: {stdOut}");
+            m_output.WriteLine($"stderr: {stdErr}");
+
+            AssertSuccess(result, stdErr);
+            AssertShimmedIf(stdOut, !shimAllProcesses);
+            XAssert.Contains(stdOut, GetChildOutputForPluginTest(true));
+        }
+
+        [Theory]
+        [MemberData(nameof(TruthTable.GetTable), 3, MemberType = typeof(TruthTable))]
+        public async Task TestShimChildProcessWithPluginAndNonEmptyMatchesAsync(bool shimAllProcesses, bool pluginMatchesCommand, bool shouldFindMatch)
+        {
+            var stdOutSb = new StringBuilder(128);
+            var stdErrSb = new StringBuilder();
+
+            SandboxedProcessResult result = await RunWithPluginAsync(
+                shimAllProcesses: shimAllProcesses,
+                pluginMatchesCommand: pluginMatchesCommand,
                 shouldFindMatch: shouldFindMatch,
-                processMatches: shouldFindMatch ? new[] { "cmd.exe" } : new[] { "foo.exe" },
+                processMatches: shouldFindMatch ? new[] { TestProcessFileName } : new[] { "foo.exe" },
                 stdOutSb: stdOutSb,
                 stdErrSb: stdErrSb);
 
@@ -307,14 +338,14 @@ namespace Test.BuildXL.Processes.Detours
 
             if (shimAllProcesses)
             {
-                AssertShimmedIf(stdOut, !shouldFindMatch || !shouldBeShimmed);
+                AssertShimmedIf(stdOut, !shouldFindMatch || !pluginMatchesCommand);
             }
             else
             {
-                AssertShimmedIf(stdOut, shouldFindMatch && shouldBeShimmed);
+                AssertShimmedIf(stdOut, shouldFindMatch && pluginMatchesCommand);
             }
 
-            XAssert.Contains(stdOut, GetChildOutputForPluginTest(shouldBeShimmed));
+            XAssert.Contains(stdOut, GetChildOutputForPluginTest(pluginMatchesCommand));
         }
 
         [Fact]
@@ -325,7 +356,7 @@ namespace Test.BuildXL.Processes.Detours
 
             SandboxedProcessResult result = await RunWithPluginAsync(
                 shimAllProcesses: false,
-                shouldBeShimmed: true,
+                pluginMatchesCommand: true,
                 shouldFindMatch: false,
                 processMatches: new string[0],
                 stdOutSb: stdOutSb,
@@ -348,18 +379,28 @@ namespace Test.BuildXL.Processes.Detours
 
         private async Task<SandboxedProcessResult> RunWithPluginAsync(
             bool shimAllProcesses,
-            bool shouldBeShimmed,
+            bool pluginMatchesCommand,
             bool shouldFindMatch,
             string[] processMatches,
             StringBuilder stdOutSb,
             StringBuilder stdErrSb,
-            string shimmedText = null)
+            string shimmedText = null,
+            bool useX86Parent = false)
         {
             var context = BuildXLContext.CreateInstanceForTesting();
             var shimProgramPath = GetShimProgramPath(context);
             var pluginDlls = GetPluginDlls(context);
 
-            string executable = CmdHelper.CmdX64;
+            string executable = useX86Parent
+                ? CmdHelper.CmdX86
+                : Path.Combine(shimProgramPath.GetParent(context.PathTable).ToString(context.PathTable), "TestProcess", "Win", TestProcessFileName);
+            XAssert.IsTrue(File.Exists(executable), $"The plugin parent must exist: {executable}");
+            var expectedMachine = useX86Parent ? Machine.I386 : Machine.Amd64;
+            using (var stream = File.OpenRead(executable))
+            using (var reader = new PEReader(stream))
+            {
+                XAssert.AreEqual(expectedMachine, reader.PEHeaders.CoffHeader.Machine, $"The plugin parent must be {expectedMachine}: {executable}");
+            }
 
             var fam = CreateCommonFileAccessManifest(context.PathTable);
             fam.SubstituteProcessExecutionInfo = new SubstituteProcessExecutionInfo(
@@ -371,9 +412,22 @@ namespace Test.BuildXL.Processes.Detours
                 SubstituteProcessExecutionPluginDll64Path = pluginDlls.x64Dll
             };
 
-            string childOutput = GetChildOutputForPluginTest(shouldBeShimmed, shimmedText);
-            string childArgs = $"{executable} /D /C echo {childOutput}";
-            string args = $"/D /C echo Top-level cmd. Running child process && {childArgs}";
+            string childOutput = GetChildOutputForPluginTest(pluginMatchesCommand, shimmedText);
+            string args;
+            if (useX86Parent)
+            {
+                string childArgs = $"{executable} /D /C echo {childOutput}";
+                args = $"/D /C echo Top-level cmd. Running child process && {childArgs}";
+            }
+            else
+            {
+                var childExecutable = FileArtifact.CreateSourceFile(AbsolutePath.Create(context.PathTable, executable));
+                args = Operation.SpawnWithExecutable(
+                    context.PathTable,
+                    waitToFinish: true,
+                    executable: childExecutable,
+                    Operation.Echo(childOutput)).ToCommandLine(context.PathTable, escapeResult: true);
+            }
 
             SandboxedProcessInfo sandboxedProcessInfo = CreateCommonSandboxedProcessInfo(
                 context,
@@ -405,7 +459,7 @@ namespace Test.BuildXL.Processes.Detours
         /// The plugin will match if the command line does not contain "DoNotShimMe".
         /// CODESYNC: Public\Src\Engine\UnitTests\Processes.TestPrograms\SubstituteProcessExecutionPlugin\dllmain.cpp
         /// </summary>
-        private static string GetChildOutputForPluginTest(bool shouldBeShimmed, string shimmedText = null) => shouldBeShimmed ? (shimmedText ?? "Whatever") : "DoNotShimMe";
+        private static string GetChildOutputForPluginTest(bool pluginMatchesCommand, string shimmedText = null) => pluginMatchesCommand ? (shimmedText ?? "Whatever") : "DoNotShimMe";
 
         private static void AssertShimmedIf(string output, bool shimmedCondition)
         {

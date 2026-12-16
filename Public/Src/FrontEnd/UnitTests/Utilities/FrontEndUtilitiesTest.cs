@@ -1,8 +1,10 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using BuildXL.FrontEnd.Sdk;
 using BuildXL.FrontEnd.Utilities;
 using BuildXL.Processes;
@@ -75,6 +77,7 @@ namespace Test.BuildXL.FrontEnd.Utilities
                workingDirectory: TemporaryDirectory,
                description: $"Test sandboxed tool",
                PipEnvironment.GetBaseEnvironmentVariables(),
+               sandboxKind: SandboxKind.None,
                useEBPFLinuxSandbox: Configuration.Sandbox.EnableEBPFLinuxSandbox,
                ebpfRingBufferSizeMultiplier: Configuration.Sandbox.EBPFRingBufferSizeMultiplier).GetAwaiter().GetResult();
 
@@ -89,6 +92,55 @@ namespace Test.BuildXL.FrontEnd.Utilities
             XAssert.IsTrue(allAccesses.Any(a => a.RequestedAccess == RequestedAccess.Write && GetAbsolutePath(a) == outputPath));
             // if exist non-existent echo hi
             XAssert.IsTrue(allAccesses.Any(a => a.RequestedAccess == RequestedAccess.Probe && GetAbsolutePath(a) == nonExistentPath));
+        }
+
+        [FactIfSupported(requiresWindowsBasedOperatingSystem: true)]
+        public async Task RunSandboxedToolUsesSelectedDetours()
+        {
+            string deploymentDirectory = Path.GetDirectoryName(AssemblyHelper.GetAssemblyLocation(typeof(FrontEndUtilitiesTest).Assembly));
+            string toolDirectory = Path.Combine(deploymentDirectory, "x64");
+            string executable = Path.Combine(toolDirectory, "DetoursTests.exe");
+            XAssert.IsTrue(File.Exists(executable));
+
+            foreach (SandboxKind sandboxKind in new[] { SandboxKind.None, SandboxKind.Default, SandboxKind.WinDetours2 })
+            {
+                string workingDirectory = GetFullPath(sandboxKind.ToString());
+                Directory.CreateDirectory(workingDirectory);
+                string output = Path.Combine(workingDirectory, "CreateFile");
+                var outputPath = AbsolutePath.Create(Context.PathTable, output);
+                XAssert.IsFalse(File.Exists(output));
+
+                var manifest = FrontEndUtilities.GenerateToolFileAccessManifest(
+                    FrontEndContext,
+                    AbsolutePath.Create(Context.PathTable, toolDirectory));
+                manifest.AddPath(outputPath, FileAccessPolicy.MaskNothing, FileAccessPolicy.AllowWrite | FileAccessPolicy.ReportAccess);
+
+                var result = await FrontEndUtilities.RunSandboxedToolAsync(
+                    FrontEndContext,
+                    executable,
+                    buildStorageDirectory: workingDirectory,
+                    fileAccessManifest: manifest,
+                    arguments: "CallCreateSelfForWrite",
+                    workingDirectory: workingDirectory,
+                    description: "Test selected Detours tool",
+                    PipEnvironment.GetBaseEnvironmentVariables(),
+                    sandboxKind: sandboxKind);
+
+                XAssert.AreEqual(0, result.ExitCode);
+                string payloadName = sandboxKind == SandboxKind.WinDetours2 ? "DetoursServices2.dll" : "DetoursServices.dll";
+                string expectedPayloadPath = Path.Combine(toolDirectory, payloadName);
+                string standardOutput = await result.StandardOutput.ReadValueAsync();
+                XAssert.IsTrue(
+                    standardOutput.IndexOf($"Detours payload: {expectedPayloadPath}{Environment.NewLine}", StringComparison.OrdinalIgnoreCase) >= 0,
+                    $"Expected loaded payload '{expectedPayloadPath}'. Actual stdout: {standardOutput}");
+                XAssert.IsTrue(result.Processes.Any(p => string.Equals(p.Path, executable, StringComparison.OrdinalIgnoreCase)));
+                XAssert.IsTrue(File.Exists(output));
+                var allAccesses = result.AllUnexpectedFileAccesses.Union(result.ExplicitlyReportedFileAccesses);
+                XAssert.IsTrue(allAccesses.Any(a =>
+                    a.RequestedAccess == RequestedAccess.Write
+                    && a.Status == FileAccessStatus.Allowed
+                    && GetAbsolutePath(a) == outputPath));
+            }
         }
 
         private AbsolutePath GetAbsolutePath(ReportedFileAccess access) => AbsolutePath.Create(Context.PathTable, access.GetPath(Context.PathTable));

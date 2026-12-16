@@ -1,17 +1,27 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+#if !FEATURE_SAFE_PROCESS_HANDLE
+using SafeProcessHandle = BuildXL.Interop.Windows.SafeProcessHandle;
+#endif
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Native.IO;
+using BuildXL.Native.Processes;
+using BuildXL.Native.Processes.Windows;
 using BuildXL.Processes;
 using BuildXL.Utilities.Core;
+using Microsoft.Win32.SafeHandles;
+using Test.BuildXL.TestUtilities;
 using Test.BuildXL.TestUtilities.Xunit;
 using Xunit;
 
@@ -25,6 +35,457 @@ namespace Test.BuildXL.Processes.Detours
             : base(output)
         {
             // Debugger.Launch(); // uncomment this line to enable native debugging
+        }
+
+        [Fact]
+        public void WritesThreeArchitectureDllPaths()
+        {
+            const string DllX86 = "manifest-dll-x86";
+            const string DllX64 = "manifest-dll-x64";
+            const string DllArm64 = "manifest-dll-arm64";
+
+            var manifest = new FileAccessManifest(new PathTable());
+            var setup = new FileAccessSetup
+            {
+                ReportPath = "#1",
+                DllNameX86 = DllX86,
+                DllNameX64 = DllX64,
+                DllNameArm64 = DllArm64,
+            };
+
+            using var stream = new MemoryStream();
+            bool debugFlagsMatch = false;
+            ArraySegment<byte> payload = manifest.GetPayloadBytes(
+                LoggingContext,
+                setup,
+                stream,
+                timeoutMins: 1,
+                ref debugFlagsMatch);
+            string payloadText = Encoding.ASCII.GetString(
+                payload.Array,
+                payload.Offset,
+                payload.Count);
+            XAssert.Contains(payloadText, DllX86, DllX64, DllArm64);
+        }
+
+        [Fact]
+        public void SelectsBinaryPathsPerWindowsDetoursGeneration()
+        {
+            string directory = AppContext.BaseDirectory;
+            XAssert.IsTrue(
+                File.Exists(Path.Combine(directory, @"ARM64\DetoursServices2.dll")),
+                "The public ARM64 payload must be present while the fork remains the default.");
+
+            var defaultPaths = new BinaryPaths(SandboxKind.Default);
+            var publicPaths = new BinaryPaths(SandboxKind.WinDetours2);
+            var forkPaths = new BinaryPaths(SandboxKind.WinDetours);
+
+            foreach (BinaryPaths paths in new[] { defaultPaths, forkPaths })
+            {
+                XAssert.AreEqual(Path.Combine(directory, @"X64\BuildXLNatives.dll"), paths.NativeBridgePath);
+                XAssert.AreEqual(Path.Combine(directory, @"X86\DetoursServices.dll"), paths.DllNameX86);
+                XAssert.AreEqual(Path.Combine(directory, @"X64\DetoursServices.dll"), paths.DllNameX64);
+                XAssert.AreEqual(string.Empty, paths.DllNameArm64);
+                XAssert.AreEqual(string.Empty, paths.DllDirectoryArm64);
+            }
+
+            XAssert.AreEqual(Path.Combine(directory, @"X64\BuildXLNatives2.dll"), publicPaths.NativeBridgePath);
+            XAssert.AreEqual(Path.Combine(directory, @"X86\DetoursServices2.dll"), publicPaths.DllNameX86);
+            XAssert.AreEqual(Path.Combine(directory, @"X64\DetoursServices2.dll"), publicPaths.DllNameX64);
+            XAssert.AreEqual(Path.Combine(directory, @"ARM64\DetoursServices2.dll"), publicPaths.DllNameArm64);
+            XAssert.AreEqual(Path.Combine(directory, "ARM64"), publicPaths.DllDirectoryArm64);
+        }
+
+        [Fact]
+        public async Task CachesBinaryPathsPerWindowsDetoursGeneration()
+        {
+            using var start = new Barrier(2);
+            Task<BinaryPaths> defaultSelection = Task.Run(() =>
+            {
+                start.SignalAndWait();
+                return BinaryPaths.GetForSandboxKind(SandboxKind.Default);
+            });
+            Task<BinaryPaths> publicSelection = Task.Run(() =>
+            {
+                start.SignalAndWait();
+                return BinaryPaths.GetForSandboxKind(SandboxKind.WinDetours2);
+            });
+            BinaryPaths[] paths = await Task.WhenAll(defaultSelection, publicSelection);
+
+            XAssert.IsFalse(ReferenceEquals(paths[0], paths[1]));
+            XAssert.IsTrue(ReferenceEquals(paths[0], BinaryPaths.GetForSandboxKind(SandboxKind.Default)));
+            XAssert.IsTrue(ReferenceEquals(paths[1], BinaryPaths.GetForSandboxKind(SandboxKind.WinDetours2)));
+            XAssert.IsTrue(ReferenceEquals(paths[0], BinaryPaths.GetForSandboxKind(SandboxKind.WinDetours)));
+            XAssert.AreEqual(Path.Combine(AppContext.BaseDirectory, @"X64\BuildXLNatives.dll"), paths[0].NativeBridgePath);
+            XAssert.AreEqual(Path.Combine(AppContext.BaseDirectory, @"X64\BuildXLNatives2.dll"), paths[1].NativeBridgePath);
+            XAssert.AreEqual(string.Empty, paths[0].DllNameArm64);
+            XAssert.AreEqual(Path.Combine(AppContext.BaseDirectory, @"ARM64\DetoursServices2.dll"), paths[1].DllNameArm64);
+        }
+
+        [Fact]
+        public async Task SelectsNativeBindingsPerWindowsDetoursGeneration()
+        {
+            using var start = new Barrier(2);
+            Task<IDetouredProcessNativeMethods> defaultSelection = Task.Run<IDetouredProcessNativeMethods>(() =>
+            {
+                start.SignalAndWait();
+                return DetouredProcessNativeMethods.GetForSandboxKind(SandboxKind.Default);
+            });
+            Task<IDetouredProcessNativeMethods> publicSelection = Task.Run<IDetouredProcessNativeMethods>(() =>
+            {
+                start.SignalAndWait();
+                return DetouredProcessNativeMethods.GetForSandboxKind(SandboxKind.WinDetours2);
+            });
+            IDetouredProcessNativeMethods[] bindings = await Task.WhenAll(defaultSelection, publicSelection);
+
+            XAssert.IsFalse(ReferenceEquals(bindings[0], bindings[1]));
+            XAssert.IsTrue(ReferenceEquals(bindings[0], DetouredProcessNativeMethods.WinDetours));
+            XAssert.IsTrue(ReferenceEquals(bindings[0], DetouredProcessNativeMethods.GetForSandboxKind(SandboxKind.Default)));
+            XAssert.IsTrue(ReferenceEquals(bindings[0], DetouredProcessNativeMethods.GetForSandboxKind(SandboxKind.WinDetours)));
+            XAssert.IsTrue(ReferenceEquals(bindings[1], DetouredProcessNativeMethods.GetForSandboxKind(SandboxKind.WinDetours2)));
+        }
+
+        [Fact]
+        public void InjectorConstructionRetainsSelectedNativeBinding()
+        {
+            var bindingField = typeof(ProcessInjectorWin).GetField("m_nativeMethods", BindingFlags.Instance | BindingFlags.NonPublic);
+            XAssert.IsNotNull(bindingField);
+            using var invalidHandle = new SafeFileHandle(new IntPtr(-1), ownsHandle: false);
+            BinaryPaths forkPaths = BinaryPaths.GetForSandboxKind(SandboxKind.Default);
+
+            using var defaultOwner = new ProcessInjectorWin(
+                Guid.NewGuid(),
+                invalidHandle,
+                invalidHandle,
+                forkPaths.DllNameX86,
+                forkPaths.DllNameX64,
+                forkPaths.DllNameArm64,
+                payload: default);
+            XAssert.IsFalse(defaultOwner.IsDisposed);
+            XAssert.IsTrue(ReferenceEquals(DetouredProcessNativeMethods.WinDetours, bindingField.GetValue(defaultOwner)));
+
+            BinaryPaths publicPaths = BinaryPaths.GetForSandboxKind(SandboxKind.WinDetours2);
+            using var publicOwner = new ProcessInjectorWin(
+                SandboxKind.WinDetours2,
+                Guid.NewGuid(),
+                invalidHandle,
+                invalidHandle,
+                publicPaths.DllNameX86,
+                publicPaths.DllNameX64,
+                publicPaths.DllNameArm64,
+                payload: default);
+            XAssert.IsFalse(publicOwner.IsDisposed);
+            XAssert.IsTrue(ReferenceEquals(DetouredProcessNativeMethods.WinDetours2, bindingField.GetValue(publicOwner)));
+
+            using var forkOwner = new ProcessInjectorWin(
+                SandboxKind.WinDetours,
+                Guid.NewGuid(),
+                invalidHandle,
+                invalidHandle,
+                forkPaths.DllNameX86,
+                forkPaths.DllNameX64,
+                forkPaths.DllNameArm64,
+                payload: default);
+            XAssert.IsFalse(forkOwner.IsDisposed);
+            XAssert.IsTrue(ReferenceEquals(DetouredProcessNativeMethods.WinDetours, bindingField.GetValue(forkOwner)));
+        }
+
+        [Fact]
+        public void ProcessConstructionRetainsSelectedBinaryPaths()
+        {
+            var pathsField = typeof(SandboxedProcess)
+                .GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic)
+                .Single(field => field.FieldType == typeof(BinaryPaths));
+            var info = new SandboxedProcessInfo(
+                new PathTable(),
+                fileStorage: null,
+                fileName: CmdHelper.CmdX64,
+                disableConHostSharing: false,
+                loggingContext: LoggingContext)
+            {
+                SandboxKind = SandboxKind.Default,
+                PipDescription = nameof(ProcessConstructionRetainsSelectedBinaryPaths),
+            };
+
+            using var defaultProcess = new SandboxedProcess(info);
+            info.SandboxKind = SandboxKind.WinDetours2;
+            using var publicProcess = new SandboxedProcess(info);
+            info.SandboxKind = SandboxKind.WinDetours;
+            using var forkProcess = new SandboxedProcess(info);
+
+            XAssert.IsTrue(ReferenceEquals(
+                BinaryPaths.GetForSandboxKind(SandboxKind.Default),
+                pathsField.GetValue(defaultProcess)));
+            XAssert.IsTrue(ReferenceEquals(
+                BinaryPaths.GetForSandboxKind(SandboxKind.WinDetours2),
+                pathsField.GetValue(publicProcess)));
+            XAssert.IsTrue(ReferenceEquals(
+                BinaryPaths.GetForSandboxKind(SandboxKind.WinDetours),
+                pathsField.GetValue(forkProcess)));
+        }
+
+        [Fact]
+        public void ProcessTreeRetainsSelectedNativeBinding()
+        {
+            var bindingField = typeof(ProcessInjectorWin).GetField("m_nativeMethods", BindingFlags.Instance | BindingFlags.NonPublic);
+            XAssert.IsNotNull(bindingField);
+            using var invalidReportHandle = new SafeFileHandle(new IntPtr(-1), ownsHandle: false);
+
+            foreach (SandboxKind sandboxKind in new[] { SandboxKind.Default, SandboxKind.WinDetours2, SandboxKind.WinDetours })
+            {
+                BinaryPaths paths = BinaryPaths.GetForSandboxKind(sandboxKind);
+                using var tree = new ProcessTreeContext(
+                    Guid.NewGuid(),
+                    invalidReportHandle,
+                    payload: default,
+                    binaryPaths: paths,
+                    numRetriesPipeReadOnCancel: 0,
+                    debugReporter: null,
+                    loggingContext: LoggingContext);
+
+                XAssert.IsFalse(tree.Injector.IsDisposed);
+                XAssert.IsTrue(ReferenceEquals(
+                    DetouredProcessNativeMethods.GetForSandboxKind(sandboxKind),
+                    bindingField.GetValue(tree.Injector)));
+            }
+        }
+
+        [Fact]
+        public void ProcessTreeFailureIdentifiesSelectedNativeBridge()
+        {
+            BinaryPaths paths = BinaryPaths.GetForSandboxKind(SandboxKind.WinDetours2);
+            using var reportHandle = new SafeFileHandle(new IntPtr(-1), ownsHandle: false);
+            ProcessTreeContext createTree() => new ProcessTreeContext(
+                Guid.NewGuid(),
+                reportHandle,
+                payload: default,
+                binaryPaths: paths,
+                numRetriesPipeReadOnCancel: 0,
+                debugReporter: null,
+                loggingContext: LoggingContext);
+
+            using (var tree = createTree())
+            {
+                XAssert.IsFalse(tree.Injector.IsDisposed);
+            }
+
+            reportHandle.Dispose();
+            var exception = Assert.Throws<BuildXLException>(() =>
+            {
+                using var tree = createTree();
+            });
+            Assert.IsType<ObjectDisposedException>(exception.InnerException);
+            Assert.Contains(nameof(SandboxKind.WinDetours2), exception.Message);
+            Assert.Contains(paths.NativeBridgePath, exception.Message);
+        }
+
+        [Fact]
+        public void RootCreationUsesInjectorOwner()
+        {
+            XAssert.IsTrue(typeof(IDetouredProcessInjector).IsAssignableFrom(typeof(ProcessInjectorWin)));
+
+            using var standardInput = new SafeFileHandle(IntPtr.Zero, ownsHandle: false);
+            using var standardOutput = new SafeFileHandle(IntPtr.Zero, ownsHandle: false);
+            using var standardError = new SafeFileHandle(IntPtr.Zero, ownsHandle: false);
+            using var job = new SafeFileHandle(IntPtr.Zero, ownsHandle: false);
+            using var injector = new RootCreatingInjector(new SafeHandle[] { standardInput, standardOutput, standardError, job });
+
+            CreateDetouredProcessStatus status = ProcessUtilities.CreateDetouredProcess(
+                "owner-command /arg",
+                17,
+                new IntPtr(23),
+                "owner-working-directory",
+                standardInput,
+                standardOutput,
+                standardError,
+                job,
+                injector,
+                out SafeProcessHandle process,
+                out SafeThreadHandle thread,
+                out int processId,
+                out int errorCode);
+
+            XAssert.AreEqual(1, injector.CreateCalls);
+            XAssert.AreEqual(CreateDetouredProcessStatus.HandleInheritanceFailed, status);
+            XAssert.AreEqual(12345, processId);
+            XAssert.AreEqual(56789, errorCode);
+            XAssert.IsNull(process);
+            XAssert.IsNull(thread);
+        }
+
+        /// <summary>
+        /// Root injector shapes reaching native root creation.
+        /// </summary>
+        public enum RootInjectorKind
+        {
+            /// <nodoc />
+            None,
+
+            /// <nodoc />
+            Legacy,
+
+            /// <nodoc />
+            Owned,
+        }
+
+        [Theory]
+        [InlineData(RootInjectorKind.None)]
+        [InlineData(RootInjectorKind.Legacy)]
+        [InlineData(RootInjectorKind.Owned)]
+        public void RootCreationPreservesNativeFailure(RootInjectorKind injectorKind)
+        {
+            using var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: Path.GetTempPath());
+            string workingDirectory = tempFiles.GetUniqueDirectory("root-owner-");
+            string executable = tempFiles.GetFileName(workingDirectory, "missing.exe");
+            XAssert.IsFalse(File.Exists(executable));
+
+            using var invalidStandardHandle = new SafeFileHandle(new IntPtr(-1), ownsHandle: false);
+            using var noJob = new SafeFileHandle(IntPtr.Zero, ownsHandle: false);
+            using IProcessInjector injector = CreateRootInjector(injectorKind, invalidStandardHandle);
+
+            CreateDetouredProcessStatus status = ProcessUtilities.CreateDetouredProcess(
+                $"\"{executable}\"",
+                ProcessUtilities.CREATE_NO_WINDOW,
+                IntPtr.Zero,
+                workingDirectory,
+                invalidStandardHandle,
+                invalidStandardHandle,
+                invalidStandardHandle,
+                noJob,
+                injector,
+                out SafeProcessHandle process,
+                out SafeThreadHandle thread,
+                out int processId,
+                out int errorCode);
+
+            using var processHandle = process;
+            using var threadHandle = thread;
+            AssertMissingExecutableRootFailure(status, errorCode, processId, processHandle, threadHandle);
+            if (injectorKind == RootInjectorKind.Legacy)
+            {
+                XAssert.AreEqual(1, ((LegacyRootInjector)injector).PointerRequests);
+            }
+        }
+
+        private static IProcessInjector CreateRootInjector(RootInjectorKind injectorKind, SafeHandle invalidPipe)
+        {
+            switch (injectorKind)
+            {
+                case RootInjectorKind.None:
+                    return null;
+                case RootInjectorKind.Legacy:
+                    return new LegacyRootInjector();
+                case RootInjectorKind.Owned:
+                    BinaryPaths paths = BinaryPaths.GetForSandboxKind(SandboxKind.Default);
+                    IProcessInjector injector = ProcessUtilities.CreateProcessInjector(
+                        Guid.NewGuid(),
+                        invalidPipe,
+                        invalidPipe,
+                        paths.DllNameX86,
+                        paths.DllNameX64,
+                        paths.DllNameArm64,
+                        payload: default);
+                    XAssert.IsTrue(injector is ProcessInjectorWin);
+                    XAssert.IsFalse(injector.IsDisposed);
+                    return injector;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(injectorKind));
+            }
+        }
+        [Fact]
+        public void InjectorRetainsNativeBindingForItsLifetime()
+        {
+            using var invalidHandle = new SafeFileHandle(new IntPtr(-1), ownsHandle: false);
+            var firstBinding = new RecordingInjectorNativeMethods(new IntPtr(123), nativeResult: 301);
+            var secondBinding = new RecordingInjectorNativeMethods(new IntPtr(456), nativeResult: 601);
+            var payload = new ArraySegment<byte>(new byte[] { 11, 22, 33, 44 }, 1, 2);
+            using var firstOwner = new ProcessInjectorWin(
+                firstBinding,
+                Guid.NewGuid(),
+                invalidHandle,
+                invalidHandle,
+                "binding-x86",
+                "binding-x64",
+                "binding-arm64",
+                payload);
+            using var secondOwner = new ProcessInjectorWin(
+                secondBinding,
+                Guid.NewGuid(),
+                invalidHandle,
+                invalidHandle,
+                "binding-x86",
+                "binding-x64",
+                "binding-arm64",
+                payload);
+
+            foreach (var (owner, binding) in new[] { (firstOwner, firstBinding), (secondOwner, secondBinding) })
+            {
+                XAssert.IsFalse(owner.IsDisposed);
+                XAssert.AreEqual((uint)binding.NativeResult, owner.Inject(17, inheritedHandles: false));
+                CreateDetouredProcessStatus status = ProcessUtilities.CreateDetouredProcess(
+                    "binding-command",
+                    0,
+                    IntPtr.Zero,
+                    "binding-directory",
+                    invalidHandle,
+                    invalidHandle,
+                    invalidHandle,
+                    invalidHandle,
+                    owner,
+                    out SafeProcessHandle process,
+                    out SafeThreadHandle thread,
+                    out int processId,
+                    out int errorCode);
+
+                XAssert.AreEqual(CreateDetouredProcessStatus.HandleInheritanceFailed, status);
+                XAssert.AreEqual(binding.NativeResult, errorCode);
+                XAssert.AreEqual(binding.NativeResult + 1, processId);
+                XAssert.IsNull(process);
+                XAssert.IsNull(thread);
+                owner.Dispose();
+                owner.Dispose();
+                XAssert.IsTrue(owner.IsDisposed);
+                XAssert.ArrayEqual(new[] { "Create", "Inject", "Root", "Destroy" }, binding.Calls.ToArray());
+            }
+        }
+
+        [Fact]
+        public void PinnedPublicDeploymentIncludesArm64Payload()
+        {
+            var relativePaths = new[]
+            {
+                @"X64\BuildXLNatives.dll",
+                @"X64\BuildXLNatives2.dll",
+                @"X86\DetoursServices.dll",
+                @"X86\DetoursServices2.dll",
+                @"X64\DetoursServices.dll",
+                @"X64\DetoursServices2.dll",
+                @"ARM64\DetoursServices2.dll",
+            };
+
+            foreach (string relativePath in relativePaths)
+            {
+                string componentPath = Path.Combine(AppContext.BaseDirectory, relativePath);
+                XAssert.IsTrue(
+                    File.Exists(componentPath),
+                    $"Windows deployment is missing native component: {componentPath}");
+
+                string debugPath = Path.ChangeExtension(componentPath, ".pdb");
+                XAssert.IsTrue(
+                    File.Exists(debugPath),
+                    $"Windows deployment is missing native debug symbols: {debugPath}");
+
+                using (var stream = File.OpenRead(componentPath))
+                using (var reader = new PEReader(stream))
+                {
+                    DebugDirectoryEntry codeView = reader.ReadDebugDirectory()
+                        .Single(entry => entry.Type == DebugDirectoryEntryType.CodeView);
+                    string linkedDebugPath = reader.ReadCodeViewDebugDirectoryData(codeView).Path;
+                    XAssert.IsTrue(
+                        string.Equals(Path.GetFileName(debugPath), Path.GetFileName(linkedDebugPath), StringComparison.OrdinalIgnoreCase),
+                        $"Linked PDB '{linkedDebugPath}' must retain the deployed name '{debugPath}'.");
+                }
+            }
         }
 
         /// <summary>
@@ -1585,6 +2046,20 @@ namespace Test.BuildXL.Processes.Detours
             TestSolutionMockupManifestTest(10000);
         }
 
+        private static void AssertMissingExecutableRootFailure(
+            CreateDetouredProcessStatus status,
+            int errorCode,
+            int processId,
+            SafeProcessHandle processHandle,
+            SafeThreadHandle threadHandle)
+        {
+            XAssert.AreEqual(CreateDetouredProcessStatus.ProcessCreationFailed, status);
+            XAssert.AreEqual(NativeIOConstants.ErrorFileNotFound, errorCode);
+            XAssert.AreEqual(0, processId);
+            XAssert.IsTrue(processHandle == null || processHandle.IsInvalid);
+            XAssert.IsTrue(threadHandle == null || threadHandle.IsInvalid);
+        }
+
         private DirectoryTranslator CreateDirectoryTranslator()
         {
             var translator = new DirectoryTranslator();
@@ -1593,6 +2068,167 @@ namespace Test.BuildXL.Processes.Detours
 
             translator.Seal();
             return translator;
+        }
+
+        private sealed class LegacyRootInjector : IProcessInjector
+        {
+            public bool IsDisposed => false;
+
+            public int PointerRequests { get; private set; }
+
+            public IntPtr Injector()
+            {
+                PointerRequests++;
+                return IntPtr.Zero;
+            }
+
+            public uint Inject(uint processId, bool inheritedHandles)
+            {
+                throw new InvalidOperationException("The legacy root probe must not inject a child.");
+            }
+
+            public void Dispose()
+            {
+            }
+        }
+
+        private sealed class RecordingInjectorNativeMethods : IDetouredProcessNativeMethods
+        {
+            private readonly IntPtr m_injector;
+
+            public RecordingInjectorNativeMethods(IntPtr injector, int nativeResult)
+            {
+                m_injector = injector;
+                NativeResult = nativeResult;
+            }
+
+            public int NativeResult { get; }
+
+            public List<string> Calls { get; } = new();
+
+            public IntPtr CreateInjector(
+                ref Guid payloadGuid,
+                SafeHandle remoteInjectorPipe,
+                SafeHandle reportPipe,
+                string dllX86,
+                string dllX64,
+                string dllArm64,
+                int payloadSize,
+                IntPtr payload)
+            {
+                Calls.Add("Create");
+                XAssert.AreEqual("binding-x86", dllX86);
+                XAssert.AreEqual("binding-x64", dllX64);
+                XAssert.AreEqual("binding-arm64", dllArm64);
+                XAssert.AreEqual(2, payloadSize);
+                var bytes = new byte[payloadSize];
+                Marshal.Copy(payload, bytes, 0, bytes.Length);
+                XAssert.ArrayEqual(new byte[] { 22, 33 }, bytes);
+                return m_injector;
+            }
+
+            public uint Inject(IntPtr injector, uint processId, bool inheritedHandles)
+            {
+                XAssert.AreEqual(m_injector, injector);
+                XAssert.AreEqual((uint)17, processId);
+                XAssert.IsFalse(inheritedHandles);
+                Calls.Add("Inject");
+                return (uint)NativeResult;
+            }
+
+            public CreateDetouredProcessStatus CreateDetouredProcess(
+                string lpcwCommandLine,
+                int dwCreationFlags,
+                IntPtr lpEnvironment,
+                string lpcwWorkingDirectory,
+                SafeHandle hStdInput,
+                SafeHandle hStdOutput,
+                SafeHandle hStdError,
+                SafeHandle hJob,
+                IntPtr injector,
+                out SafeProcessHandle phProcess,
+                out SafeThreadHandle phThread,
+                out int pdwProcessId,
+                out int errorCode)
+            {
+                XAssert.AreEqual(m_injector, injector);
+                Calls.Add("Root");
+                phProcess = null;
+                phThread = null;
+                pdwProcessId = NativeResult + 1;
+                errorCode = NativeResult;
+                return CreateDetouredProcessStatus.HandleInheritanceFailed;
+            }
+
+            public void Destroy(IntPtr injector)
+            {
+                XAssert.AreEqual(m_injector, injector);
+                Calls.Add("Destroy");
+            }
+
+            public bool ApplyDriveMappings(PathMapping[] mappings)
+            {
+                throw new InvalidOperationException("Injector forwarding must not apply drive mappings.");
+            }
+        }
+
+        private sealed class RootCreatingInjector : IDetouredProcessInjector
+        {
+            private readonly IReadOnlyList<SafeHandle> m_expectedHandles;
+
+            public RootCreatingInjector(IReadOnlyList<SafeHandle> expectedHandles)
+            {
+                m_expectedHandles = expectedHandles;
+            }
+
+            public bool IsDisposed => false;
+
+            public int CreateCalls { get; private set; }
+
+            public IntPtr Injector()
+            {
+                throw new InvalidOperationException("Root creation must use its injector owner, not borrow its pointer.");
+            }
+
+            public uint Inject(uint processId, bool inheritedHandles)
+            {
+                throw new InvalidOperationException("The root-forwarding proof must not perform broker injection.");
+            }
+
+            public CreateDetouredProcessStatus CreateDetouredProcess(
+                string lpcwCommandLine,
+                int dwCreationFlags,
+                IntPtr lpEnvironment,
+                string lpcwWorkingDirectory,
+                SafeHandle hStdInput,
+                SafeHandle hStdOutput,
+                SafeHandle hStdError,
+                SafeHandle hJob,
+                out SafeProcessHandle phProcess,
+                out SafeThreadHandle phThread,
+                out int pdwProcessId,
+                out int errorCode)
+            {
+                CreateCalls++;
+                XAssert.AreEqual("owner-command /arg", lpcwCommandLine);
+                XAssert.AreEqual(17, dwCreationFlags);
+                XAssert.AreEqual(new IntPtr(23), lpEnvironment);
+                XAssert.AreEqual("owner-working-directory", lpcwWorkingDirectory);
+                XAssert.IsTrue(ReferenceEquals(m_expectedHandles[0], hStdInput));
+                XAssert.IsTrue(ReferenceEquals(m_expectedHandles[1], hStdOutput));
+                XAssert.IsTrue(ReferenceEquals(m_expectedHandles[2], hStdError));
+                XAssert.IsTrue(ReferenceEquals(m_expectedHandles[3], hJob));
+
+                phProcess = null;
+                phThread = null;
+                pdwProcessId = 12345;
+                errorCode = 56789;
+                return CreateDetouredProcessStatus.HandleInheritanceFailed;
+            }
+
+            public void Dispose()
+            {
+            }
         }
     }
 }

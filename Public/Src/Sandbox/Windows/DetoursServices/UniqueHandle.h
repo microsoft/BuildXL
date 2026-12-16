@@ -8,7 +8,7 @@ class unique_handle
 {
 private:
     HANDLE _handle;
-    void close()
+    void close() noexcept
     {
         if (_handle != Invalid)
         {
@@ -25,7 +25,7 @@ private:
     }
 
 public:
-    explicit unique_handle(HANDLE value = Invalid) : _handle(value) {}
+    explicit unique_handle(HANDLE value = Invalid) noexcept : _handle(value) {}
     unique_handle(unique_handle &&right) : _handle(right.release()) {}
     ~unique_handle() { close(); }
 
@@ -39,7 +39,7 @@ public:
         return *this;
     }
 
-    HANDLE get() const { return _handle; }
+    HANDLE get() const noexcept { return _handle; }
     void reset(HANDLE handle = Invalid)
     {
         HANDLE oldHandle = replace(handle);
@@ -63,7 +63,7 @@ public:
         }
         return true;
     }
-    bool isValid() const { return _handle != Invalid; }
+    bool isValid() const noexcept { return _handle != Invalid; }
 
     unique_handle(unique_handle const &) = delete;
     unique_handle & operator=(unique_handle const &) = delete;

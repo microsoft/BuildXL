@@ -2,12 +2,16 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 #pragma once
+#include "DataTypes.h"
 #include "UniqueHandle.h"
 #include "DebuggingHelpers.h"
+#include "ProcessArchitectureDetector.h"
 
 using std::unique_ptr;
 using std::vector;
 using std::string;
+
+struct ProcessInjectionCapabilities;
 
 // This class does drive mapping and injection of payload and DLL into
 // a process. It may do it directly or remotely. The remote injection
@@ -21,6 +25,9 @@ using std::string;
 class DetouredProcessInjector
 {
 private:
+    // Native unit tests reach the private routing members through this class.
+    friend class DetouredProcessInjectorTestability;
+
     uint32_t _tag;            // this value is a sanity check to make sure that we are looking at a valid object
 
     // A flag set for wow64 process
@@ -43,7 +50,11 @@ private:
     vector<HANDLE> _otherHandles;
     string _dllX86;
     string _dllX64;
+    string _dllArm64;
+    uint32_t _dllPathCount = ManifestDllBlock::X86X64PathCount;
     GUID _payloadGuid;
+    ProcessMachineCapabilities _processMachineCapabilities;
+    bool _probeProcessMachineCapabilities = false;
     bool _alwaysRemoteInjectFromWow64Process = false;
     bool _initialized = false;
 
@@ -59,27 +70,28 @@ private:
         LockGuard() = delete;
         LockGuard(const LockGuard&) = delete;
         LockGuard& operator=(LockGuard const &) = delete;
+        LockGuard(LockGuard&&) = delete;
+        LockGuard& operator=(LockGuard&&) = delete;
     };
 
     // Convert uint64 to HANDLE
-    static inline HANDLE Uint64ToHandle(uint64_t value)
+    static inline HANDLE Uint64ToHandle(uint64_t value) noexcept
     {
         if (s_is64BitProcess)
         {
             return reinterpret_cast<HANDLE>(value);
         }
         else {
-#pragma warning( push )
-#pragma warning( disable: 4312 )
-            return reinterpret_cast<HANDLE>(static_cast<uint32_t>(value & UINT32_MAX));
-#pragma warning( pop )
+            ULARGE_INTEGER handleValue = {};
+            handleValue.QuadPart = value;
+            return ULongToHandle(handleValue.LowPart);
         }
     }
 
     // Duplicate handle for the specified process and convert the new handle to uint64
-    static inline uint64_t DuplicateHandleToUint64(HANDLE processHandle, HANDLE value)
+    static inline uint64_t DuplicateHandleToUint64(HANDLE processHandle, HANDLE value) noexcept
     {
-        HANDLE targetValue;
+        HANDLE targetValue = INVALID_HANDLE_VALUE;
         if (value == INVALID_HANDLE_VALUE ||
                 !DuplicateHandle(GetCurrentProcess(), value, processHandle, &targetValue, 0, TRUE, DUPLICATE_SAME_ACCESS)) {
             targetValue = INVALID_HANDLE_VALUE;
@@ -97,29 +109,82 @@ private:
     // change the check to the one commented out when the bug is fixed.
 #pragma warning( push )
 #pragma warning( disable: 4100 )
-    inline bool NeedRemoteInjection(HANDLE processHandle)
+    inline bool NeedRemoteInjection(HANDLE processHandle) noexcept
     {
         return s_isWow64Process && (_alwaysRemoteInjectFromWow64Process || _mapDirectory.isValid() || !isWow64Process(processHandle));
     }
 #pragma warning( pop )
 
-    // Given all data, compute the size of the wrapped payload
-    uint32_t inline WrapperSize() const
+    LPCSTR PayloadPath(ProcessArchitecture architecture) const noexcept
     {
-        // The data must contain the size, handle count, the handles, and the payload
-        return static_cast<uint32_t>(2 * sizeof(uint32_t) + (c_minHandleCount + _otherHandles.size()) * sizeof(uint64_t) + _payloadSize);
+        switch (architecture)
+        {
+        case ProcessArchitecture::X86:
+            return _dllX86.c_str();
+        case ProcessArchitecture::X64:
+        case ProcessArchitecture::Arm64Ec:
+            return _dllX64.c_str();
+        case ProcessArchitecture::Arm64:
+            return _dllArm64.c_str();
+        case ProcessArchitecture::Unsupported:
+            return "";
+        }
+
+        return "";
     }
 
+    ProcessInjectionCapabilities GetProcessInjectionCapabilities() const noexcept;
+    DWORD InjectProcess(
+        HANDLE processHandle,
+        DWORD processId,
+        bool inheritedHandles,
+        const ProcessInjectionCapabilities& injectionCapabilities);
+    DWORD LocalInjectProcess(
+        HANDLE processHandle,
+        bool inheritedHandles,
+        LPCSTR dll,
+        HMODULE imageBase,
+        WORD targetMachine);
+    DWORD CompleteLocalInjectProcess(
+        HANDLE processHandle,
+        bool inheritedHandles);
 
-    // Clear the object (free memory, etc.)
-    void Clear();
+    // Computes the wrapper size for the format documented by Init and written by LocalInjectProcess in DetouredProcessInjector.cpp.
+    // Includes two uint32_t fields, the three required uint64_t handles (map directory, injector pipe, report pipe),
+    // extra handles and payload bytes. Arithmetic is widened to 64 bits; assert checks overflow only in debug.
+    // Manifest payloads and handle lists are far below 4 GB in practice; this is not a release-time size check.
+    uint32_t inline WrapperSize() const noexcept
+    {
+        uint64_t handleCount = c_minHandleCount;
+        handleCount += _otherHandles.size();
 
+        ULARGE_INTEGER wrapperSize = {};
+        wrapperSize.QuadPart =
+            2ULL * sizeof(uint32_t)
+            + handleCount * sizeof(uint64_t)
+            + _payloadSize;
+        assert(wrapperSize.HighPart == 0);
+        return wrapperSize.LowPart;
+    }
 public:
     // Check if the process is wow64
-    static bool isWow64Process(HANDLE processHandle);
+    static bool isWow64Process(HANDLE processHandle) noexcept;
     
-    // The only constructor requires the payload GUID
-    DetouredProcessInjector(const GUID &payloadGuid) : _tag(c_buildxlInjectorTag), _payloadGuid(payloadGuid)
+    // Defer the host capability probe until an ARM64 payload makes architecture routing possible.
+    DetouredProcessInjector(const GUID &payloadGuid)
+        : DetouredProcessInjector(
+            payloadGuid,
+            ProcessMachineCapabilities())
+    {
+        _probeProcessMachineCapabilities = true;
+    }
+
+    DetouredProcessInjector(
+        const GUID &payloadGuid,
+        const ProcessMachineCapabilities &processMachineCapabilities)
+        : _tag(c_buildxlInjectorTag),
+          _payloadGuid(payloadGuid),
+          _processMachineCapabilities(processMachineCapabilities)
     {
         InitializeCriticalSection(&_injectorLock);
     }
@@ -142,9 +207,62 @@ public:
     {
         _dllX86 = dllX86;
         _dllX64 = dllX64;
+        _dllArm64.clear();
+        _dllPathCount = ManifestDllBlock::X86X64PathCount;
     }
 
-    void inline SetAlwaysRemoteInjectFromWow64Process(bool alwaysRemoteInjectFromWow64Process)
+    void inline SetDlls(LPCSTR dllX86, LPCSTR dllX64, LPCSTR dllArm64)
+    {
+        _dllX86 = dllX86;
+        _dllX64 = dllX64;
+        _dllArm64 = dllArm64;
+        _dllPathCount = ManifestDllBlock::X86X64Arm64PathCount;
+        if (_probeProcessMachineCapabilities && !_dllArm64.empty())
+        {
+            _processMachineCapabilities = GetCurrentProcessMachineCapabilities();
+            _probeProcessMachineCapabilities = false;
+        }
+    }
+
+    bool inline SetDlls(PCManifestDllBlock dllBlock)
+    {
+        if (dllBlock == nullptr)
+        {
+            return false;
+        }
+
+        switch (dllBlock->StringCount)
+        {
+        case ManifestDllBlock::X86X64PathCount:
+            SetDlls(
+                dllBlock->GetDllString(ManifestDllBlock::DllX86Index),
+                dllBlock->GetDllString(ManifestDllBlock::DllX64Index));
+            return true;
+        case ManifestDllBlock::X86X64Arm64PathCount:
+            SetDlls(
+                dllBlock->GetDllString(ManifestDllBlock::DllX86Index),
+                dllBlock->GetDllString(ManifestDllBlock::DllX64Index),
+                dllBlock->GetDllString(ManifestDllBlock::DllArm64Index));
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    bool ShouldUseProcessArchitectureRouting(const ProcessMachineCapabilities& capabilities) const noexcept
+    {
+        return _dllPathCount == ManifestDllBlock::X86X64Arm64PathCount
+            && !_dllArm64.empty()
+            && capabilities.NativeMachine == IMAGE_FILE_MACHINE_ARM64
+            && capabilities.SupportsProcessMachineTypeInfo;
+    }
+
+    bool ShouldUseProcessArchitectureRouting() const noexcept
+    {
+        return ShouldUseProcessArchitectureRouting(_processMachineCapabilities);
+    }
+
+    void inline SetAlwaysRemoteInjectFromWow64Process(bool alwaysRemoteInjectFromWow64Process) noexcept
     {
         _alwaysRemoteInjectFromWow64Process = alwaysRemoteInjectFromWow64Process;
     }
@@ -152,7 +270,7 @@ public:
     // Set "other" handles. These are duplicated if needed.
     void SetHandles(uint32_t otherHandleCount, PHANDLE otherHandles);
 
-    inline bool IsValid() const
+    inline bool IsValid() const noexcept
     {
 #ifdef _DEBUG
         assert(_tag == c_buildxlInjectorTag);
@@ -161,14 +279,20 @@ public:
     }
 
     // Getters
-    HANDLE MapDirectory() const { return _mapDirectory.get(); }
-    HANDLE RemoteInjectorPipe() const { return _remoteInjectorPipe.get(); }
-    HANDLE ReportPipe() const { return _reportPipe.get(); }
-    LPCBYTE Payload() const { return _payload.get(); }
-    uint32_t PayloadSize() const { return _payloadSize; }
-    uint32_t OtherHandleCount() const { return static_cast<uint32_t>(_otherHandles.size()); }
-    const HANDLE *OtherHandles() const { return _otherHandles.data(); }
-    bool IsInitialized() { return _initialized; }
+    HANDLE MapDirectory() const noexcept { return _mapDirectory.get(); }
+    HANDLE RemoteInjectorPipe() const noexcept { return _remoteInjectorPipe.get(); }
+    HANDLE ReportPipe() const noexcept { return _reportPipe.get(); }
+    LPCBYTE Payload() const noexcept { return _payload.get(); }
+    uint32_t PayloadSize() const noexcept { return _payloadSize; }
+    uint32_t OtherHandleCount() const noexcept
+    {
+        ULARGE_INTEGER handleCount = {};
+        handleCount.QuadPart = _otherHandles.size();
+        assert(handleCount.HighPart == 0);
+        return handleCount.LowPart;
+    }
+    const HANDLE *OtherHandles() const noexcept { return _otherHandles.data(); }
+    bool IsInitialized() const noexcept { return _initialized; }
 
     // This method will inject the data stored in the object into the specified process.
     //   processHandle - the process to inject
@@ -182,41 +306,30 @@ public:
 
     // Do either local or remote injection, depending on bitness of the
     // injector and injectee processes.
-    DWORD InjectProcess(HANDLE processHandle, bool inheritedHandles)
-    {
-        return NeedRemoteInjection(processHandle)
-            ? RemoteInjectProcess(processHandle, inheritedHandles)
-            : LocalInjectProcess(processHandle, inheritedHandles);
-    }
+    DWORD InjectProcess(HANDLE processHandle, DWORD processId, bool inheritedHandles);
+    DWORD InjectProcess(DWORD processId);
 
     // No default constructor, no copies
     DetouredProcessInjector() = delete;
     DetouredProcessInjector(const DetouredProcessInjector &) = delete;
     DetouredProcessInjector& operator=(DetouredProcessInjector const &) = delete;
+    DetouredProcessInjector(DetouredProcessInjector&&) = delete;
+    DetouredProcessInjector& operator=(DetouredProcessInjector&&) = delete;
 
-#pragma warning( push )
-#pragma warning( disable: 4302 4310 4311 4826 )
     // Convert a handle to uint64_t
-    static inline uint64_t HandleToUint64(HANDLE value)
+    static inline uint64_t HandleToUint64(HANDLE value) noexcept
     {
-        if (s_is64BitProcess)
-        {
-            return static_cast<uint64_t>(reinterpret_cast<int64_t>(value));
-        }
-        else {
-            // Generally we don't want to sign extend the handle, only in case of the INVALID_HANDLE_VALUE. The compiler
-            // helpfully provides a warning when sign-extending pointers, therefore disable above warnings
-            return value == INVALID_HANDLE_VALUE ? (uint64_t)(int64_t)(int32_t)INVALID_HANDLE_VALUE : (uint64_t)value;
-        }
+        return value == INVALID_HANDLE_VALUE
+            ? UINT64_MAX
+            : reinterpret_cast<uintptr_t>(value);
     }
-#pragma warning( pop )
 
     inline void GetInjectionData(
         HANDLE processHandle,
         bool& isCurrent64BitProcess,
         bool& isCurrentWow64Process,
         bool& isProcessWow64,
-        bool& needsRemoteInjection)
+        bool& needsRemoteInjection) noexcept
     {
         isCurrent64BitProcess = s_is64BitProcess;
         isCurrentWow64Process = s_isWow64Process;
@@ -225,3 +338,7 @@ public:
     }
 };
 
+DWORD WINAPI DetouredProcessInjector_Inject(
+    DetouredProcessInjector* injector,
+    DWORD pid,
+    bool inheritedHandles);

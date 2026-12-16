@@ -248,7 +248,8 @@ namespace BuildXL.FrontEnd.Ninja
                 RetrieveBuildParameters(),
                 onResult: cleanUpOnResult,
                 useEBPFLinuxSandbox: Configuration.Sandbox.EnableEBPFLinuxSandbox,
-                ebpfRingBufferSizeMultiplier: Configuration.Sandbox.EBPFRingBufferSizeMultiplier);
+                ebpfRingBufferSizeMultiplier: Configuration.Sandbox.EBPFRingBufferSizeMultiplier,
+                sandboxKind: Configuration.Sandbox.UnsafeSandboxConfiguration.SandboxKind);
         }
 
         private void SerializeToolArguments(AbsolutePath outputFile, AbsolutePath argumentsFile)

@@ -13,18 +13,55 @@
 #include <initguid.h>
 #include "tracing.h"
 
-REGHANDLE g_DetoursTraceHandle;
+#include "Detours.BuildXL.h"
+#include "Detours.BuildXL.TraceMessage.h"
+#include "Detours.BuildXL.TraceProvider.h"
+
+std::atomic<REGHANDLE> g_DetoursTraceHandle { 0 };
+
+namespace
+{
+    BuildXLDetoursTracing::ProviderRegistration s_providerRegistration;
+}
 
 void DetourInitTracing() {
-    if (EventRegister(&DetoursTraceProvider, /*EnableCallback*/ NULL, /*CallbackContext*/ NULL, &g_DetoursTraceHandle) != 0) {
+    REGHANDLE traceHandle = 0;
+    const ULONG result = EventRegister(&DetoursTraceProvider, /*EnableCallback*/ NULL, /*CallbackContext*/ NULL, &traceHandle);
+    g_DetoursTraceHandle.store(traceHandle);
+    if (result != 0) {
         OutputDebugStringW(L"Failed to initialize Detours tracing (EventRegister failed)");
     }
 }
 
+ULONG WINAPI BuildXLDetourTraceInitialize()
+{
+    return BuildXLDetoursTracing::InitializeProvider(
+        s_providerRegistration, g_DetoursTraceHandle, DetoursTraceProvider, EventRegister);
+}
+
+ULONG WINAPI BuildXLDetourTraceRelease()
+{
+    return BuildXLDetoursTracing::ReleaseProvider(
+        s_providerRegistration, g_DetoursTraceHandle, EventUnregister);
+}
+
+BOOL WINAPI BuildXLDetourTraceEnabled(UCHAR level)
+{
+    return BuildXLDetoursTracing::IsEnabled(
+        g_DetoursTraceHandle.load(), level, EventProviderEnabled);
+}
+
+ULONG WINAPI BuildXLDetourTraceMessage(UCHAR level, PCWSTR message)
+{
+    return BuildXLDetoursTracing::WriteMessage(
+        g_DetoursTraceHandle.load(), level, message, EventProviderEnabled, EventWriteString);
+}
+
 void DetourTraceStringFormat(UCHAR level, LPCWSTR format, ...) {
     DWORD error = GetLastError();
+    const REGHANDLE traceHandle = g_DetoursTraceHandle.load();
 
-    if (g_DetoursTraceHandle == 0 || !EventProviderEnabled(g_DetoursTraceHandle, level, ~0U)) {
+    if (traceHandle == 0 || !EventProviderEnabled(traceHandle, level, ~0U)) {
         SetLastError(error);
         return;
     }
@@ -34,6 +71,6 @@ void DetourTraceStringFormat(UCHAR level, LPCWSTR format, ...) {
 
     wchar_t buf[256];
     _vsnwprintf_s(buf, _TRUNCATE, format, argptr);
-    EventWriteString(g_DetoursTraceHandle, level, /*keyword*/ 0, buf);
+    EventWriteString(traceHandle, level, /*keyword*/ 0, buf);
     SetLastError(error);
 }

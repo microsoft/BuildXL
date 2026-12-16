@@ -1,0 +1,2 @@
+# Empty patch context lines contain significant trailing spaces.
+cross-width-imports.patch text eol=lf whitespace=-blank-at-eol

@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-namespace Detours.Lib {
+namespace Detours.BuildXlFork {
     
     export declare const qualifier: BuildXLSdk.PlatformDependentQualifier;
     
@@ -83,6 +83,7 @@ namespace Detours.Lib {
                 f`tracing.h`,
                 f`target.h`,
                 Detours.Include.includes,
+                Detours.Integration.includes,
                 importFrom("WindowsSdk").UM.include,
                 importFrom("WindowsSdk").Shared.include,
                 importFrom("WindowsSdk").Ucrt.include,

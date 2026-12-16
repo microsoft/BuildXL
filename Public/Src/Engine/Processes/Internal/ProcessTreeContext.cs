@@ -14,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Native.IO;
 using BuildXL.Native.Processes;
+using BuildXL.Native.Processes.Windows;
 using BuildXL.Native.Streams;
 using BuildXL.Processes.Internal;
 using BuildXL.Utilities.Core;
@@ -62,13 +63,16 @@ namespace BuildXL.Processes
             Guid payloadGuid,
             SafeHandle reportPipe,
             ArraySegment<byte> payload,
-            string dllNameX64,
-            string dllNameX86,
+            BinaryPaths binaryPaths,
             int numRetriesPipeReadOnCancel,
             Action<string> debugReporter,
             LoggingContext loggingContext,
             Action onBrokeredInjectionFailure = null)
         {
+            string dllNameX64 = binaryPaths.DllNameX64;
+            string dllNameX86 = binaryPaths.DllNameX86;
+            string dllNameArm64 = binaryPaths.DllNameArm64;
+
             // We cannot create this object in a wow64 process
             Contract.Assume(!ProcessUtilities.IsWow64Process(), "ProcessTreeContext:ctor - Cannot run injection server in a wow64 32 bit process");
             Contract.Requires(loggingContext != null);
@@ -102,7 +106,15 @@ namespace BuildXL.Processes
                 }
 
                 // Create the injector. This will duplicate the handles.
-                Injector = ProcessUtilities.CreateProcessInjector(payloadGuid, childHandle, reportPipe, dllNameX86, dllNameX64, payload);
+                Injector = new ProcessInjectorWin(
+                    binaryPaths.DetoursKind,
+                    payloadGuid,
+                    childHandle,
+                    reportPipe,
+                    dllNameX86,
+                    dllNameX64,
+                    dllNameArm64,
+                    payload);
 
                 if (useManagedPipeReader)
                 {
@@ -143,7 +155,9 @@ namespace BuildXL.Processes
                     m_injectionRequestReader = null;
                 }
 
-                throw new BuildXLException("Process Tree Context injector could not be created", exception);
+                throw new BuildXLException(
+                    $"Process Tree Context injector could not be created (selected {binaryPaths.DetoursKind} native bridge: '{binaryPaths.NativeBridgePath}')",
+                    exception);
             }
             finally
             {

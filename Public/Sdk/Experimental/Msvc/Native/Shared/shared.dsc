@@ -4,7 +4,7 @@
 @@public
 export interface PlatformDependentQualifier extends Qualifier {
     configuration: "debug" | "release";
-    platform: "x86" | "x64";
+    platform: "x86" | "x64" | "arm64";
 }
 
 export declare const qualifier : PlatformDependentQualifier;

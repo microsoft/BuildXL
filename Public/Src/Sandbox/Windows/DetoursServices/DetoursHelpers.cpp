@@ -751,9 +751,6 @@ bool ParseFileAccessManifest(
 
     g_currentProcessCommandLine = GetCommandLine();
 
-    g_lpDllNameX86 = NULL;
-    g_lpDllNameX64 = NULL;
-
     g_manifestSize = payloadSize;
     size_t offset = 0;
 
@@ -958,20 +955,47 @@ bool ParseFileAccessManifest(
 
     offset += report->GetSize();
 
+    if (offset > payloadSize || payloadSize - offset < ManifestDllBlock::GetMinimumSize())
+    {
+        HandleDetoursInjectionAndCommunicationErrors(
+            DETOURS_PAYLOAD_PARSE_FAILED_19,
+            L"ParseFileAccessManifest: DLL block header exceeds the payload",
+            DETOURS_WINDOWS_LOG_MESSAGE_19);
+        return false;
+    }
+
     PCManifestDllBlock dllBlock = reinterpret_cast<PCManifestDllBlock>(&payloadBytes[offset]);
-    dllBlock->AssertValid();
+    const char* dllBlockError = dllBlock->CheckValid(payloadSize - offset);
+    if (dllBlockError != nullptr)
+    {
+        std::wstring errorMsg = DebugStringFormat(L"ParseFileAccessManifest: Invalid DLL block: %S", dllBlockError);
+        HandleDetoursInjectionAndCommunicationErrors(
+            DETOURS_PAYLOAD_PARSE_FAILED_19,
+            errorMsg.c_str(),
+            DETOURS_WINDOWS_LOG_MESSAGE_19);
+        return false;
+    }
 
-    g_lpDllNameX86 = dllBlock->GetDllString(0);
-    g_lpDllNameX64 = dllBlock->GetDllString(1);
+    if (!g_pDetouredProcessInjector->SetDlls(dllBlock))
+    {
+        HandleDetoursInjectionAndCommunicationErrors(
+            DETOURS_PAYLOAD_PARSE_FAILED_19,
+            L"ParseFileAccessManifest: Unsupported DLL block layout",
+            DETOURS_WINDOWS_LOG_MESSAGE_19);
+        return false;
+    }
 
-    // Update the injector with the DLLs
-    g_pDetouredProcessInjector->SetDlls(g_lpDllNameX86, g_lpDllNameX64);
     offset += dllBlock->GetSize();
 
     PCManifestSubstituteProcessExecutionShim pShimInfo = reinterpret_cast<PCManifestSubstituteProcessExecutionShim>(&payloadBytes[offset]);
     pShimInfo->AssertValid();
     offset += pShimInfo->GetSize();
     g_SubstituteProcessExecutionShimPath = CreateStringFromWriteChars(payloadBytes, offset);
+#if defined(_M_ARM64)
+    size_t pluginPathOffset = offset;
+    bool has32BitPlugin = g_SubstituteProcessExecutionShimPath != nullptr
+        && ParseUint32(payloadBytes, pluginPathOffset) != 0;
+#endif
     if (g_SubstituteProcessExecutionShimPath != nullptr)
     {
         g_ProcessExecutionShimAllProcesses = pShimInfo->ShimAllProcesses != 0;
@@ -994,6 +1018,15 @@ bool ParseFileAccessManifest(
             g_pShimProcessMatches->push_back(new ShimProcessMatch(processName, argumentMatch));
         }
     }
+
+#if defined(_M_ARM64)
+    if (has32BitPlugin || g_SubstituteProcessExecutionPluginDllPath != nullptr)
+    {
+        SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS);
+        Dbg(L"Substitute process decision plugins are not supported for native ARM64 parents.");
+        return false;
+    }
+#endif
 
     if (g_SubstituteProcessExecutionPluginDllPath != nullptr)
     {

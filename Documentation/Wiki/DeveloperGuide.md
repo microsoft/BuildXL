@@ -14,7 +14,14 @@ git config --global credential.azreposCredentialType oauth
 # Prerequesites
 ## Windows
 * Windows 10 is the minimum requirement for BuildXL. You do not need to install [Visual Studio](https://visualstudio.microsoft.com/vs/) to get a working build, but it can be very helpful and is recommended for Windows development.
-* (For the Public build) [Visual Studio 2022 Build Tools](https://aka.ms/vs/17/release/vs_BuildTools.exe) build tools must be installed. Within the Visual Studio installer under "Individual Components", search for and install "MSVC (v143) - VS 2022 C++ x64/x86 Spectre-mitigated libs (latest)". If you get an error about the build tools not being found after this installation, try setting the MSVC_VERSION environment variable to the exact version that was installed under "%Programfiles%\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC". See [visualCpp.dsc](../../Public/Sdk/Experimental/Msvc/VisualCpp/visualCpp.dsc) for more details about how this path is resolved
+* (For the Public build) Install [Visual Studio 2022 Build Tools](https://aka.ms/vs/17/release/vs_BuildTools.exe). In the Visual Studio Installer under **Individual components**, select:
+  * MSVC (v143) - VS 2022 C++ x64/x86 Spectre-mitigated libs (latest).
+  * MSVC v143 - VS 2022 C++ ARM64/ARM64EC build tools (Latest) (`Microsoft.VisualStudio.Component.VC.Tools.ARM64`).
+  * MSVC v143 - VS 2022 C++ ARM64/ARM64EC Spectre-mitigated libs (Latest) (`Microsoft.VisualStudio.Component.VC.Runtimes.ARM64.Spectre`).
+
+  The ARM64 components are needed on x64 build hosts too: Windows source builds cross-compile the ARM64 Detours payload included in the deployment. This does not require an ARM64 host or runtime opt-in.
+
+  If the build tools still aren't found, set `MSVC_VERSION` to the exact version installed under `%ProgramFiles%\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC`. See [visualCpp.dsc](../../Public/Sdk/Experimental/Msvc/VisualCpp/visualCpp.dsc) for how this path is resolved.
 
 ## Linux
 See [Prepare Linux VM](/Documentation/Wiki/LinuxDevelopment/How_to_prep_VM.md)

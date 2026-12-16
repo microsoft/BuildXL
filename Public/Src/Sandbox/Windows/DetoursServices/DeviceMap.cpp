@@ -256,10 +256,14 @@ HANDLE WINAPI RemapDevices(__in uint32_t mapCount, __in PathMapping *mappings)
 
     HANDLE result = s_mapping.Create(mapCount, mappings);
 
+#if !defined(BUILDXL_DETOURS_PINNED_PUBLIC)
+    // Only the fork's map replaces the engine's device map. The pinned-public map just seeds WinDetours2 injectors,
+    // so both bridges translate their targets through the original map.
     if (result != INVALID_HANDLE_VALUE)
     {
         s_mapping.Apply();
     }
+#endif
 
     return result;
 }

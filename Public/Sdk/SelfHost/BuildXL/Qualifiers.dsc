@@ -98,7 +98,7 @@ export interface AllSupportedQualifiersWithoutMacOS extends Qualifier {
  */
 @@public
 export interface PlatformDependentQualifier extends Qualifier {
-    platform: "x86" | "x64";
+    platform: "x86" | "x64" | "arm64";
     configuration: "debug" | "release";
 }
 

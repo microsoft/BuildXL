@@ -1443,12 +1443,13 @@ namespace BuildXL.Processes
             writer.Write(CheckedCode.DllBlock);
 #endif
 
-            // order has to match order in DetoursServices.cpp / ParseFileAccessManifest.
+            // CODESYNC: This order must match ManifestDllBlock::Dll*Index in Public/Src/Sandbox/Windows/DetoursServices/DataTypes.h.
             // $Note(bxl-team): These dll strings MUST be ASCII because IMAGE_EXPORT_DIRECTORY used by Detours only supports ASCII.
             PaddedByteString[] dlls =
             {
                 new PaddedByteString(Encoding.ASCII, setup.DllNameX86),
                 new PaddedByteString(Encoding.ASCII, setup.DllNameX64),
+                new PaddedByteString(Encoding.ASCII, setup.DllNameArm64),
             };
 
             uint totalSize = 0;

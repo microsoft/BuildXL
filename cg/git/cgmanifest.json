@@ -36,6 +36,15 @@
                     "commitHash": "21a0b1433e8ca281fd1f9fc15ba395ef33ed2686" 
                 }
             }
+        },
+        {
+            "component": {
+                "type": "git",
+                "git": {
+                    "repositoryUrl": "https://github.com/microsoft/Detours.git",
+                    "commitHash": "8ec477064c39a260fb6d9916c3e602168e63c0a4"
+                }
+            }
         }
     ]
 }

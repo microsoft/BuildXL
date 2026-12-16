@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
 using System.IO;
 using System.Linq;
+using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -76,7 +77,6 @@ namespace Test.BuildXL.Processes.Detours
             bool ignoreReparsePoints,
             BuildXLContext context,
             Process pip,
-            out string errorString,
             IDetoursEventListener detoursListener = null,
             bool existingDirectoryProbesAsEnumerations = false,
             bool disableDetours = false,
@@ -96,9 +96,10 @@ namespace Test.BuildXL.Processes.Detours
             bool preserveFileSharingBehaviour = false,
             bool ignoreDeviceIoControlGetReparsePoint = true,
             DirectoryTranslator directoryTranslator = null,
-            bool monitorCreateProcessAsUser = false)
+            bool monitorCreateProcessAsUser = false,
+            SandboxKind sandboxKind = SandboxKind.Default,
+            IProcessPipExecutionPlugin plugin = null)
         {
-            errorString = null;
             directoryTranslator ??= CreateDirectoryTranslator(context, directoriesToTranslate);
 
             directoryTranslator.Seal();
@@ -119,7 +120,7 @@ namespace Test.BuildXL.Processes.Detours
                     IgnoreZwOtherFileInformation = ignoreZwOtherFileInformation,
                     IgnoreNonCreateFileReparsePoints = ignoreNonCreateFileReparsePoints,
                     IgnoreSetFileInformationByHandle = ignoreSetFileInformationByHandle,
-                    SandboxKind = disableDetours ? SandboxKind.None : SandboxKind.Default,
+                    SandboxKind = disableDetours ? SandboxKind.None : sandboxKind,
                     MonitorNtCreateFile = monitorNtCreate,
                     IgnoreGetFinalPathNameByHandle = ignoreGetFinalPathNameByHandle,
                     IgnoreDeviceIoControlGetReparsePoint = ignoreDeviceIoControlGetReparsePoint,
@@ -163,7 +164,8 @@ namespace Test.BuildXL.Processes.Detours
                 buildEngineDirectory: binDirectory,
                 directoryTranslator: directoryTranslator,
                 tempDirectoryCleaner: MoveDeleteCleaner,
-                detoursListener: detoursListener).RunAsync(sandboxConnection: GetEBPFAwareSandboxConnection());
+                detoursListener: detoursListener,
+                plugin: plugin).RunAsync(sandboxConnection: GetEBPFAwareSandboxConnection());
         }
 
         private DirectoryTranslator CreateDirectoryTranslator(BuildXLContext context, List<TranslateDirectoryData> directoriesToTranslate)
@@ -580,8 +582,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreZwOtherFileInformation: false,
                     ignorePreloadedDlls: ignorePreloadedDlls,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -640,7 +641,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     preserveFileSharingBehaviour: preserveFileSharingBehaviour);
 
                 if (preserveFileSharingBehaviour)
@@ -705,8 +705,7 @@ namespace Test.BuildXL.Processes.Detours
                         ignoreReparsePoints: false,
                         disableDetours: false,
                         context: context,
-                        pip: process,
-                        errorString: out _);
+                        pip: process);
 
                     VerifyNormalSuccess(context, result);
 
@@ -767,8 +766,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 // Expect ERROR_FILE_NOT_FOUND from probing non-existent file CreateFileW("nonexistent-file") although
                 // the subsequent file deletion is successful.
@@ -817,8 +815,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreZwOtherFileInformation: false,
                     monitorZwCreateOpenQueryFile: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 if (result.Status == SandboxedProcessPipExecutionStatus.ExecutionFailed)
                 {
@@ -875,8 +872,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreZwOtherFileInformation: true,
                     monitorZwCreateOpenQueryFile: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -924,8 +920,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreZwOtherFileInformation: false,
                     monitorZwCreateOpenQueryFile: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -977,8 +972,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -1036,8 +1030,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -1129,8 +1122,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 XAssert.IsFalse(File.Exists(firstTestFile));
 
@@ -1246,7 +1238,6 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     context: context,
                     pip: pip,
-                    errorString: out _,
                     ignoreGetFinalPathNameByHandle: ignoreGetFinalPathNameByHandle,
                     directoriesToTranslate:
                         new List<TranslateDirectoryData>
@@ -1332,8 +1323,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -1411,8 +1401,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     context: context,
                     pip: pip,
-                    unexpectedFileAccessesAreErrors: false,
-                    errorString: out _);
+                    unexpectedFileAccessesAreErrors: false);
 
                 VerifyNormalSuccess(context, result);
 
@@ -1490,7 +1479,6 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     context: context,
                     pip: pip,
-                    errorString: out _,
                     // with this flag set to 'true', Detours should not interpret CreateDirectory as a read-only probe => CreateDirectory should be denied
                     enforceAccessPoliciesOnDirectoryCreation: true);
 
@@ -1601,8 +1589,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyExecutionStatus(context, result, SandboxedProcessPipExecutionStatus.Succeeded);
 
@@ -1650,8 +1637,7 @@ namespace Test.BuildXL.Processes.Detours
                     // Ignore reparse point.
                     ignoreReparsePoints: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -1702,8 +1688,7 @@ namespace Test.BuildXL.Processes.Detours
                     // Ignore reparse point.
                     ignoreReparsePoints: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -1753,8 +1738,7 @@ namespace Test.BuildXL.Processes.Detours
                     // Don't ignore reparse point.
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -1806,8 +1790,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreFullReparsePointResolving: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
                 VerifyProcessCreations(context, result.AllReportedFileAccesses, [DetoursTestsExe]);
@@ -1858,8 +1841,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
                 VerifyProcessCreations(context, result.AllReportedFileAccesses, ["CreateSymbolicLinkTest2.exe"]);
@@ -1907,8 +1889,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyFileAccesses(
                     context,
@@ -1977,8 +1958,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyFileAccesses(
                     context,
@@ -2024,8 +2004,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -2073,8 +2052,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 // Error exit code and access denied.
                 SetExpectedFailures(1, 0);
@@ -2162,8 +2140,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 XAssert.AreEqual(1, result.ObservedFileAccesses.Count());
                 XAssert.AreEqual(testDirPath, result.ObservedFileAccesses[0].Path.ToString(pathTable));
@@ -2246,8 +2223,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     unexpectedFileAccessesAreErrors: unexpectedFileAccessesAreErrors,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 if (existingFile)
                 {
@@ -2372,8 +2348,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     unexpectedFileAccessesAreErrors: unexpectedFileAccessesAreErrors,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 if (unexpectedFileAccessesAreErrors)
                 {
@@ -2492,8 +2467,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 SetExpectedFailures(1, 0);
 
@@ -2546,8 +2520,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -2599,8 +2572,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 SetExpectedFailures(1, 0);
 
@@ -2655,8 +2627,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -2712,8 +2683,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -2771,8 +2741,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreNonCreateFileReparsePoints: false,
                     monitorZwCreateOpenQueryFile: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -2875,8 +2844,7 @@ namespace Test.BuildXL.Processes.Detours
                     enforceAccessPoliciesOnDirectoryCreation: true,
                     unexpectedFileAccessesAreErrors: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -3026,8 +2994,7 @@ namespace Test.BuildXL.Processes.Detours
                     enforceAccessPoliciesOnDirectoryCreation: true,
                     unexpectedFileAccessesAreErrors: true,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -3094,8 +3061,7 @@ namespace Test.BuildXL.Processes.Detours
                     enforceAccessPoliciesOnDirectoryCreation: true,
                     unexpectedFileAccessesAreErrors: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -3107,9 +3073,14 @@ namespace Test.BuildXL.Processes.Detours
             }
         }
 
-        [Fact]
-        public async Task CallOpenFileById()
+        [Theory]
+        [InlineData(true, SandboxKind.Default)]
+        [InlineData(false, SandboxKind.Default)]
+        [InlineData(true, SandboxKind.WinDetours2)]
+        [InlineData(false, SandboxKind.WinDetours2)]
+        public async Task CallOpenFileById(bool allowWrite, SandboxKind sandboxKind)
         {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
             var context = BuildXLContext.CreateInstanceForTesting();
             var pathTable = context.PathTable;
 
@@ -3128,11 +3099,14 @@ namespace Test.BuildXL.Processes.Detours
                     argumentStr: "CallOpenFileById",
                     inputFiles: ReadOnlyArray<FileArtifact>.FromWithoutCopy(FileArtifact.CreateSourceFile(fileF)),
                     inputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
-                    outputFiles: ReadOnlyArray<FileArtifactWithAttributes>.FromWithoutCopy(
-                        FileArtifactWithAttributes.FromFileArtifact(FileArtifact.CreateOutputFile(fileG), FileExistence.Required)),
+                    outputFiles: allowWrite
+                        ? ReadOnlyArray<FileArtifactWithAttributes>.FromWithoutCopy(
+                            FileArtifactWithAttributes.FromFileArtifact(FileArtifact.CreateOutputFile(fileG), FileExistence.Required))
+                        : ReadOnlyArray<FileArtifactWithAttributes>.Empty,
                     outputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
                     untrackedScopes: ReadOnlyArray<AbsolutePath>.Empty);
 
+                var observer = new ProcessInfoCapturingPlugin();
                 SandboxedProcessPipExecutionResult result = await RunProcessAsync(
                     pathTable: pathTable,
                     ignoreSetFileInformationByHandle: false,
@@ -3145,9 +3119,21 @@ namespace Test.BuildXL.Processes.Detours
                     unexpectedFileAccessesAreErrors: true,
                     context: context,
                     pip: process,
-                    errorString: out _);
+                    sandboxKind: sandboxKind,
+                    plugin: observer);
 
-                VerifyNormalSuccess(context, result);
+                if (allowWrite)
+                {
+                    VerifyNormalSuccess(context, result);
+                }
+                else
+                {
+                    SetExpectedFailures(1, 0);
+                    AssertVerboseEventLogged(ProcessesLogEventId.PipProcessDisallowedFileAccess);
+                    VerifyAccessDenied(context, result);
+                }
+
+                XAssert.AreEqual(allowWrite, File.Exists(fileG.ToString(pathTable)));
 
                 VerifyFileAccesses(
                     context,
@@ -3155,9 +3141,11 @@ namespace Test.BuildXL.Processes.Detours
                     new[]
                     {
                         (fileF, RequestedAccess.Read, FileAccessStatus.Allowed),
-                        (fileG, RequestedAccess.Write, FileAccessStatus.Allowed)
+                        (fileG, RequestedAccess.Write, allowWrite ? FileAccessStatus.Allowed : FileAccessStatus.Denied)
                     },
                     []);
+                XAssert.IsNotNull(observer.ProcessInfo);
+                XAssert.AreEqual(sandboxKind, observer.ProcessInfo.SandboxKind);
             }
         }
 
@@ -3195,8 +3183,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -3253,8 +3240,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -3310,8 +3296,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -3367,8 +3352,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -3424,8 +3408,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -3482,8 +3465,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 SetExpectedFailures(1, 0);
 
@@ -3537,8 +3519,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 SetExpectedFailures(1, 0);
 
@@ -3587,8 +3568,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
             }
@@ -3629,8 +3609,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 SetExpectedFailures(2, 0);
 
@@ -4035,8 +4014,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyExitCode(context, result, 267); // Invalid directory name
 
@@ -4078,8 +4056,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNoFileAccesses(result);
             }
@@ -4111,8 +4088,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNoFileAccesses(result);
             }
@@ -4148,8 +4124,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -4177,6 +4152,8 @@ namespace Test.BuildXL.Processes.Detours
         [Fact]
         public async Task TestNetworkPathNotDeclared()
         {
+            SkipUnlessDomainJoined();
+
             var context = BuildXLContext.CreateInstanceForTesting();
             var pathTable = context.PathTable;
 
@@ -4206,8 +4183,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 bool inputNotFound = result.AllReportedFileAccesses.Any(rfa =>
                     string.Equals(rfa.GetPath(pathTable), inputFile, OperatingSystemHelper.PathComparison)
@@ -4255,8 +4231,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 SetExpectedFailures(1, 1);
 
@@ -4267,6 +4242,8 @@ namespace Test.BuildXL.Processes.Detours
         [Fact]
         public async Task TestNetworkPathDeclared()
         {
+            SkipUnlessDomainJoined();
+
             var context = BuildXLContext.CreateInstanceForTesting();
             var pathTable = context.PathTable;
 
@@ -4296,12 +4273,16 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNoFileAccesses(result);
             }
         }
+
+        private static void SkipUnlessDomainJoined()
+            => Assert.SkipUnless(
+                !string.IsNullOrEmpty(IPGlobalProperties.GetIPGlobalProperties().DomainName),
+                "The network share authenticates through the domain; on a machine without one the open stalls until the process times out.");
 
         [Fact]
         public async Task TestDisableDetours()
@@ -4334,8 +4315,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: true,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNoFileAccesses(result);
             }
@@ -4374,8 +4354,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,  // Pip configuration takes precedence
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNoFileAccesses(result);
             }
@@ -4411,8 +4390,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 XAssert.AreEqual(inputFile, result.ObservedFileAccesses[0].Path.ToString(pathTable));
                 XAssert.AreEqual(1, result.ObservedFileAccesses.Length);
@@ -4460,8 +4438,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 if (!declareNonExistentFile)
                 {
@@ -4703,8 +4680,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 AssertVerboseEventLogged(ProcessesLogEventId.PipProcessDisallowedFileAccess);
                 SetExpectedFailures(1, 0);
@@ -4784,8 +4760,7 @@ namespace Test.BuildXL.Processes.Detours
                     pip: pip,
                     // Use unsafe probe by default because this test probes parent directories that can be directory symlinks or junctions.
                     // E.g., 'd:\dbs\el\bxlint\Out' with [C:\Windows\system32\cmd.exe:52040](Probe) FindFirstFileEx(...)
-                    probeDirectorySymlinkAsDirectory: true,
-                    errorString: out _);
+                    probeDirectorySymlinkAsDirectory: true);
 
                 SetExpectedFailures(1, 0);
                 AssertVerboseEventLogged(ProcessesLogEventId.PipProcessDisallowedFileAccess, 1);
@@ -4878,8 +4853,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     context: context,
                     pip: pip,
-                    binDirectory: exePath,
-                    errorString: out _);
+                    binDirectory: exePath);
 
                 VerifyNormalSuccess(context, result);
             }
@@ -4997,8 +4971,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreFullReparsePointResolving: false,
                     unexpectedFileAccessesAreErrors: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -5050,8 +5023,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -5107,8 +5079,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -5165,8 +5136,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 SetExpectedFailures(1, 0);
 
@@ -5233,7 +5203,6 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     context: context,
                     pip: pip,
-                    errorString: out _,
                     directoriesToTranslate:
                         new List<TranslateDirectoryData>
                         {
@@ -5303,7 +5272,6 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     context: context,
                     pip: pip,
-                    errorString: out _,
                     directoriesToTranslate: new List<TranslateDirectoryData>
                                             {
                                                 new TranslateDirectoryData(
@@ -5376,8 +5344,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -5449,8 +5416,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreNonCreateFileReparsePoints: false,
                     monitorZwCreateOpenQueryFile: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 if (!followChainOfSymlinks && IsNotEnoughPrivilegesError(result))
                 {
@@ -5545,8 +5511,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreNonCreateFileReparsePoints: false,
                     monitorZwCreateOpenQueryFile: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 if (!followChainOfSymlinks && IsNotEnoughPrivilegesError(result))
                 {
@@ -5630,8 +5595,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 SetExpectedFailures(1, 0);
 
@@ -5690,8 +5654,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -5755,8 +5718,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 SetExpectedFailures(1, 0);
 
@@ -5825,8 +5787,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -5923,8 +5884,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 if (useJunction)
                 {
@@ -6077,8 +6037,7 @@ namespace Test.BuildXL.Processes.Detours
                     monitorNtCreate: true,
                     ignoreReparsePoints: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -6118,7 +6077,6 @@ namespace Test.BuildXL.Processes.Detours
                 ignoreReparsePoints: false,
                 context: context,
                 pip: process,
-                errorString: out _,
                 directoriesToTranslate: translateDirectoryData);
 
             VerifyNormalSuccess(context, result);
@@ -6282,8 +6240,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreFullReparsePointResolving: false,
                     context: context,
                     pip: process,
-                    probeDirectorySymlinkAsDirectory: probeDirectorySymlinkAsDirectory,
-                    errorString: out _);
+                    probeDirectorySymlinkAsDirectory: probeDirectorySymlinkAsDirectory);
 
                 if (probeDirectorySymlinkAsDirectory)
                 {
@@ -6362,8 +6319,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     context: context,
                     pip: process,
-                    ignoreFullReparsePointResolving: ignoreFullReparsePointResolving,
-                    errorString: out _);
+                    ignoreFullReparsePointResolving: ignoreFullReparsePointResolving);
 
                 VerifyNormalSuccess(context, result);
 
@@ -6407,8 +6363,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     context: context,
                     pip: process,
-                    ignoreFullReparsePointResolving: false,
-                    errorString: out _);
+                    ignoreFullReparsePointResolving: false);
 
                 VerifyNormalSuccess(context, result);
 
@@ -6456,8 +6411,7 @@ namespace Test.BuildXL.Processes.Detours
                     context: context,
                     pip: process,
                     ignoreFullReparsePointResolving: false,
-                    unexpectedFileAccessesAreErrors: false,
-                    errorString: out _);
+                    unexpectedFileAccessesAreErrors: false);
 
                 VerifyNormalSuccess(context, result);
 
@@ -6510,8 +6464,7 @@ namespace Test.BuildXL.Processes.Detours
                     pip: process,
                     ignoreFullReparsePointResolving: false,
                     ignoreUntrackedPathsInFullReparsePointResolving: ignoreUntrackedPathsInFullReparsePointResolving,
-                    unexpectedFileAccessesAreErrors: false,
-                    errorString: out _);
+                    unexpectedFileAccessesAreErrors: false);
 
                 VerifyNormalSuccess(context, result);
 
@@ -6576,8 +6529,7 @@ namespace Test.BuildXL.Processes.Detours
                     probeDirectorySymlinkAsDirectory: probeDirectorySymlinkAsDirectory,
                     unexpectedFileAccessesAreErrors: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 if (withReparsePointFlag)
                 {
@@ -6674,11 +6626,105 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNoFileAccesses(result);
             }
+        }
+
+        [Fact]
+        public async Task DoesNotAttributePipeOpenToReusedFileHandle()
+        {
+            var context = BuildXLContext.CreateInstanceForTesting();
+
+            using (var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory))
+            {
+                var (result, inputPath, outputPath) = await RunPipeOpenAfterFileHandleReuseAsync(context, tempFiles, SandboxKind.WinDetours2);
+
+                VerifyNormalSuccess(context, result);
+                Assert.Equal("pipe after file reuse" + Environment.NewLine, File.ReadAllText(outputPath.ToString(context.PathTable)));
+                VerifyFileAccesses(
+                    context,
+                    result.AllReportedFileAccesses,
+                    new[] { (inputPath, RequestedAccess.Read, FileAccessStatus.Allowed) });
+            }
+        }
+
+        [Fact]
+        public async Task LegacyAttributesPipeOpenToReusedFileHandle()
+        {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
+            var context = BuildXLContext.CreateInstanceForTesting();
+
+            using (var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory))
+            {
+                var (result, inputPath, _) = await RunPipeOpenAfterFileHandleReuseAsync(context, tempFiles, SandboxKind.Default);
+
+                // The legacy generation still resolves the recycled pipe handle through the stale disk overlay.
+                VerifyAccessDenied(context, result);
+                VerifyFileAccesses(
+                    context,
+                    result.AllReportedFileAccesses,
+                    new[]
+                    {
+                        (inputPath, RequestedAccess.Read, FileAccessStatus.Allowed),
+                        (inputPath, RequestedAccess.Write, FileAccessStatus.Denied),
+                    });
+                SetExpectedFailures(1, 0);
+            }
+        }
+
+        private async Task<(SandboxedProcessPipExecutionResult Result, AbsolutePath InputPath, AbsolutePath OutputPath)> RunPipeOpenAfterFileHandleReuseAsync(
+            BuildXLContext context,
+            TempFileStorage tempFiles,
+            SandboxKind sandboxKind)
+        {
+            var pathTable = context.PathTable;
+            const string InputContent = "read-only disk input";
+            AbsolutePath inputPath = tempFiles.GetFileName(pathTable, "stale-root.txt");
+            FileArtifact input = WriteFile(pathTable, inputPath, InputContent);
+            AbsolutePath outputPath = tempFiles.GetFileName(pathTable, "stdout.txt");
+            FileArtifact output = FileArtifact.CreateOutputFile(outputPath);
+            var process = CreateDetourProcess(
+                context,
+                pathTable,
+                tempFiles,
+                argumentStr: "CallReopenPipeAfterFileHandleReuse",
+                inputFiles: ReadOnlyArray<FileArtifact>.FromWithoutCopy(input),
+                inputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                outputFiles: ReadOnlyArray<FileArtifactWithAttributes>.FromWithoutCopy(output.WithAttributes()),
+                outputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                untrackedScopes: ReadOnlyArray<AbsolutePath>.Empty).Override(standardOutput: output);
+
+            var observer = new ProcessInfoCapturingPlugin();
+            var sandboxConfiguration = new SandboxConfiguration
+            {
+                FileAccessIgnoreCodeCoverage = true,
+                LogFileAccessTables = true,
+                LogObservedFileAccesses = true,
+                FailUnexpectedFileAccesses = true,
+                UseExtraThreadToDrainNtClose = false,
+                UnsafeSandboxConfigurationMutable =
+                {
+                    UnexpectedFileAccessesAreErrors = true,
+                    MonitorNtCreateFile = true,
+                    SandboxKind = sandboxKind,
+                },
+            };
+
+            SandboxedProcessPipExecutionResult result = await RunProcess(
+                context,
+                sandboxConfiguration,
+                process,
+                fileAccessAllowlist: null,
+                rootMap: new Dictionary<string, string>(),
+                expander: SemanticPathExpander.Default,
+                plugin: observer);
+
+            Assert.Equal(InputContent, File.ReadAllText(inputPath.ToString(pathTable)));
+            XAssert.IsNotNull(observer.ProcessInfo);
+            XAssert.AreEqual(sandboxKind, observer.ProcessInfo.SandboxKind);
+            return (result, inputPath, outputPath);
         }
 
         [Fact]
@@ -6767,8 +6813,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 if (untracked)
                 {
@@ -6814,8 +6859,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
             }
@@ -6859,8 +6903,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreZwOtherFileInformation: true,
                     monitorZwCreateOpenQueryFile: true,
                     context: context,
-                    pip: pip,
-                    errorString: out _);
+                    pip: pip);
 
                 VerifyNormalSuccess(context, result);
 
@@ -6886,15 +6929,20 @@ namespace Test.BuildXL.Processes.Detours
             }
         }
 
-        [Fact]
-        public async Task CallCreateSelfForWrite()
+        [Theory]
+        [InlineData(SandboxKind.Default)]
+        [InlineData(SandboxKind.WinDetours2)]
+        public async Task CallCreateSelfForWrite(SandboxKind sandboxKind)
         {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
             var context = BuildXLContext.CreateInstanceForTesting();
             var pathTable = context.PathTable;
 
             using (var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory))
             {
                 AbsolutePath createdFile = tempFiles.GetFileName(pathTable, "CreateFile");
+                AbsolutePath outputPath = tempFiles.GetFileName(pathTable, "payload.txt");
+                FileArtifact standardOutput = FileArtifact.CreateOutputFile(outputPath);
 
                 var process = CreateDetourProcess(
                     context,
@@ -6903,9 +6951,11 @@ namespace Test.BuildXL.Processes.Detours
                     argumentStr: "CallCreateSelfForWrite",
                     inputFiles: ReadOnlyArray<FileArtifact>.Empty,
                     inputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
-                    outputFiles: ReadOnlyArray<FileArtifactWithAttributes>.FromWithoutCopy(FileArtifactWithAttributes.FromFileArtifact(FileArtifact.CreateSourceFile(createdFile), FileExistence.Required)),
+                    outputFiles: ReadOnlyArray<FileArtifactWithAttributes>.FromWithoutCopy(
+                        FileArtifactWithAttributes.FromFileArtifact(FileArtifact.CreateSourceFile(createdFile), FileExistence.Required),
+                        standardOutput.WithAttributes()),
                     outputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
-                    untrackedScopes: ReadOnlyArray<AbsolutePath>.Empty);
+                    untrackedScopes: ReadOnlyArray<AbsolutePath>.Empty).Override(standardOutput: standardOutput);
 
                 SandboxedProcessPipExecutionResult result = await RunProcessAsync(
                     pathTable: pathTable,
@@ -6916,12 +6966,227 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _);
+                    sandboxKind: sandboxKind);
+
+                VerifyNormalSuccess(context, result);
+                string payloadName = sandboxKind == SandboxKind.WinDetours2 ? "DetoursServices2.dll" : "DetoursServices.dll";
+                string expectedPayloadPath = Path.Combine(AppContext.BaseDirectory, DetourTestFolder, payloadName);
+                string output = File.ReadAllText(outputPath.ToString(pathTable));
+                XAssert.IsTrue(
+                    output.IndexOf($"Detours payload: {expectedPayloadPath}{Environment.NewLine}", StringComparison.OrdinalIgnoreCase) >= 0,
+                    $"The root must report the selected payload path. Output: {output}");
+                VerifyProcessCreations(context, result.AllReportedFileAccesses, new[] { DetoursTestsExe });
+                VerifyFileAccesses(
+                    context,
+                    result.AllReportedFileAccesses,
+                    new[] { (createdFile, RequestedAccess.Write, FileAccessStatus.Allowed) });
+            }
+        }
+
+#if TEST_PLATFORM_X64
+        // The system CRT write tests below are admitted by HasSplitX86CreateFileWEntriesAsync rather than by host architecture.
+        // The legacy generation hooks only the kernel32 CreateFileW import, so it misses the x86 CRT write only where
+        // KernelBase!CreateFileW is a distinct entry. That depends on the Windows image, not just on ARM64: on some ARM64
+        // images the legacy generation still reports the write.
+        [Theory]
+        [InlineData(SandboxKind.Default)]
+        [InlineData(SandboxKind.WinDetours2)]
+        public async Task ReportsSystemCrtWriteFrom32BitProcess(SandboxKind sandboxKind)
+        {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
+            var context = BuildXLContext.CreateInstanceForTesting();
+
+            using (var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory))
+            {
+                if (sandboxKind == SandboxKind.Default && await HasSplitX86CreateFileWEntriesAsync(context, tempFiles))
+                {
+                    Assert.Skip("The x86 kernel32 and KernelBase CreateFileW entries are distinct here; LegacyMissesSystemCrtWriteFrom32BitProcessOnArm64 pins the legacy generation.");
+                }
+
+                var (result, createdFile) = await RunSystemCrtWriteFrom32BitProcessAsync(context, tempFiles, sandboxKind);
+
+                VerifyNormalSuccess(context, result);
+                VerifyFileAccesses(
+                    context,
+                    result.AllReportedFileAccesses.Where(
+                        access => access.Process.Path.EndsWith(Path.Combine("x86", DetoursTestsExe), OperatingSystemHelper.PathComparison)).ToArray(),
+                    new[] { (createdFile, RequestedAccess.Write, FileAccessStatus.Allowed) });
+            }
+        }
+
+        [Fact]
+        public async Task LegacyMissesSystemCrtWriteFrom32BitProcessOnArm64()
+        {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
+            var context = BuildXLContext.CreateInstanceForTesting();
+
+            using (var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory))
+            {
+                if (!await HasSplitX86CreateFileWEntriesAsync(context, tempFiles))
+                {
+                    Assert.Skip("The x86 kernel32 and KernelBase CreateFileW entries coincide here, so the legacy generation reports the system CRT write.");
+                }
+
+                var (result, createdFile) = await RunSystemCrtWriteFrom32BitProcessAsync(context, tempFiles, SandboxKind.Default);
+
+                // The x86 system CRT opens through the distinct KernelBase!CreateFileW, which only WinDetours2 hooks.
+                VerifyExecutionStatus(context, result, SandboxedProcessPipExecutionStatus.FileAccessMonitoringFailed);
+                VerifyExitCode(context, result, NativeIOConstants.ErrorSuccess);
+                AssertVerboseEventLogged(ProcessesLogEventId.PipOutputNotAccessed);
+                XAssert.IsFalse(
+                    result.AllReportedFileAccesses.Any(
+                        access => string.Equals(access.GetPath(context.PathTable), createdFile.ToString(context.PathTable), OperatingSystemHelper.PathComparison)),
+                    "The legacy generation must not report the system CRT write on ARM64.");
+            }
+        }
+
+        private async Task<(SandboxedProcessPipExecutionResult Result, AbsolutePath CreatedFile)> RunSystemCrtWriteFrom32BitProcessAsync(
+            BuildXLContext context,
+            TempFileStorage tempFiles,
+            SandboxKind sandboxKind)
+        {
+            var pathTable = context.PathTable;
+            AbsolutePath createdFile = tempFiles.GetFileName(pathTable, "SystemCrtWrite.txt");
+
+            var process = CreateDetourProcess(
+                context,
+                pathTable,
+                tempFiles,
+                argumentStr: "CallSystemCrtWrite",
+                inputFiles: ReadOnlyArray<FileArtifact>.Empty,
+                inputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                outputFiles: ReadOnlyArray<FileArtifactWithAttributes>.FromWithoutCopy(
+                    FileArtifactWithAttributes.FromFileArtifact(FileArtifact.CreateOutputFile(createdFile), FileExistence.Required)),
+                outputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                untrackedScopes: ReadOnlyArray<AbsolutePath>.Empty,
+                detourTestFolder: "x86");
+
+            var observer = new ProcessInfoCapturingPlugin();
+            SandboxedProcessPipExecutionResult result = await RunProcessAsync(
+                pathTable: pathTable,
+                ignoreSetFileInformationByHandle: false,
+                ignoreZwRenameFileInformation: false,
+                monitorNtCreate: true,
+                ignoreReparsePoints: false,
+                disableDetours: false,
+                context: context,
+                pip: process,
+                sandboxKind: sandboxKind,
+                plugin: observer);
+
+            Assert.Equal(
+                System.Text.Encoding.ASCII.GetBytes("system CRT file output\n"),
+                File.ReadAllBytes(createdFile.ToString(pathTable)));
+            XAssert.IsNotNull(observer.ProcessInfo);
+            XAssert.AreEqual(sandboxKind, observer.ProcessInfo.SandboxKind);
+            return (result, createdFile);
+        }
+
+        /// <summary>
+        /// Whether the x86 fixture finds KernelBase!CreateFileW distinct from its imported kernel32 entry.
+        /// Only then does the system CRT write bypass the legacy generation's kernel32 hook.
+        /// </summary>
+        private async Task<bool> HasSplitX86CreateFileWEntriesAsync(BuildXLContext context, TempFileStorage tempFiles)
+        {
+            var pathTable = context.PathTable;
+            AbsolutePath outputPath = tempFiles.GetFileName(pathTable, "CreateFileWEntries.txt");
+            FileArtifact standardOutput = FileArtifact.CreateOutputFile(outputPath);
+
+            var process = CreateDetourProcess(
+                context,
+                pathTable,
+                tempFiles,
+                argumentStr: "ReportCreateFileWEntries",
+                inputFiles: ReadOnlyArray<FileArtifact>.Empty,
+                inputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                outputFiles: ReadOnlyArray<FileArtifactWithAttributes>.FromWithoutCopy(standardOutput.WithAttributes()),
+                outputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                untrackedScopes: ReadOnlyArray<AbsolutePath>.Empty,
+                detourTestFolder: "x86").Override(standardOutput: standardOutput);
+
+            SandboxedProcessPipExecutionResult result = await RunProcessAsync(
+                pathTable: pathTable,
+                ignoreSetFileInformationByHandle: false,
+                ignoreZwRenameFileInformation: false,
+                monitorNtCreate: true,
+                ignoreReparsePoints: false,
+                disableDetours: true,
+                context: context,
+                pip: process);
+
+            VerifyNormalSuccess(context, result);
+            string entries = File.ReadAllText(outputPath.ToString(pathTable)).Trim();
+            XAssert.IsTrue(entries == "split" || entries == "shared", $"Unexpected CreateFileW entry report: '{entries}'.");
+            return entries == "split";
+        }
+
+        [Theory]
+        [InlineData(SandboxKind.Default)]
+        [InlineData(SandboxKind.WinDetours2)]
+        public async Task CallBrokered64BitChildFrom32BitProcess(SandboxKind sandboxKind)
+        {
+            using var requestedKind = TestSandboxKind.UseRequestedKind();
+            var context = BuildXLContext.CreateInstanceForTesting();
+            var pathTable = context.PathTable;
+
+            using (var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory))
+            {
+                AbsolutePath createdFile = tempFiles.GetFileName(pathTable, "CreateFile");
+                AbsolutePath payloadPath = tempFiles.GetFileName(pathTable, "ChildPayload");
+                FileArtifact payloadOutput = FileArtifact.CreateOutputFile(payloadPath);
+                string currentCodeFolder = Path.GetDirectoryName(AssemblyHelper.GetAssemblyLocation(Assembly.GetExecutingAssembly()));
+                string childExecutable = Path.Combine(currentCodeFolder, "x64", DetoursTestsExe);
+                var childExecutableArtifact = FileArtifact.CreateSourceFile(AbsolutePath.Create(pathTable, childExecutable));
+
+                var process = CreateDetourProcess(
+                    context,
+                    pathTable,
+                    tempFiles,
+                    argumentStr: "CallCreate64BitChildForWrite",
+                    inputFiles: ReadOnlyArray<FileArtifact>.FromWithoutCopy(childExecutableArtifact),
+                    inputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                    outputFiles: ReadOnlyArray<FileArtifactWithAttributes>.FromWithoutCopy(
+                        FileArtifactWithAttributes.FromFileArtifact(FileArtifact.CreateSourceFile(createdFile), FileExistence.Required),
+                        payloadOutput.WithAttributes()),
+                    outputDirectories: ReadOnlyArray<DirectoryArtifact>.Empty,
+                    untrackedScopes: ReadOnlyArray<AbsolutePath>.Empty,
+                    detourTestFolder: "x86");
+
+                SandboxedProcessPipExecutionResult result = await RunProcessAsync(
+                    pathTable: pathTable,
+                    ignoreSetFileInformationByHandle: false,
+                    ignoreZwRenameFileInformation: false,
+                    monitorNtCreate: true,
+                    ignoreReparsePoints: false,
+                    disableDetours: false,
+                    context: context,
+                    pip: process,
+                    sandboxKind: sandboxKind);
 
                 VerifyNormalSuccess(context, result);
                 VerifyProcessCreations(context, result.AllReportedFileAccesses, new[] { DetoursTestsExe });
+
+                string childExecutableSuffix = Path.Combine("x64", DetoursTestsExe);
+                XAssert.IsTrue(
+                    result.AllReportedFileAccesses.Any(
+                        access => access.Operation == ReportedFileOperation.Process
+                            && access.GetPath(pathTable).EndsWith(childExecutableSuffix, OperatingSystemHelper.PathComparison)),
+                    string.Join(Environment.NewLine, result.AllReportedFileAccesses.Select(access => access.Describe())));
+
+                string payloadName = sandboxKind == SandboxKind.WinDetours2 ? "DetoursServices2.dll" : "DetoursServices.dll";
+                string expectedPayloadPath = Path.Combine(currentCodeFolder, "X64", payloadName);
+                string actualPayloadPath = File.ReadAllText(payloadPath.ToString(pathTable), System.Text.Encoding.Unicode);
+                XAssert.IsTrue(
+                    string.Equals(expectedPayloadPath, actualPayloadPath, StringComparison.OrdinalIgnoreCase),
+                    $"The brokered child must report the selected payload path. Actual: {actualPayloadPath}");
+                VerifyFileAccesses(
+                    context,
+                    result.AllReportedFileAccesses.Where(
+                        access => access.Process.Path.EndsWith(childExecutableSuffix, OperatingSystemHelper.PathComparison)).ToArray(),
+                    new[] { (createdFile, RequestedAccess.Write, FileAccessStatus.Allowed) });
             }
         }
+#endif
 
 #if TEST_PLATFORM_X86
         [Fact]
@@ -7070,7 +7335,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: false,
                     detoursListener: accumulator);
@@ -7149,7 +7413,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: false,
                     detoursListener: accumulator);
@@ -7216,7 +7479,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: false,
                     detoursListener: accumulator);
@@ -7282,7 +7544,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: false,
                     detoursListener: accumulator);
@@ -7351,7 +7612,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: false,
                     detoursListener: accumulator);
@@ -7425,7 +7685,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: false);
 
@@ -7514,7 +7773,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: true,
                     directoriesToEnableFullReparsePointParsing: new List<AbsolutePath>() { tempFiles.GetFileName(pathTable, directoryToEnforceReparsePointsFor) });
@@ -7590,7 +7848,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: ignoreFullReparsePointResolving,
                     directoriesToEnableFullReparsePointParsing: useSelectDirectoriesForFullyResolving
@@ -7684,7 +7941,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: false);
 
@@ -7759,7 +8015,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: true);
 
@@ -7818,7 +8073,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreNonCreateFileReparsePoints: false,
                     ignoreFullReparsePointResolving: false);
@@ -7886,8 +8140,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 XAssert.IsTrue(!Directory.Exists(sourceDir.ToString(context.PathTable)));
                 XAssert.IsTrue(Directory.Exists(destDir.ToString(context.PathTable)));
@@ -7927,8 +8180,7 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -7973,8 +8225,7 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     unexpectedFileAccessesAreErrors: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -8035,8 +8286,7 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     unexpectedFileAccessesAreErrors: false,
                     context: context,
-                    pip: process,
-                    errorString: out _);
+                    pip: process);
 
                 VerifyNormalSuccess(context, result);
 
@@ -8100,7 +8350,6 @@ namespace Test.BuildXL.Processes.Detours
                     ignoreReparsePoints: false,
                     disableDetours: false,
                     context: context,
-                    errorString: out _,
                     pip: process,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: false,
@@ -8159,7 +8408,6 @@ namespace Test.BuildXL.Processes.Detours
                     disableDetours: false,
                     context: context,
                     pip: process,
-                    errorString: out _,
                     unexpectedFileAccessesAreErrors: false,
                     ignoreFullReparsePointResolving: false,
                     ignoreDeviceIoControlGetReparsePoint: false);
@@ -8234,8 +8482,7 @@ namespace Test.BuildXL.Processes.Detours
                 ignoreZwOtherFileInformation: false,
                 monitorZwCreateOpenQueryFile: true,
                 context: context,
-                pip: pip,
-                errorString: out _);
+                pip: pip);
 
             if (apiName == "CreateFileTransactedW" && result.Status != SandboxedProcessPipExecutionStatus.Succeeded)
             {
@@ -8313,8 +8560,7 @@ namespace Test.BuildXL.Processes.Detours
                 ignoreZwOtherFileInformation: false,
                 monitorZwCreateOpenQueryFile: true,
                 context: context,
-                pip: pip,
-                errorString: out _);
+                pip: pip);
 
             if (apiName == "DeleteFileTransactedW" && result.Status != SandboxedProcessPipExecutionStatus.Succeeded)
             {
@@ -8384,8 +8630,7 @@ namespace Test.BuildXL.Processes.Detours
                 ignoreZwOtherFileInformation: false,
                 monitorZwCreateOpenQueryFile: true,
                 context: context,
-                pip: pip,
-                errorString: out _);
+                pip: pip);
 
             VerifyNormalSuccess(context, result);
 
@@ -8428,7 +8673,6 @@ namespace Test.BuildXL.Processes.Detours
                 disableDetours: false,
                 context: context,
                 pip: process,
-                errorString: out _,
                 unexpectedFileAccessesAreErrors: false,
                 ignoreFullReparsePointResolving: false,
                 ignoreDeviceIoControlGetReparsePoint: false,
@@ -8479,8 +8723,7 @@ namespace Test.BuildXL.Processes.Detours
                 ignoreZwOtherFileInformation: false,
                 monitorZwCreateOpenQueryFile: true,
                 context: context,
-                pip: pip,
-                errorString: out _);
+                pip: pip);
 
             if (result.Status != SandboxedProcessPipExecutionStatus.Succeeded)
             {
@@ -8533,8 +8776,7 @@ namespace Test.BuildXL.Processes.Detours
                 ignoreZwOtherFileInformation: false,
                 monitorZwCreateOpenQueryFile: true,
                 context: context,
-                pip: pip,
-                errorString: out _);
+                pip: pip);
 
             if (result.Status != SandboxedProcessPipExecutionStatus.Succeeded)
             {
@@ -8562,7 +8804,8 @@ namespace Test.BuildXL.Processes.Detours
             ReadOnlyArray<FileArtifactWithAttributes> outputFiles,
             ReadOnlyArray<DirectoryArtifact> outputDirectories,
             ReadOnlyArray<AbsolutePath> untrackedScopes,
-            bool sandboxDisabled = false)
+            bool sandboxDisabled = false,
+            string detourTestFolder = null)
         {
             Contract.Requires(pathTable != null);
             Contract.Requires(tempFileStorage != null);
@@ -8574,7 +8817,7 @@ namespace Test.BuildXL.Processes.Detours
 
             // Get the executable DetoursTestsExe.
             string currentCodeFolder = Path.GetDirectoryName(AssemblyHelper.GetAssemblyLocation(Assembly.GetExecutingAssembly()));
-            string executable = Path.Combine(currentCodeFolder, DetourTestFolder, DetoursTestsExe);
+            string executable = Path.Combine(currentCodeFolder, detourTestFolder ?? DetourTestFolder, DetoursTestsExe);
             XAssert.IsTrue(File.Exists(executable));
             FileArtifact executableFileArtifact = FileArtifact.CreateSourceFile(AbsolutePath.Create(pathTable, executable));
 

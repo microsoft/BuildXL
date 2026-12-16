@@ -3,7 +3,7 @@
 
 export declare const qualifier : {
     configuration: "debug" | "release",
-    platform: "x86" | "x64",
+    platform: "x86" | "x64" | "arm64",
 };
 
 import {Binary, Shared, Templates} from "Sdk.Native.Shared";

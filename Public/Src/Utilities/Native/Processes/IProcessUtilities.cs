@@ -83,7 +83,14 @@ namespace BuildXL.Native.Processes
         bool AssignProcessToJobObject(IntPtr hJob, ProcessPtr hProcess);
 
         /// <summary><see cref="ProcessUtilities.CreateProcessInjector"/></summary>
-        IProcessInjector CreateProcessInjector(Guid payloadGuid, SafeHandle remoteInjectorPipe, SafeHandle reportPipe, string dllX86, string dllX64, ArraySegment<byte> payload);
+        IProcessInjector CreateProcessInjector(
+            Guid payloadGuid,
+            SafeHandle remoteInjectorPipe,
+            SafeHandle reportPipe,
+            string dllX86,
+            string dllX64,
+            string dllArm64,
+            ArraySegment<byte> payload);
 
         /// <summary><see cref="ProcessUtilities.SerializeEnvironmentBlock"/></summary>
         byte[]? SerializeEnvironmentBlock(IReadOnlyDictionary<string, string>? environmentVariables);
@@ -100,8 +107,11 @@ namespace BuildXL.Native.Processes
         /// <summary><see cref="ProcessUtilities.WaitNamedPipe"/></summary>
         bool WaitNamedPipe(string pipeName, uint timeout);
 
-        /// <summary><see cref="ProcessUtilities.ApplyDriveMappings"/></summary>
+        /// <summary><see cref="ProcessUtilities.ApplyDriveMappings(PathMapping[])"/></summary>
         bool ApplyDriveMappings(PathMapping[] mappings);
+
+        /// <summary><see cref="ProcessUtilities.ApplyDriveMappings(PathMapping[], SandboxKind)"/></summary>
+        bool ApplyDriveMappings(PathMapping[] mappings, SandboxKind sandboxKind);
 
         /// <summary><see cref="ProcessUtilities.CreateJobObject"/></summary>
         IntPtr CreateJobObject(IntPtr lpJobAttributes, string? lpName);

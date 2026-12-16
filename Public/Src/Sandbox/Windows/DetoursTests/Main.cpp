@@ -19,7 +19,9 @@ using namespace std;
 #include "Timestamps.h"
 #include "CorrelationCalls.h"
 #include "Utils.h"
+#include <cstring>
 #include <ktmw32.h>
+#include <type_traits>
 
 // ----------------------------------------------------------------------------
 // DEFINES
@@ -38,11 +40,6 @@ using namespace std;
 // warning C26812: The enum type '_FILE_INFORMATION_CLASS' is unscoped. Prefer 'enum class' over 'enum' (Enum.3).
 // warning C26440: Function 'CallCreateFile3' can be declared 'noexcept' (f.6).
 #pragma warning( disable : 26472 26410 26415 26485 26490 26493 26414 26446 26812 26440 )
-
-// TODO: remove this once the windows SDK is updated to version 26100 or newer
-#ifndef NTDDI_WIN11_GE
-#define NTDDI_WIN11_GE 0x0A000010
-#endif
 
 // Generic tests.
 int CallCreateNamedPipeTest()
@@ -96,6 +93,128 @@ int CallCreatePipeTest()
     CloseHandle(writeHandle);
 
     return static_cast<int>(GetLastError());
+}
+
+int CallReopenPipeAfterFileHandleReuse()
+{
+    using OwnedHandle = unique_ptr<remove_pointer_t<HANDLE>, decltype(&CloseHandle)>;
+    const wstring pipeName = L"\\\\.\\pipe\\BuildXL.StaleRoot." + to_wstring(GetCurrentProcessId());
+
+    const HANDLE diskHandle = CreateFileW(
+        L"stale-root.txt",
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    if (diskHandle == INVALID_HANDLE_VALUE)
+    {
+        return static_cast<int>(GetLastError());
+    }
+
+    OwnedHandle input(diskHandle, CloseHandle);
+    if (GetFileType(input.get()) != FILE_TYPE_DISK)
+    {
+        return ERROR_INVALID_DATA;
+    }
+
+    const HANDLE pipe = CreateNamedPipeW(
+        pipeName.c_str(),
+        PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_BYTE | PIPE_WAIT,
+        1,
+        512,
+        512,
+        0,
+        nullptr);
+    if (pipe == INVALID_HANDLE_VALUE)
+    {
+        return static_cast<int>(GetLastError());
+    }
+
+    vector<OwnedHandle> pipeHandles;
+    pipeHandles.emplace_back(pipe, CloseHandle);
+
+    // Close the disk handle without running the NtClose detour, preserving its path overlay.
+    // A duplicate of the pipe must reuse that handle value so its rooted open encounters
+    // stale disk-path bookkeeping.
+    const NTSTATUS closeStatus = NtDuplicateObject(
+        GetCurrentProcess(),
+        input.release(),
+        nullptr,
+        nullptr,
+        0,
+        0,
+        DUPLICATE_CLOSE_SOURCE);
+    if (!NT_SUCCESS(closeStatus))
+    {
+        return static_cast<int>(RtlNtStatusToDosError(closeStatus));
+    }
+
+    // Windows does not promise when a freed handle value is reused, so keep every duplicate
+    // open until one lands on the closed disk handle's value.
+    HANDLE root = nullptr;
+    while (root != diskHandle)
+    {
+        const NTSTATUS duplicateStatus = NtDuplicateObject(
+            GetCurrentProcess(),
+            pipe,
+            GetCurrentProcess(),
+            &root,
+            0,
+            0,
+            DUPLICATE_SAME_ACCESS);
+        if (!NT_SUCCESS(duplicateStatus))
+        {
+            return static_cast<int>(RtlNtStatusToDosError(duplicateStatus));
+        }
+
+        pipeHandles.emplace_back(root, CloseHandle);
+    }
+
+    if (root == nullptr || GetFileType(root) != FILE_TYPE_PIPE)
+    {
+        return ERROR_INVALID_DATA;
+    }
+
+    HANDLE client = nullptr;
+    const NTSTATUS status = OpenFileWithNtCreateFile(
+        &client,
+        L"",
+        root,
+        GENERIC_WRITE | SYNCHRONIZE | FILE_READ_ATTRIBUTES,
+        0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        FILE_OPEN,
+        FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE);
+    if (!NT_SUCCESS(status))
+    {
+        return static_cast<int>(RtlNtStatusToDosError(status));
+    }
+
+    const OwnedHandle writer(client, CloseHandle);
+    const char expected[] = "pipe after file reuse";
+    constexpr DWORD ExpectedLength = static_cast<DWORD>(sizeof(expected) - 1);
+    char actual[sizeof(expected)]{};
+    DWORD written = 0;
+    if (!WriteFile(writer.get(), expected, ExpectedLength, &written, nullptr))
+    {
+        return static_cast<int>(GetLastError());
+    }
+
+    DWORD read = 0;
+    if (!ReadFile(root, actual, ExpectedLength, &read, nullptr))
+    {
+        return static_cast<int>(GetLastError());
+    }
+
+    if (written != ExpectedLength || read != ExpectedLength || memcmp(actual, expected, ExpectedLength) != 0)
+    {
+        return ERROR_INVALID_DATA;
+    }
+
+    return printf("%s\n", actual) < 0 ? ERROR_WRITE_FAULT : ERROR_SUCCESS;
 }
 
 int CallDirectoryEnumerationTest()
@@ -786,6 +905,83 @@ int CallDetouredCreateFileWWrite()
     return static_cast<int>(GetLastError());
 }
 
+static int GetLoadedDetoursPayloadPath(WCHAR (&payloadPath)[MAX_PATH], DWORD& payloadNameLength)
+{
+    HMODULE forkPayload = GetModuleHandleW(L"DetoursServices.dll");
+    HMODULE publicPayload = GetModuleHandleW(L"DetoursServices2.dll");
+    if (forkPayload == nullptr && publicPayload == nullptr)
+    {
+        return ERROR_MOD_NOT_FOUND;
+    }
+
+    if (forkPayload != nullptr && publicPayload != nullptr)
+    {
+        return ERROR_INVALID_DATA;
+    }
+
+    payloadNameLength = GetModuleFileNameW(
+        publicPayload != nullptr ? publicPayload : forkPayload,
+        payloadPath,
+        MAX_PATH);
+    if (payloadNameLength == 0 || payloadNameLength == MAX_PATH)
+    {
+        return ERROR_PATH_NOT_FOUND;
+    }
+
+    return ERROR_SUCCESS;
+}
+
+static int CallDetouredCreateFileWWriteWithPayload()
+{
+    const DWORD savedError = GetLastError();
+    WCHAR payloadPath[MAX_PATH] = { 0 };
+    DWORD payloadNameLength = 0;
+    const int payloadError = GetLoadedDetoursPayloadPath(payloadPath, payloadNameLength);
+    if (payloadError != ERROR_SUCCESS)
+    {
+        return payloadError;
+    }
+
+    HANDLE output = CreateFileW(
+        L"ChildPayload",
+        GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_DELETE,
+        nullptr,
+        CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    if (output == INVALID_HANDLE_VALUE)
+    {
+        return static_cast<int>(GetLastError());
+    }
+
+    const DWORD bytesToWrite = payloadNameLength * static_cast<DWORD>(sizeof(WCHAR));
+    DWORD bytesWritten = 0;
+    DWORD error = ERROR_SUCCESS;
+    if (!WriteFile(output, payloadPath, bytesToWrite, &bytesWritten, nullptr))
+    {
+        error = GetLastError();
+    }
+
+    if (!CloseHandle(output) && error == ERROR_SUCCESS)
+    {
+        error = GetLastError();
+    }
+
+    if (error != ERROR_SUCCESS)
+    {
+        return static_cast<int>(error);
+    }
+
+    if (bytesWritten != bytesToWrite)
+    {
+        return ERROR_WRITE_FAULT;
+    }
+
+    SetLastError(savedError);
+    return CallDetouredCreateFileWWrite();
+}
+
 int CallCreateFileWithZeroAccessOnDirectory()
 {
     HANDLE hFile = CreateFile(
@@ -1064,16 +1260,8 @@ int CallDeleteOnOpenedHardlink()
     return lastError;
 }
 
-int CallCreateSelfForWrite()
+static int RunChildForWrite(const std::wstring& childPath, bool reportPayload = false)
 {
-    HMODULE hModule = GetModuleHandleW(NULL);
-    WCHAR path[MAX_PATH] = { 0 };
-    const DWORD nFileName = GetModuleFileNameW(hModule, path, MAX_PATH);
-
-    if (nFileName == 0 || nFileName == MAX_PATH) {
-        return ERROR_PATH_NOT_FOUND;
-    }
-
     STARTUPINFO si{};
     PROCESS_INFORMATION pi{};
 
@@ -1082,12 +1270,12 @@ int CallCreateSelfForWrite()
     ZeroMemory(&pi, sizeof(pi));
 
     std::wstring cmdLine(L"\"");
-    cmdLine.append(path);
+    cmdLine.append(childPath);
     cmdLine.append(L"\" ");
-    cmdLine.append(L"CallDetouredCreateFileWWrite");
+    cmdLine.append(reportPayload ? L"CallDetouredCreateFileWWriteWithPayload" : L"CallDetouredCreateFileWWrite");
 
-    if (!CreateProcess(
-        NULL,
+    if (!CreateProcessW(
+        childPath.c_str(),
         &cmdLine[0],
         NULL,
         NULL,
@@ -1120,6 +1308,59 @@ int CallCreateSelfForWrite()
     CloseHandle(pi.hThread);
 
     return static_cast<int>(GetLastError());
+}
+
+int CallCreateSelfForWrite()
+{
+    WCHAR path[MAX_PATH] = { 0 };
+    const DWORD nFileName = GetModuleFileNameW(NULL, path, MAX_PATH);
+
+    if (nFileName == 0 || nFileName == MAX_PATH)
+    {
+        return ERROR_PATH_NOT_FOUND;
+    }
+
+    const DWORD savedError = GetLastError();
+    WCHAR payloadPath[MAX_PATH] = { 0 };
+    DWORD payloadNameLength = 0;
+    const int payloadError = GetLoadedDetoursPayloadPath(payloadPath, payloadNameLength);
+    if (payloadError != ERROR_SUCCESS)
+    {
+        return payloadError;
+    }
+
+    wprintf(L"Detours payload: %ls\n", payloadPath);
+    SetLastError(savedError);
+    return RunChildForWrite(path);
+}
+
+int CallCreate64BitChildForWrite()
+{
+    WCHAR path[MAX_PATH] = { 0 };
+    const DWORD nFileName = GetModuleFileNameW(NULL, path, MAX_PATH);
+
+    if (nFileName == 0 || nFileName == MAX_PATH)
+    {
+        return ERROR_PATH_NOT_FOUND;
+    }
+
+    std::wstring childPath(path);
+    const size_t executableSeparator = childPath.find_last_of(L"\\/");
+    if (executableSeparator == std::wstring::npos)
+    {
+        return ERROR_PATH_NOT_FOUND;
+    }
+
+    childPath.resize(executableSeparator);
+    const size_t platformSeparator = childPath.find_last_of(L"\\/");
+    if (platformSeparator == std::wstring::npos)
+    {
+        return ERROR_PATH_NOT_FOUND;
+    }
+
+    childPath.resize(platformSeparator + 1);
+    childPath.append(L"x64\\DetoursTests.exe");
+    return RunChildForWrite(childPath, true);
 }
 
 int CallMoveFileExWWithTrailingBackSlash(wstring& fullPath)
@@ -1337,27 +1578,24 @@ int CallCreateFile2()
 
 int CallCreateFile3()
 {
-#if defined(NTDDI_VERSION) && NTDDI_VERSION >= NTDDI_WIN11_GE
     wstring fullPath;
     if (!TryGetFullPath(L"input/CreateFile3.txt", fullPath))
     {
         return static_cast<int>(GetLastError());
     }
 
-    CREATEFILE3_EXTENDED_PARAMETERS createParams = {};
-    createParams.dwSize = sizeof(CREATEFILE3_EXTENDED_PARAMETERS);
-    createParams.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
-    createParams.dwSecurityQosFlags = 0;
-    createParams.lpSecurityAttributes = NULL;
-    createParams.hTemplateFile = NULL;
+    const auto createFile3 = GetCreateFile3();
+    if (createFile3 == nullptr)
+    {
+        return static_cast<int>(GetLastError());
+    }
 
-    // Call CreateFile3 (Windows 11 24H2+ API)
-    HANDLE hFile = CreateFile3(
+    HANDLE hFile = createFile3(
         fullPath.c_str(),                   // lpFileName
         GENERIC_WRITE | GENERIC_READ,       // dwDesiredAccess
         FILE_SHARE_READ | FILE_SHARE_WRITE, // dwShareMode
         CREATE_ALWAYS,                      // dwCreationDisposition
-        &createParams                       // pCreateExParams
+        nullptr                            // pCreateExParams
     );
 
     if (hFile == INVALID_HANDLE_VALUE)
@@ -1366,7 +1604,6 @@ int CallCreateFile3()
     }
     
     CloseHandle(hFile);
-#endif
     return 0;
 }
 
@@ -1421,23 +1658,25 @@ int CallCreateFileTransactedW()
 
 int CallDeleteFile2W()
 {
-#if defined(NTDDI_VERSION) && NTDDI_VERSION >= NTDDI_WIN11_GE
     wstring fullPath;
     if (!TryGetFullPath(L"DeleteFile2W.txt", fullPath))
     {
         return static_cast<int>(GetLastError());
     }
 
+    const auto deleteFile2W = GetDeleteFile2W();
+    if (deleteFile2W == nullptr)
+    {
+        return static_cast<int>(GetLastError());
+    }
+
     // Should call NtCreateFile and ZwSetDispositionInformationFile which are detoured
-    const BOOL result = DeleteFile2W(
+    const BOOL result = deleteFile2W(
         fullPath.c_str(),   // lpFileName
         0                   // Flags
     );
 
     return result != 0 ? 0 : static_cast<int>(GetLastError());
-#else
-    return 0;
-#endif
 }
 
 int CallDeleteFileTransactedW()
@@ -1623,6 +1862,9 @@ static void GenericTests(const string& verb)
     IF_COMMAND(CallDetouredZwSetFileDispositionByHandle);
     IF_COMMAND(CallDetouredZwSetFileDispositionByHandleEx);
     IF_COMMAND(CallDetouredCreateFileWWrite);
+    IF_COMMAND(CallDetouredCreateFileWWriteWithPayload);
+    IF_COMMAND(CallSystemCrtWrite);
+    IF_COMMAND(ReportCreateFileWEntries);
     IF_COMMAND(CallSystemCrtBufferedStdout);
     IF_COMMAND(CallCreateFileWithZeroAccessOnDirectory);
     IF_COMMAND(CallCreateFileOnNtEscapedPath);
@@ -1630,6 +1872,7 @@ static void GenericTests(const string& verb)
     IF_COMMAND(CallDeleteWithoutSharing);
     IF_COMMAND(CallDeleteOnOpenedHardlink);
     IF_COMMAND(CallCreateSelfForWrite);
+    IF_COMMAND(CallCreate64BitChildForWrite);
     IF_COMMAND(CallMoveFileExWWithTrailingBackSlashNtObject);
     IF_COMMAND(CallMoveFileExWWithTrailingBackSlashNtEscape);
     IF_COMMAND(CallCreateStreams);
@@ -1779,6 +2022,7 @@ static void LoggingTests(const string& verb)
     IF_COMMAND(CallDirectoryEnumerationTest);
     IF_COMMAND(CallCreateNamedPipeTest);
     IF_COMMAND(CallCreatePipeTest);
+    IF_COMMAND(CallReopenPipeAfterFileHandleReuse);
     IF_COMMAND(CallDeleteFileTest);
     IF_COMMAND(CallDeleteDirectoryTest);
     IF_COMMAND(CallDeleteFileStdRemoveTest);

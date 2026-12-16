@@ -32,5 +32,10 @@ namespace BuildXL.Utilities.Core
         /// Linux-specific: using EBPF for tracing syscalls
         /// </summary>
         LinuxEBPF,
+
+        /// <summary>
+        /// Windows-specific: using pinned-public Detours
+        /// </summary>
+        WinDetours2,
     }
 }

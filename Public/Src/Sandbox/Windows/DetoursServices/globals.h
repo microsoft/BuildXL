@@ -21,6 +21,14 @@ using std::vector;
 #define MEASURE_REPARSEPOINT_RESOLVING_IMPACT 0
 #define ENABLE_TRACE_LOGGING 0
 
+// Hook x86 KernelBase!CreateFileW only in WinDetours2; the legacy generation keeps
+// its x86-on-ARM blind spot to preserve legacy monitoring behavior.
+#if defined(DETOURS_X86) && defined(BUILDXL_DETOURS_PINNED_PUBLIC)
+#define BUILDXL_DETOURS_HOOK_KERNELBASE_CREATEFILEW 1
+#else
+#define BUILDXL_DETOURS_HOOK_KERNELBASE_CREATEFILEW 0
+#endif
+
 // ----------------------------------------------------------------------------
 // FORWARD DECLARATIONS
 // ----------------------------------------------------------------------------
@@ -64,9 +72,6 @@ extern HANDLE g_reportFileHandle;
 extern unsigned long g_injectionTimeoutInMinutes;
 
 extern bool g_BreakOnAccessDenied;
-
-extern LPCSTR g_lpDllNameX86;
-extern LPCSTR g_lpDllNameX64;
 
 extern DetouredProcessInjector* g_pDetouredProcessInjector;
 
@@ -129,6 +134,9 @@ extern CreateProcessA_t Real_CreateProcessA;
 extern CreateProcessAsUserW_t Real_CreateProcessAsUserW;
 extern CreateProcessAsUserA_t Real_CreateProcessAsUserA;
 extern CreateFileW_t Real_CreateFileW;
+#if BUILDXL_DETOURS_HOOK_KERNELBASE_CREATEFILEW
+extern CreateFileW_t Real_KernelBaseCreateFileW;
+#endif
 
 extern RtlFreeHeap_t Real_RtlFreeHeap;
 extern RtlAllocateHeap_t Real_RtlAllocateHeap;

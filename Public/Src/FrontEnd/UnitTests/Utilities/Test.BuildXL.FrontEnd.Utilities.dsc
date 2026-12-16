@@ -6,6 +6,7 @@ import * as MSBuild from "Sdk.Selfhost.MSBuild";
 import * as Frameworks from "Sdk.Managed.Frameworks";
 import {Node} from "Sdk.NodeJs";
 import {Transformer} from "Sdk.Transformers";
+import * as DetoursTest from "BuildXL.Sandbox.Windows.DetoursTests";
 
 namespace Test.Utilities {
     
@@ -41,5 +42,15 @@ namespace Test.Utilities {
             importFrom("BuildXL.Utilities").Script.Constants.dll,
             importFrom("BuildXL.Utilities").Utilities.Core.dll,
         ],
+        runtimeContent: addIfLazy(
+            Context.isWindowsOS() && qualifier.targetRuntime === "win-x64",
+            () => [
+                {
+                    subfolder: a`x64`,
+                    contents: [
+                        DetoursTest.withQualifier({platform: "x64"}).exe.binaryFile,
+                    ],
+                },
+            ]),
     });
 }

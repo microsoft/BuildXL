@@ -7,6 +7,7 @@ using System.Diagnostics.ContractsLight;
 using System.IO;
 using System.Linq;
 using BuildXL.Cache.ContentStore.Hashing;
+using BuildXL.Cache.MemoizationStore.Interfaces.Sessions;
 using BuildXL.Engine.Cache.Fingerprints;
 using BuildXL.Pips;
 using BuildXL.Pips.Graph;
@@ -18,6 +19,7 @@ using BuildXL.Storage;
 using BuildXL.Storage.Fingerprints;
 using BuildXL.Utilities.Core;
 using BuildXL.Utilities.Collections;
+using BuildXL.Utilities.Configuration;
 using BuildXL.Utilities.Configuration.Mutable;
 using BuildXL.Utilities.Tracing;
 using Test.BuildXL.TestUtilities.Xunit;
@@ -94,6 +96,106 @@ namespace Test.BuildXL.Scheduler
             var salts = new ExtraFingerprintSalts(configuration, null, null, null);
 
             TestExecutionLogHelper(verifier => verifier.Expect(new BuildSessionConfigurationEventData(salts)));
+        }
+
+        [Fact]
+        public void TestWindowsDetoursFingerprintSaltRoundTrip()
+        {
+            var sandboxConfiguration = new SandboxConfiguration
+            {
+                ExperimentalSharedOpaqueTracking = true,
+            };
+            var configuration = new ConfigurationImpl
+            {
+                Sandbox = sandboxConfiguration,
+            };
+            var unsafeConfiguration = (UnsafeSandboxConfiguration)sandboxConfiguration.UnsafeSandboxConfiguration;
+            ContentHash searchPathToolsHash = ContentHashingUtilities.CreateRandom();
+            ContentHash reclassificationRulesHash = ContentHashingUtilities.CreateRandom();
+
+            ExtraFingerprintSalts createSalts(SandboxKind kind, string salt)
+            {
+                unsafeConfiguration.SandboxKind = kind;
+                return new ExtraFingerprintSalts(configuration, salt, searchPathToolsHash, reclassificationRulesHash);
+            }
+
+            Fingerprint fingerprintWithoutUserSalt(ExtraFingerprintSalts salts)
+            {
+                using (var hasher = new CoreHashingHelper(true))
+                {
+                    salts.AddFingerprint(hasher, bypassFingerprintSalt: true);
+                    return hasher.GenerateHash();
+                }
+            }
+
+            var defaultSalts = createSalts(SandboxKind.Default, "user-salt");
+            var forkSalts = createSalts(SandboxKind.WinDetours, "user-salt");
+            var upgradeSalts = createSalts(SandboxKind.WinDetours2, "user-salt");
+
+            Assert.Equal(PipFingerprintingVersion.TwoPhaseV2, defaultSalts.FingerprintVersion);
+            Assert.Equal(defaultSalts.FingerprintVersion, forkSalts.FingerprintVersion);
+            Assert.Equal(defaultSalts.FingerprintVersion, upgradeSalts.FingerprintVersion);
+            Assert.Equal(SandboxKind.Default, defaultSalts.SandboxKind);
+            Assert.Equal(SandboxKind.WinDetours, forkSalts.SandboxKind);
+            Assert.Equal(SandboxKind.WinDetours2, upgradeSalts.SandboxKind);
+            Assert.Equal(defaultSalts, forkSalts);
+            Assert.Equal(defaultSalts.GetHashCode(), forkSalts.GetHashCode());
+            Assert.Equal(defaultSalts.CalculatedSaltsFingerprint, forkSalts.CalculatedSaltsFingerprint);
+            Assert.NotEqual(defaultSalts, upgradeSalts);
+            Assert.NotEqual(defaultSalts.GetHashCode(), upgradeSalts.GetHashCode());
+            Assert.NotEqual(defaultSalts.CalculatedSaltsFingerprint, upgradeSalts.CalculatedSaltsFingerprint);
+            Assert.DoesNotContain("WindowsDetoursFingerprintSalt", defaultSalts.CalculatedSaltsFingerprintText);
+            Assert.DoesNotContain("WindowsDetoursFingerprintSalt", forkSalts.CalculatedSaltsFingerprintText);
+            Assert.Contains("WindowsDetoursFingerprintSalt", upgradeSalts.CalculatedSaltsFingerprintText);
+
+            var otherUserSalt = createSalts(SandboxKind.Default, "other-user-salt");
+            Assert.NotEqual(defaultSalts.CalculatedSaltsFingerprint, otherUserSalt.CalculatedSaltsFingerprint);
+            Assert.Equal(fingerprintWithoutUserSalt(defaultSalts), fingerprintWithoutUserSalt(otherUserSalt));
+            Assert.Equal(fingerprintWithoutUserSalt(defaultSalts), fingerprintWithoutUserSalt(forkSalts));
+            Assert.NotEqual(fingerprintWithoutUserSalt(defaultSalts), fingerprintWithoutUserSalt(upgradeSalts));
+
+            var selections = new[] { defaultSalts, forkSalts, upgradeSalts };
+            foreach (var salts in selections)
+            {
+                var data = new BuildSessionConfigurationEventData(salts);
+                Assert.Equal(salts.FingerprintVersion, data.FingerprintVersion);
+                Assert.Equal(salts.SandboxKind, data.SandboxKind);
+                Assert.Equal(salts.SandboxKind, data.ToFingerprintSalts().SandboxKind);
+                Assert.Equal(salts.CalculatedSaltsFingerprint, data.ToFingerprintSalts().CalculatedSaltsFingerprint);
+                Assert.Equal(fingerprintWithoutUserSalt(salts), fingerprintWithoutUserSalt(data.ToFingerprintSalts()));
+
+                // Verify one event per stream so an assertion on read-back is not masked by unconsumed expectations.
+                TestExecutionLogHelper(verifier => verifier.Expect(data));
+                verifyProducerArchitectureReplay(salts, data);
+            }
+
+            void verifyProducerArchitectureReplay(ExtraFingerprintSalts salts, BuildSessionConfigurationEventData data)
+            {
+                bool usesHostArchitecture = salts.SandboxKind == SandboxKind.WinDetours2;
+                if (usesHostArchitecture)
+                {
+                    Assert.Equal(Host.Current.CpuArchitecture, data.HostCpuArchitecture);
+                }
+
+                ExtraFingerprintSalts verifyRoundTripAndProjectRecordedSalts(HostCpuArchitecture architecture)
+                {
+                    var recorded = data;
+                    recorded.HostCpuArchitecture = architecture;
+                    TestExecutionLogHelper(verifier => verifier.Expect(recorded));
+                    return recorded.ToFingerprintSalts();
+                }
+
+                var x64 = verifyRoundTripAndProjectRecordedSalts(HostCpuArchitecture.X64);
+                var arm64 = verifyRoundTripAndProjectRecordedSalts(HostCpuArchitecture.Arm64);
+                Assert.Equal(!usesHostArchitecture, x64.CalculatedSaltsFingerprint == arm64.CalculatedSaltsFingerprint);
+                Assert.Equal(!usesHostArchitecture, fingerprintWithoutUserSalt(x64) == fingerprintWithoutUserSalt(arm64));
+                Assert.Equal(!usesHostArchitecture, x64.Equals(arm64));
+                Assert.Equal(!usesHostArchitecture, x64.GetHashCode() == arm64.GetHashCode());
+                if (!usesHostArchitecture)
+                {
+                    Assert.DoesNotContain("HostCpuArchitecture", salts.CalculatedSaltsFingerprintText);
+                }
+            }
         }
 
         [Fact]
@@ -530,6 +632,16 @@ namespace Test.BuildXL.Scheduler
             public bool VerifyEquals(BuildSessionConfigurationEventData expected, BuildSessionConfigurationEventData actual)
             {
                 XAssert.IsTrue(expected.ExperimentalSharedOpaqueTracking);
+                Assert.Equal(expected.FingerprintVersion, actual.FingerprintVersion);
+                Assert.Equal(expected.SandboxKind, actual.SandboxKind);
+                if (expected.SandboxKind == SandboxKind.WinDetours2)
+                {
+                    Assert.Equal(expected.HostCpuArchitecture, actual.ToFingerprintSalts().HostCpuArchitecture);
+                }
+
+                Assert.Equal(
+                    expected.ToFingerprintSalts().CalculatedSaltsFingerprint,
+                    actual.ToFingerprintSalts().CalculatedSaltsFingerprint);
                 XAssert.AreEqual(
                     expected.ExperimentalSharedOpaqueTracking,
                     actual.ExperimentalSharedOpaqueTracking);

@@ -274,7 +274,8 @@ namespace BuildXL.FrontEnd.DirectGraph
                 useEBPFLinuxSandbox: m_host.Configuration.Sandbox.EnableEBPFLinuxSandbox,
                 ebpfRingBufferSizeMultiplier: m_host.Configuration.Sandbox.EBPFRingBufferSizeMultiplier,
                 enableLogging: m_resolverSettings.EnableProjectGraphVerboseLogging ?? false,
-                cancellationToken: emitterCancellation.Token);
+                cancellationToken: emitterCancellation.Token,
+                sandboxKind: m_host.Configuration.Sandbox.UnsafeSandboxConfiguration.SandboxKind);
 
             // Settle the idle outcome the moment the emitter is gone, and stop the clock. Everything below can take
             // longer than the timeout - TrackToolFileAccesses walks every access the emitter made - and a build whose

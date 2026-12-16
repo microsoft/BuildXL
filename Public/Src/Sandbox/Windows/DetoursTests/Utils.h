@@ -7,6 +7,17 @@
 
 using namespace std;
 
+// The default-parameter test only needs a pointer to this newer SDK type.
+struct _CREATEFILE3_EXTENDED_PARAMETERS;
+typedef HANDLE(WINAPI* CreateFile3Function)(
+    LPCWSTR fileName,
+    DWORD desiredAccess,
+    DWORD shareMode,
+    DWORD creationDisposition,
+    _CREATEFILE3_EXTENDED_PARAMETERS* extendedParameters);
+
+typedef BOOL(WINAPI* DeleteFile2WFunction)(LPCWSTR fileName, DWORD flags);
+
 typedef NTSTATUS(__stdcall *_NtCreateFile)(
     PHANDLE FileHandle,
     ACCESS_MASK DesiredAccess,
@@ -131,6 +142,15 @@ typedef struct _FILE_LINK_INFORMATION_EX {
 } FILE_LINK_INFORMATION_EX, * PFILE_LINK_INFORMATION_EX;
 
 extern "C" {
+    NTSTATUS NTAPI NtDuplicateObject(
+        _In_     HANDLE      SourceProcessHandle,
+        _In_     HANDLE      SourceHandle,
+        _In_opt_ HANDLE      TargetProcessHandle,
+        _Out_opt_ PHANDLE    TargetHandle,
+        _In_     ACCESS_MASK DesiredAccess,
+        _In_     ULONG       HandleAttributes,
+        _In_     ULONG       Options);
+
     NTSTATUS NTAPI ZwSetInformationFile(
         _In_  HANDLE                 FileHandle,
         _Out_ PIO_STATUS_BLOCK       IoStatusBlock,
@@ -167,6 +187,8 @@ NTSTATUS ZwSetRenameFileByHandle(HANDLE hFile, LPCWSTR targetName, FILE_INFORMAT
 BOOL SetFileDispositionByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS fileInfoClass);
 NTSTATUS ZwSetFileDispositionByHandle(HANDLE hFile, FILE_INFORMATION_CLASS_EXTRA fileInfoClass);
 
+CreateFile3Function GetCreateFile3();
+DeleteFile2WFunction GetDeleteFile2W();
 _NtCreateFile GetNtCreateFile();
 _NtClose GetNtClose();
 _RtlInitUnicodeString GetRtlInitUnicodeString();

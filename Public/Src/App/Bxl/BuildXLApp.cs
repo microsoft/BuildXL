@@ -1407,7 +1407,8 @@ namespace BuildXL
 
                 if (
                     !ProcessNativeMethods.ApplyDriveMappings(
-                        rootMappings.Select(kvp => new PathMapping(kvp.Key[0], kvp.Value.ToString(m_pathTable))).ToArray()))
+                        rootMappings.Select(kvp => new PathMapping(kvp.Key[0], kvp.Value.ToString(m_pathTable))).ToArray(),
+                        m_configuration.Sandbox.UnsafeSandboxConfiguration.SandboxKind))
                 {
                     WriteErrorLineToConsole(Strings.App_RootMapping_CantApplyRootMappings);
                     return false;

@@ -82,6 +82,7 @@ namespace Native {
             "BuildXL.Native.Extensions",
             "BuildXL.Processes",
             "BuildXL.ProcessPipExecutor",
+            "Test.BuildXL.Processes.Detours",
             "Test.BuildXL.Storage",
             "Test.BuildXL.Native",
         ]

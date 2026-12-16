@@ -49,7 +49,8 @@ static BOOL WINAPI InjectShim(
     }
 
     fullCommandLine[0] = L'"';
-    wcscpy_s(fullCommandLine + 1, fullCmdLineSizeInChars, commandWithoutQuotes.c_str());
+    // The leading quote occupies one slot, so the destination at +1 has one fewer wchar_t available.
+    wcscpy_s(fullCommandLine + 1, fullCmdLineSizeInChars - 1, commandWithoutQuotes.c_str());
     wcscat_s(fullCommandLine, fullCmdLineSizeInChars, L"\" ");
     wcscat_s(fullCommandLine, fullCmdLineSizeInChars, argumentsWithoutCommand.c_str());
 

@@ -19,6 +19,27 @@ namespace Test.DirectGraph {
         ],
     });
 
+    export const observingGraphEmitter = BuildXLSdk.executable({
+        assemblyName: "DetoursGraphEmitter",
+        skipDefaultReferences: true,
+        sources: [
+            ...glob(d`${Context.getMount("SourceRoot").path}/Examples/DirectGraph/GraphEmitter`, "*.cs"),
+            f`Tools/DetoursObservingEmitter.cs`,
+        ],
+        tools: {
+            csc: {
+                main: "GraphEmitter.DetoursObservingEmitter",
+            },
+        },
+        references: [
+            importFrom("BuildXL.Engine").DirectGraph.dll,
+            importFrom("Newtonsoft.Json").pkg,
+            ...importFrom("BuildXL.Cache.ContentStore").getGrpcDotNetPackages(),
+            importFrom("Grpc.Core.Api").pkg,
+            ...importFrom("BuildXL.Cache.ContentStore").getProtobufPackages(),
+        ],
+    });
+
     @@public
     export const dll = BuildXLSdk.test({
         assemblyName: "Test.BuildXL.FrontEnd.DirectGraph",
@@ -61,6 +82,10 @@ namespace Test.DirectGraph {
                 // CODESYNC: IntegrationTests/DirectGraphIntegrationTests.cs
                 subfolder: r`tools/GraphEmitter`,
                 contents: [graphEmitter],
+            },
+            {
+                subfolder: r`tools/DetoursGraphEmitter`,
+                contents: [observingGraphEmitter],
             },
         ],
     });

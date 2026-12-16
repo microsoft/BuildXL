@@ -3,4 +3,6 @@
 
 #pragma once
 
+int CallSystemCrtWrite();
+int ReportCreateFileWEntries();
 int CallSystemCrtBufferedStdout();

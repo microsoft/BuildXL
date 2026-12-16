@@ -159,6 +159,23 @@ namespace Test.BuildXL.Engine
             Assert.Equal(GraphCacheMissReason.FingerprintChanged, legacyFingerprint.CompareFingerprint(mappedFingerprint));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void WindowsDetoursSelectionAffectsGraphFingerprintOnlyThroughStaticFingerprints(bool computePipStaticFingerprints)
+        {
+            WriteFile("config.ds", "SampleConfig");
+            var configPath = Path.Combine(TemporaryDirectory, "config.ds");
+
+            var forkFingerprint = GenerateRandomTopLevelHash(configPath, "1", computePipStaticFingerprints, sandboxKind: SandboxKind.WinDetours);
+            var winDetours2Fingerprint = GenerateRandomTopLevelHash(configPath, "1", computePipStaticFingerprints, sandboxKind: SandboxKind.WinDetours2);
+
+            // Like other fingerprint salts, the Detours selection is part of the static pip fingerprints stored in the graph.
+            Assert.Equal(
+                computePipStaticFingerprints ? GraphCacheMissReason.FingerprintChanged : GraphCacheMissReason.NoMiss,
+                forkFingerprint.CompareFingerprint(winDetours2Fingerprint));
+        }
+
         [Fact]
         public void GenerateHashWithDifferentEvaluationFilters()
         {
@@ -226,7 +243,8 @@ namespace Test.BuildXL.Engine
             string configPath,
             string index,
             bool flag,
-            DirectedGraphMode directedGraphMode = DirectedGraphMode.MemoryMapped)
+            DirectedGraphMode directedGraphMode = DirectedGraphMode.MemoryMapped,
+            SandboxKind sandboxKind = SandboxKind.Default)
         {
             var context1 = BuildXLContext.CreateInstanceForTesting();
 
@@ -250,6 +268,7 @@ namespace Test.BuildXL.Engine
             configuration1.Engine.DirectedGraphMode = directedGraphMode;
             configuration1.Schedule.SkipHashSourceFile = flag;
             configuration1.Schedule.ComputePipStaticFingerprints = flag;
+            ((UnsafeSandboxConfiguration)configuration1.Sandbox.UnsafeSandboxConfiguration).SandboxKind = sandboxKind;
 
             var loggingContext1 = CreateLoggingContextForTest();
 

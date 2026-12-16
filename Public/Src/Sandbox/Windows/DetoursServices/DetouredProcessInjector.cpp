@@ -5,6 +5,7 @@
 using namespace std;
 #include "DetouredProcessInjector.h"
 #include "DetoursHelpers.h"
+#include "Detours.BuildXL.h"
 #include "DeviceMap.h"
 #include <iomanip>
 #include "buildXL_mem.h"
@@ -29,23 +30,10 @@ bool DetouredProcessInjector::s_isWow64Process =
     !DetouredProcessInjector::s_is64BitProcess && isWow64Process(GetCurrentProcess());
 
 // Check if the given process is a Wow64 process
-bool DetouredProcessInjector::isWow64Process(HANDLE processHandle)
+bool DetouredProcessInjector::isWow64Process(HANDLE processHandle) noexcept
 {
     BOOL isWow64;
     return s_fnIsWow64Process != nullptr && s_fnIsWow64Process(processHandle, &isWow64) && isWow64;
-}
-
-void DetouredProcessInjector::Clear()
-{
-    _initialized = false;
-    _mapDirectory.reset();
-    _remoteInjectorPipe.reset();
-    _reportPipe.reset();
-    _payload.reset(nullptr);
-    _payloadSize = 0;
-    _otherHandles.clear();
-    _dllX64.clear();
-    _dllX86.clear();
 }
 
 // Initialize object with the payload wrapper that has the following data:
@@ -243,11 +231,68 @@ DWORD DetouredProcessInjector::LocalInjectProcess(HANDLE processHandle, bool inh
     if (!DetourUpdateProcessWithDll(processHandle, &dll, 1))
     {
         DWORD err = GetLastError();
+#if defined(BUILDXL_DETOURS_PINNED_PUBLIC)
+        // Public Detours can return FALSE without setting last-error; never report injection success.
+        // The BuildXL fork keeps its original result, a documented default-generation known issue.
+        if (err == ERROR_SUCCESS)
+        {
+            err = ERROR_INTERNAL_ERROR;
+        }
+#endif
         Dbg(L"DetouredProcessInjector::LocalInjectProcess: Failed to inject %S from %s process into %s process (error code: 0x%08x)",
               dll, s_isWow64Process ? L"WOW64" : L"Native", isWow64Process(processHandle) ? L"WOW64" : L"Native", (int)err);
         return err;
     }
 
+    return CompleteLocalInjectProcess(processHandle, inheritedHandles);
+}
+
+DWORD DetouredProcessInjector::LocalInjectProcess(
+    HANDLE processHandle,
+    bool inheritedHandles,
+    LPCSTR dll,
+    HMODULE imageBase,
+    WORD targetMachine)
+{
+#if defined(BUILDXL_DETOURS_PINNED_PUBLIC)
+    LockGuard lock(_injectorLock);
+
+    if (!BuildXLDetourUpdateProcessWithDllEx(
+            processHandle,
+            imageBase,
+            targetMachine,
+            &dll,
+            1))
+    {
+        DWORD err = GetLastError();
+        if (err == ERROR_SUCCESS)
+        {
+            err = ERROR_INTERNAL_ERROR;
+        }
+        Dbg(
+            L"DetouredProcessInjector::LocalInjectProcess: Failed to inject classified payload %S (error code: 0x%08x)",
+            dll,
+            (int)err);
+        return err;
+    }
+
+    return CompleteLocalInjectProcess(processHandle, inheritedHandles);
+#elif defined(BUILDXL_DETOURS_BUILD_XL_FORK)
+    UNREFERENCED_PARAMETER(processHandle);
+    UNREFERENCED_PARAMETER(inheritedHandles);
+    UNREFERENCED_PARAMETER(dll);
+    UNREFERENCED_PARAMETER(imageBase);
+    UNREFERENCED_PARAMETER(targetMachine);
+    return ERROR_NOT_SUPPORTED;
+#else
+#error BUILDXL_DETOURS_PINNED_PUBLIC or BUILDXL_DETOURS_BUILD_XL_FORK must be defined.
+#endif
+}
+
+DWORD DetouredProcessInjector::CompleteLocalInjectProcess(
+    HANDLE processHandle,
+    bool inheritedHandles)
+{
     if (_mapDirectory.isValid() && !ApplyMapping(processHandle, _mapDirectory.get()))
     {
         DWORD err = GetLastError();
@@ -447,15 +492,31 @@ DWORD DetouredProcessInjector::RemoteInjectProcess(HANDLE processHandle, bool in
     return result;
 }
 
+DetouredProcessInjector *WINAPI DetouredProcessInjector_CreateWithArchitecturePaths(const GUID &payloadGuid,
+    HANDLE remoteInterjectorPipe, HANDLE reportPipe,
+    LPCSTR dllX86, LPCSTR dllX64, LPCSTR dllArm64,
+    uint32_t payloadSize, const unsigned char *payload)
+{
+    DetouredProcessInjector *injector = new DetouredProcessInjector(payloadGuid);
+    injector->Init(remoteInterjectorPipe, reportPipe, payloadSize, payload, 0, nullptr);
+    injector->SetDlls(dllX86, dllX64, dllArm64);
+    return injector;
+}
+
 DetouredProcessInjector *WINAPI DetouredProcessInjector_Create(const GUID &payloadGuid,
     HANDLE remoteInterjectorPipe, HANDLE reportPipe,
     LPCSTR dllX86, LPCSTR dllX64,
     uint32_t payloadSize, const unsigned char *payload)
 {
-    DetouredProcessInjector *injector = new DetouredProcessInjector(payloadGuid);
-    injector->Init(remoteInterjectorPipe, reportPipe, payloadSize, payload, 0, nullptr);
-    injector->SetDlls(dllX86, dllX64);
-    return injector;
+    return DetouredProcessInjector_CreateWithArchitecturePaths(
+        payloadGuid,
+        remoteInterjectorPipe,
+        reportPipe,
+        dllX86,
+        dllX64,
+        "",
+        payloadSize,
+        payload);
 }
 
 void WINAPI DetouredProcessInjector_Destroy(DetouredProcessInjector *injector)
@@ -467,39 +528,4 @@ void WINAPI DetouredProcessInjector_Destroy(DetouredProcessInjector *injector)
     else {
         Dbg(L"DetouredProcessInjector_Destroy: Injector is not valid");
     }
-}
-
-DWORD WINAPI DetouredProcessInjector_Inject(DetouredProcessInjector *injector, DWORD pid, bool)
-{
-    if (injector == nullptr)
-    {
-        // If no report pipe is set, this Dbg() call will be a no-op.
-        // If invalid parameter is returned at a different point in this function, there should also be a Dbg()
-        // message to differentiate it from this one.
-        Dbg(L"DetouredProcessInjector_Inject: Injector is null");
-        return ERROR_INVALID_PARAMETER;
-    }
-
-    if (!injector->IsValid()) {
-        Dbg(L"DetouredProcessInjector_Inject: Injector is not valid");
-        return ERROR_INVALID_FUNCTION;
-    }
-
-    // Ensure that the report pipe is set so that Dbg() can write to it.
-    // This is important for remote injection because the injector can be created externally (e.g., by BuildXL's managed code)
-    // and this function is called from external code (e.g., by BuildXL's managed code) where the report pipe is not set.
-    if (g_reportFileHandle == NULL || g_reportFileHandle == INVALID_HANDLE_VALUE)
-    {
-        g_reportFileHandle = injector->ReportPipe();
-    }
-
-    unique_handle<nullptr> processHandle (OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid));
-
-    if (!processHandle.isValid())
-    {
-        Dbg(L"DetouredProcessInjector_Inject: Process handle is not valid");
-        return GetLastError();
-    }
-
-    return injector->LocalInjectProcess(processHandle.get(), false);
 }

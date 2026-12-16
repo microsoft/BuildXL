@@ -27,6 +27,7 @@ namespace Test.BuildXL.FrontEnd.Rush.BuildGraphPluginMock
         /// "A -> B -> C, D -> C"
         /// If not set, an empty graph is produced
         /// RUSH_BUILD_GRAPH_MOCK_ROOT can be set to the root of the repo, so that generated paths fall under it. An arbitrary default is used if not set.
+        /// RUSH_BUILD_GRAPH_MOCK_REPORT_DETOURS appends the observed payload name to graph commands when set to 1.
         /// Prints to stderr the actual arguments passed to the rush tool, so they can be verified as a graph construction warning
         /// </remarks>
         public static int Main(string[] args)
@@ -63,7 +64,23 @@ namespace Test.BuildXL.FrontEnd.Rush.BuildGraphPluginMock
             var root = Environment.GetEnvironmentVariable("RUSH_BUILD_GRAPH_MOCK_ROOT");
             var uncacheableNodes = Environment.GetEnvironmentVariable("RUSH_BUILD_GRAPH_UNCACHEABLE_NODES");
 
-            string graph = SerializeGraph(root, nodes, uncacheableNodes);
+            string detoursPayload = null;
+            if (Environment.GetEnvironmentVariable("RUSH_BUILD_GRAPH_MOCK_REPORT_DETOURS") == "1")
+            {
+                using var currentProcess = Process.GetCurrentProcess();
+                var modules = currentProcess.Modules.Cast<ProcessModule>().Select(module => module.ModuleName).ToArray();
+                bool hasForkPayload = modules.Any(name => string.Equals(name, "DetoursServices.dll", StringComparison.OrdinalIgnoreCase));
+                bool hasPublicPayload = modules.Any(name => string.Equals(name, "DetoursServices2.dll", StringComparison.OrdinalIgnoreCase));
+                if (hasForkPayload == hasPublicPayload)
+                {
+                    Console.Error.WriteLine("Expected exactly one loaded Detours payload in the graph mock.");
+                    return 1;
+                }
+
+                detoursPayload = hasPublicPayload ? "DetoursServices2.dll" : "DetoursServices.dll";
+            }
+
+            string graph = SerializeGraph(root, nodes, uncacheableNodes, detoursPayload);
 
             File.WriteAllText(outputFilePath, graph);
 
@@ -86,7 +103,7 @@ namespace Test.BuildXL.FrontEnd.Rush.BuildGraphPluginMock
     ""commonTempFolder"": ""{BuildPath(root, "temp")}""
 }}";
 
-        private static string SerializeGraph(string root, string nodes, string uncacheableNodeList)
+        private static string SerializeGraph(string root, string nodes, string uncacheableNodeList, string detoursPayload)
         {
             // Store here all the nodes (keys) and their dependencies (values)
             var graph = new MultiValueDictionary<string, string>();
@@ -136,7 +153,7 @@ namespace Test.BuildXL.FrontEnd.Rush.BuildGraphPluginMock
     ""package"": ""{node}"",
     ""dependencies"": [ {string.Join(", ", kvp.Value.Select(v => @$"""{v}"""))} ],
     ""workingDirectory"": ""{BuildPath(root,node)}"",
-    ""command"": ""echo {node}""
+    ""command"": ""echo {node}{(detoursPayload == null ? string.Empty : $" payload={detoursPayload}")}""
     {(uncacheableSet.Contains(node) ? @",""cacheable"": false" : string.Empty)}
 }},");
             }

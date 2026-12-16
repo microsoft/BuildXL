@@ -6,11 +6,14 @@ using System.Linq;
 using BuildXL.Cache.ContentStore.Hashing;
 using BuildXL.Cache.MemoizationStore.Interfaces.Sessions;
 using BuildXL.Native.Processes.Unix;
+using BuildXL.Native.Processes.Windows;
 using BuildXL.Storage.Fingerprints;
 using BuildXL.Utilities;
 using BuildXL.Utilities.Configuration;
+using BuildXL.Utilities.Configuration.Mutable;
 using BuildXL.Utilities.Instrumentation.Common;
 using OperatingSystemHelper = BuildXL.Utilities.Core.OperatingSystemHelper;
+using SandboxKind = BuildXL.Utilities.Core.SandboxKind;
 using StructUtilities = BuildXL.Cache.ContentStore.Interfaces.Utils.StructUtilities;
 
 namespace BuildXL.Pips.Graph
@@ -21,6 +24,8 @@ namespace BuildXL.Pips.Graph
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Performance", "CA1815:OverrideEqualsAndOperatorEqualsOnValueTypes")]
     public struct ExtraFingerprintSalts : IEquatable<ExtraFingerprintSalts>
     {
+        private const int WindowsDetoursFingerprintSalt = 1;
+
         private static readonly ExtraFingerprintSalts s_defaultValue = new(
             ignoreSetFileInformationByHandle: false,
             ignoreZwRenameFileInformation: false,
@@ -53,7 +58,9 @@ namespace BuildXL.Pips.Graph
             // This matches the unsafe default
             treatStatAsProbe: true,
             experimentalSharedOpaqueTracking: false,
-            dynamicGraphMode: false);
+            dynamicGraphMode: false,
+            sandboxKind: SandboxKind.Default,
+            hostCpuArchitecture: default);
 
         /// <summary>
         /// Returns a default value for this struct.
@@ -107,8 +114,9 @@ namespace BuildXL.Pips.Graph
                 LinuxFingerprintingVersion.Version,
                 config.Sandbox.UnsafeSandboxConfiguration.TreatStatAsProbe,
                 config.Sandbox.ExperimentalSharedOpaqueTracking,
-                config.Engine.UnsafeEnableDynamicGraph
-            )
+                config.Engine.UnsafeEnableDynamicGraph,
+                config.Sandbox.UnsafeSandboxConfiguration.SandboxKind,
+                config.Sandbox.UnsafeSandboxConfiguration.SandboxKind == SandboxKind.WinDetours2 ? GetProducerArchitecture() : default)
         {
         }
 
@@ -158,6 +166,8 @@ namespace BuildXL.Pips.Graph
         /// <param name="treatStatAsProbe">Whether /unsafe_treatStatAsProbe was passed to BuildXL.</param>
         /// <param name="experimentalSharedOpaqueTracking">Whether /experimentalSharedOpaqueTracking was passed to BuildXL.</param>
         /// <param name="dynamicGraphMode">Whether dynamic graph mode is enabled.</param>
+        /// <param name="sandboxKind">The configured sandbox kind.</param>
+        /// <param name="hostCpuArchitecture">The producing host architecture; only used for WinDetours2.</param>
         public ExtraFingerprintSalts(
             bool ignoreSetFileInformationByHandle,
             bool ignoreZwRenameFileInformation,
@@ -189,7 +199,9 @@ namespace BuildXL.Pips.Graph
             LinuxFingerprintingVersion linuxFingerprintingVersion,
             bool treatStatAsProbe,
             bool experimentalSharedOpaqueTracking,
-            bool dynamicGraphMode)
+            bool dynamicGraphMode,
+            SandboxKind sandboxKind,
+            HostCpuArchitecture hostCpuArchitecture)
         {
             IgnoreSetFileInformationByHandle = ignoreSetFileInformationByHandle;
             IgnoreZwRenameFileInformation = ignoreZwRenameFileInformation;
@@ -223,8 +235,14 @@ namespace BuildXL.Pips.Graph
             TreatStatAsProbe = treatStatAsProbe;
             ExperimentalSharedOpaqueTracking = experimentalSharedOpaqueTracking;
             DynamicGraphMode = dynamicGraphMode;
+            SandboxKind = sandboxKind;
+            HostCpuArchitecture = sandboxKind == SandboxKind.WinDetours2 ? hostCpuArchitecture : default;
         }
 #pragma warning restore CS1572
+
+        private static HostCpuArchitecture GetProducerArchitecture() => OperatingSystemHelper.IsWindowsOS
+            ? Host.ToHostCpuArchitecture(ProcessUtilitiesWin.GetNativeOSArchitecture())
+            : Host.Current.CpuArchitecture;
 
         // In <see cref="PipContentFingerprintingVersion.SinglePhaseV1"/>, this fingerprint maps directly to
         // a <see cref="PipCacheDescriptor"/>. In <see cref="PipContentFingerprintingVersion.TwoPhaseV2"/>,
@@ -319,6 +337,18 @@ namespace BuildXL.Pips.Graph
         /// The fingerprint version to be used.
         /// </summary>
         public PipFingerprintingVersion FingerprintVersion { get; }
+
+        /// <summary>
+        /// The configured sandbox kind. Only WinDetours2 adds an implementation-specific salt.
+        /// </summary>
+        public SandboxKind SandboxKind { get; }
+
+        /// <summary>
+        /// The physical host architecture for WinDetours2 pip fingerprints.
+        /// </summary>
+        public HostCpuArchitecture HostCpuArchitecture { get; }
+
+        private bool UsesWinDetours2 => SandboxKind == SandboxKind.WinDetours2;
 
         /// <summary>
         /// The extra, optional fingerprint salt.
@@ -425,6 +455,8 @@ namespace BuildXL.Pips.Graph
                 && other.MaskUntrackedAccesses == MaskUntrackedAccesses
                 && other.NormalizeReadTimestamps == NormalizeReadTimestamps
                 && other.FingerprintVersion.Equals(FingerprintVersion)
+                && other.UsesWinDetours2 == UsesWinDetours2
+                && other.HostCpuArchitecture == HostCpuArchitecture
                 && other.FingerprintSalt.Equals(FingerprintSalt)
                 && (other.SearchPathToolsHash.HasValue == SearchPathToolsHash.HasValue)
                 && SearchPathToolsHash.Value.Equals(SearchPathToolsHash.Value)
@@ -489,6 +521,11 @@ namespace BuildXL.Pips.Graph
                 if (DynamicGraphMode)
                 {
                     hashCode = (hashCode * 397) ^ DynamicGraphMode.GetHashCode();
+                }
+
+                if (UsesWinDetours2)
+                {
+                    hashCode = (hashCode * 397) ^ (int)HostCpuArchitecture;
                 }
 
                 return hashCode;
@@ -573,6 +610,11 @@ namespace BuildXL.Pips.Graph
             }
 
             fingerprinter.Add(nameof(FingerprintVersion), (int)FingerprintVersion);
+            AddWindowsDetoursFingerprint(fingerprinter, SandboxKind);
+            if (UsesWinDetours2)
+            {
+                fingerprinter.Add(nameof(HostCpuArchitecture), (int)HostCpuArchitecture);
+            }
 
             if (!string.IsNullOrEmpty(LinuxOSName))
             {
@@ -601,6 +643,17 @@ namespace BuildXL.Pips.Graph
                 // Dynamic and regular scheduling must never share cache entries, including for pips that bypass
                 // the user-configurable fingerprint salt.
                 fingerprinter.Add(nameof(DynamicGraphMode), 1);
+            }
+        }
+
+        /// <summary>
+        /// Adds the opt-in Windows Detours salt independently of user-salt bypass.
+        /// </summary>
+        private static void AddWindowsDetoursFingerprint(IHashingHelper fingerprinter, SandboxKind sandboxKind)
+        {
+            if (sandboxKind == SandboxKind.WinDetours2)
+            {
+                fingerprinter.Add(nameof(WindowsDetoursFingerprintSalt), WindowsDetoursFingerprintSalt);
             }
         }
 

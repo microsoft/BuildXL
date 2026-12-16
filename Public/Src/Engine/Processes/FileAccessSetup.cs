@@ -22,5 +22,10 @@ namespace BuildXL.Processes
         /// Path to X86 .dll that contains detours instrumentation code
         /// </summary>
         public string DllNameX86 { get; set; }
+
+        /// <summary>
+        /// Path to ARM64 .dll that contains detours instrumentation code
+        /// </summary>
+        public string DllNameArm64 { get; set; } = string.Empty;
     }
 }

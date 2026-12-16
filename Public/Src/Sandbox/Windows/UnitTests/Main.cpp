@@ -14,6 +14,17 @@
 //   LINK : fatal error LNK1104: cannot open file 'libboost_unit_test_framework-vc141-mt-gd-x64-1_71.lib'
 // The below includes basically make all the separated test suites into a single translation unit.
 #include "PathTreeTests.h"
+#include "ManifestDllBlockTests.h"
+#include "DetouredProcessInjectorTests.h"
+#include "DetoursTraceMessageTests.h"
+#include "DetoursTraceProviderTests.h"
+#include "DetoursTraceProviderBindingTests.h"
+#include "ProcessInjectionDiagnosticsTests.h"
+#include "ProcessArchitectureTests.h"
+#include "ProcessArchitectureDetectorTests.h"
+#include "ProcessInjectionPlannerTests.h"
+#include "ProcessPayloadValidatorTests.h"
+#include "ProcessInjectionImportWriterTests.h"
 #include "StringOperationsTests.h"
 #include "ResolvedPathCacheTests.h"
 #include "TreeNodeTests.h"

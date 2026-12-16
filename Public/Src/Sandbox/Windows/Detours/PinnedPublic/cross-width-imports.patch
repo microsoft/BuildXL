@@ -1,0 +1,161 @@
+BuildXL adapter for microsoft/Detours (cross-width / ARM64 import injection in src/creatwth.cpp),
+expressed as a patch against pristine upstream commit 8ec477064c39a260fb6d9916c3e602168e63c0a4.
+
+The checked-in third_party/detours/src tree already has this patch applied and is
+what the build compiles; the patch is NOT applied at build time.
+
+Use it when updating the Detours pin: apply it to the new pristine upstream source, re-vendor
+the result, and run the drift checks. See third_party/detours/README.md
+("Updating the pin" and "Reproduction and drift checks").
+
+diff --git a/src/creatwth.cpp b/src/creatwth.cpp
+index c2819af..ed175ea 100644
+--- a/src/creatwth.cpp
++++ b/src/creatwth.cpp
+@@ -476,6 +476,23 @@ static BOOL RecordExeRestore(HANDLE hProcess, HMODULE hModule, DETOUR_EXE_RESTOR
+ #endif // DETOURS_32BIT
+ 
+ #if DETOURS_64BIT
++#define DWORD_XX                        DWORD32
++#define IMAGE_NT_HEADERS_XX             IMAGE_NT_HEADERS32
++#define IMAGE_NT_OPTIONAL_HDR_MAGIC_XX  IMAGE_NT_OPTIONAL_HDR32_MAGIC
++#define IMAGE_ORDINAL_FLAG_XX           IMAGE_ORDINAL_FLAG32
++#define IMAGE_THUNK_DATAXX              IMAGE_THUNK_DATA32
++#define UPDATE_IMPORTS_XX               UpdateImports32
++#define DETOURS_BITS_XX                 32
++#include "uimports.cpp"
++#undef DETOUR_EXE_RESTORE_FIELD_XX
++#undef DWORD_XX
++#undef IMAGE_NT_HEADERS_XX
++#undef IMAGE_NT_OPTIONAL_HDR_MAGIC_XX
++#undef IMAGE_ORDINAL_FLAG_XX
++#undef IMAGE_THUNK_DATAXX
++#undef UPDATE_IMPORTS_XX
++#undef DETOURS_BITS_XX
++
+ #define DWORD_XX                        DWORD64
+ #define IMAGE_NT_HEADERS_XX             IMAGE_NT_HEADERS64
+ #define IMAGE_NT_OPTIONAL_HDR_MAGIC_XX  IMAGE_NT_OPTIONAL_HDR64_MAGIC
+@@ -489,7 +506,9 @@ static BOOL RecordExeRestore(HANDLE hProcess, HMODULE hModule, DETOUR_EXE_RESTOR
+ #undef IMAGE_NT_HEADERS_XX
+ #undef IMAGE_NT_OPTIONAL_HDR_MAGIC_XX
+ #undef IMAGE_ORDINAL_FLAG_XX
++#undef IMAGE_THUNK_DATAXX
+ #undef UPDATE_IMPORTS_XX
++#undef DETOURS_BITS_XX
+ #endif // DETOURS_64BIT
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -747,12 +766,17 @@ BOOL WINAPI DetourUpdateProcessWithDll(_In_ HANDLE hProcess,
+                                         nDlls);
+ }
+ 
+-BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
++static BOOL WINAPI DetourUpdateProcessWithDllForMachine(_In_ HANDLE hProcess,
+                                          _In_ HMODULE hModule,
+                                          _In_ BOOL bIs32BitProcess,
+                                          _In_reads_(nDlls) LPCSTR *rlpDlls,
+-                                         _In_ DWORD nDlls)
++                                         _In_ DWORD nDlls,
++                                         _In_ WORD targetMachine)
+ {
++#if DETOURS_32BIT
++    UNREFERENCED_PARAMETER(targetMachine);
++#endif
++
+     // Find the next memory region that contains a mapped PE image.
+     //
+     BOOL bIs32BitExe = FALSE;
+@@ -798,17 +822,7 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
+             return FALSE;
+         }
+ 
+-        if (!UpdateFrom32To64(hProcess, hModule,
+-#if defined(DETOURS_X64)
+-                              IMAGE_FILE_MACHINE_AMD64,
+-#elif defined(DETOURS_IA64)
+-                              IMAGE_FILE_MACHINE_IA64,
+-#elif defined(DETOURS_ARM64)
+-                              IMAGE_FILE_MACHINE_ARM64,
+-#else
+-#error Must define one of DETOURS_X64 or DETOURS_IA64 or DETOURS_ARM64 on 64-bit.
+-#endif
+-                              der)) {
++        if (!UpdateFrom32To64(hProcess, hModule, targetMachine, der)) {
+             return FALSE;
+         }
+         bIs32BitExe = FALSE;
+@@ -835,8 +849,13 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
+         return FALSE;
+     }
+ #elif defined(DETOURS_64BIT)
+-    if (bIs32BitProcess || bIs32BitExe) {
+-        // Can't detour a 32-bit process with 64-bit code.
++    if (bIs32BitProcess) {
++        // A 64-bit injector can rewrite a 32-bit target's import table directly.
++        if (!UpdateImports32(hProcess, hModule, rlpDlls, nDlls)) {
++            return FALSE;
++        }
++    }
++    else if (bIs32BitExe) {
+         SetLastError(ERROR_INVALID_HANDLE);
+         return FALSE;
+     }
+@@ -875,9 +894,7 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
+         DETOUR_TRACE(("CLR: %p..%p\n", der.pclr, der.pclr + der.cbclr));
+ 
+ #if DETOURS_64BIT
+-        if (der.clr.Flags & COMIMAGE_FLAGS_32BITREQUIRED) { // Is the 32BIT Required Flag set?
+-            // X64 never gets here because the process appears as a WOW64 process.
+-            // However, on IA64, it doesn't appear to be a WOW process.
++        if ((der.clr.Flags & COMIMAGE_FLAGS_32BITREQUIRED) && !bIs32BitProcess) {
+             DETOUR_TRACE(("CLR Requires 32-bit\n"));
+             SetLastError(ERROR_INVALID_HANDLE);
+             return FALSE;
+@@ -894,6 +911,46 @@ BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
+     return TRUE;
+ }
+ 
++BOOL WINAPI DetourUpdateProcessWithDllEx(_In_ HANDLE hProcess,
++                                         _In_ HMODULE hModule,
++                                         _In_ BOOL bIs32BitProcess,
++                                         _In_reads_(nDlls) LPCSTR *rlpDlls,
++                                         _In_ DWORD nDlls)
++{
++#if defined(DETOURS_X64)
++    const WORD targetMachine = IMAGE_FILE_MACHINE_AMD64;
++#elif defined(DETOURS_IA64)
++    const WORD targetMachine = IMAGE_FILE_MACHINE_IA64;
++#elif defined(DETOURS_ARM64)
++    const WORD targetMachine = IMAGE_FILE_MACHINE_ARM64;
++#elif defined(DETOURS_64BIT)
++#error Must define one of DETOURS_X64 or DETOURS_IA64 or DETOURS_ARM64 on 64-bit.
++#else
++    const WORD targetMachine = IMAGE_FILE_MACHINE_UNKNOWN;
++#endif
++    return DetourUpdateProcessWithDllForMachine(
++        hProcess, hModule, bIs32BitProcess, rlpDlls, nDlls, targetMachine);
++}
++
++extern "C" BOOL WINAPI BuildXLDetourUpdateProcessWithDllEx(
++    HANDLE hProcess,
++    HMODULE hModule,
++    WORD targetMachine,
++    LPCSTR *rlpDlls,
++    DWORD nDlls)
++{
++    if (targetMachine != IMAGE_FILE_MACHINE_I386
++        && targetMachine != IMAGE_FILE_MACHINE_AMD64
++        && targetMachine != IMAGE_FILE_MACHINE_ARM64) {
++        SetLastError(ERROR_NOT_SUPPORTED);
++        return FALSE;
++    }
++
++    return DetourUpdateProcessWithDllForMachine(
++        hProcess, hModule, targetMachine == IMAGE_FILE_MACHINE_I386,
++        rlpDlls, nDlls, targetMachine);
++}
++
+ //////////////////////////////////////////////////////////////////////////////
+ //
+ BOOL WINAPI DetourCreateProcessWithDllA(_In_opt_ LPCSTR lpApplicationName,

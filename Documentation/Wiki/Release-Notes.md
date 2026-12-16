@@ -2,6 +2,14 @@ This page is a curated list of the release notes for releases after 0.20170619.4
 
 ---
 ---
+# 0.1.0-20261211.9 (Release [33014410](https://mseng.visualstudio.com/Domino/_build/results?buildId=33014410&view=results))
+- [Linux Sandbox] Track hardlink source reads, auto-mount the BPF filesystem when needed, and handle symlinks consistently across WSL distributions.
+- [Linux] Prefer killing pips over the BuildXL engine under kernel memory pressure. Enabled by default; disable with `/linuxEngineOomProtection-`.
+- [Linux] Fix memory accounting when `/proc` reports values of 10,000,000 kB or more.
+- [gRPC] Run distribution, IPC, plugin, and DirectGraph servers on Kestrel.
+- [Runtime] Remove .NET 8 and .NET 9 BuildXL build targets, move in-box daemons to .NET 11, and update .NET and ASP.NET Core to 10.0.16 and 11.0.1.
+- Various bug fixes and improvements.
+
 # 0.1.0-20261202.7 (Release [32865451](https://dev.azure.com/mseng/Domino/_build/results?buildId=32865451&view=results))
 - [Scheduler] Fix dynamic RAM semaphore growth when a VM gains memory during a build.
 - [Distribution] Limit build-request batches to a soft 4 MiB target by default; configure with `/grpcBuildRequestSizeMB:N` (0 disables the size limit).

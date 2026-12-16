@@ -32,3 +32,19 @@ configuration:
               name: "instructions-curator"
               type: Repo
           prompt: "Review last week's pull request feedback and propose instruction updates as described in your instructions."
+    # Daily at 8 a.m. Pacific. The agent lives in Domino.ReleaseManagement.
+    - name: "daily-bug-groomer"
+      enabled: true
+      schedule:
+          cron: "0 8 * * *"
+          timezone: "America/Los_Angeles"
+      identity:
+          clientId: "18f20561-89f1-4aba-99ad-c46ba5d9a97b"
+      job:
+          agent:
+              name: "ado-git:mseng/Domino/Domino.ReleaseManagement:.github/agents/bug-groomer.agent.md@master"
+              type: Spec
+          prompt: |
+              Mode: apply
+              Unattended
+              Groom the last 7 days of New and Active bugs.

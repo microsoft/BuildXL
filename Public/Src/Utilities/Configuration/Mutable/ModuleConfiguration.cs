@@ -36,7 +36,7 @@ namespace BuildXL.Utilities.Configuration.Mutable
             CacheableFileAccessAllowlist = new List<IFileAccessAllowlistEntry>(template.CacheableFileAccessAllowList.Select(entry => new FileAccessAllowlistEntry(entry, pathRemapper)));
             DirectoryMembershipFingerprinterRules = new List<IDirectoryMembershipFingerprinterRule>(template.DirectoryMembershipFingerprinterRules.Select(rule => new DirectoryMembershipFingerprinterRule(rule, pathRemapper)));
             Mounts = new List<IMount>(template.Mounts.Select(mount => new Mount(mount, pathRemapper)));
-            GlobalReclassificationRules = new List<IReclassificationRuleConfig>(template.GlobalReclassificationRules);
+            GlobalReclassificationRules = new List<IReclassificationRuleConfig>(template.GlobalReclassificationRules.Select(rule => new ReclassificationRuleConfig(rule, pathRemapper)));
         }
 
         /// <inheritdoc />

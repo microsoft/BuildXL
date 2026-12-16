@@ -147,6 +147,7 @@ namespace BuildXL.Utilities.Configuration.Mutable
             DevLog = pathRemapper.Remap(template.DevLog);
             RpcLog = pathRemapper.Remap(template.RpcLog);
             PipOutputLog = pathRemapper.Remap(template.PipOutputLog);
+            PluginLog = pathRemapper.Remap(template.PluginLog);
             FailPipOnFileAccessError = template.FailPipOnFileAccessError;
             LogMemory = template.LogMemory;
             ReplayWarnings = template.ReplayWarnings;

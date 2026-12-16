@@ -48,7 +48,12 @@ namespace Test.BuildXL.Utilities
             string from = A("x");
             string to = A("y");
 
-            var remapper = new Remapper(new PathTable(), p => p.Replace(from, to), a => a + "_");
+            // Offset the destination path and string tables, so that a path or string ID copied without remapping
+            // doesn't resolve to the expected value just because both tables assigned it the same index.
+            var targetPathTable = new PathTable();
+            AbsolutePath.Create(targetPathTable, A("z", nameof(targetPathTable)));
+
+            var remapper = new Remapper(targetPathTable, p => p.Replace(from, to), a => a + "_");
             var pathRemapper = new PathRemapper(
                 context.PathTable,
                 remapper.PathTable,
@@ -180,6 +185,11 @@ namespace Test.BuildXL.Utilities
                     global::BuildXL.Utilities.Configuration.EngineDumpTriggerKind.MemoryMb, 8000);
             }
 
+            if (type == typeof(global::BuildXL.Utilities.UnitValue))
+            {
+                return global::BuildXL.Utilities.UnitValue.Unit;
+            }
+
             if (type.GetTypeInfo().IsEnum)
             {
                 bool first = true;
@@ -254,6 +264,17 @@ namespace Test.BuildXL.Utilities
                     () => "SourceResolver");
             }
 
+            if (typeof(global::BuildXL.Utilities.Configuration.DiscriminatingUnion).IsAssignableFrom(type))
+            {
+                var union = (global::BuildXL.Utilities.Configuration.DiscriminatingUnion)Activator.CreateInstance(type);
+
+                // Use the first case in one run and the last case in the other, so that both are copied and compared.
+                var caseTypes = type.GenericTypeArguments;
+                var caseType = booleanDefault ? caseTypes[0] : caseTypes[caseTypes.Length - 1];
+                XAssert.IsTrue(union.TrySetValue(CreateInstance(context, caseType, booleanDefault)));
+                return union;
+            }
+
             if (type.GetTypeInfo().IsClass)
             {
                 var instance = Activator.CreateInstance(type);
@@ -293,21 +314,44 @@ namespace Test.BuildXL.Utilities
             }
         }
 
+        // These mutable properties have no counterpart on the configuration interfaces, so a template can't provide them.
+#pragma warning disable CS0612 // InCloudBuild is obsolete
+        private static readonly HashSet<(Type, string)> s_propertiesNotCopiedFromTemplate = new HashSet<(Type, string)>
+        {
+            (typeof(ConfigurationImpl), nameof(ConfigurationImpl.InCloudBuild)),
+            (typeof(FrontEndConfiguration), nameof(FrontEndConfiguration.MaxLoopIterations)),
+            (typeof(LoggingConfiguration), nameof(LoggingConfiguration.OptimizeWarningOrErrorAnnotationsForAzureDevOps)),
+            (typeof(ScheduleConfiguration), nameof(ScheduleConfiguration.EnableEmptyingWorkingSet)),
+            (typeof(ScheduleConfiguration), nameof(ScheduleConfiguration.MinimumWorkers)),
+        };
+#pragma warning restore CS0612
+
         private static void ValidateEqualMembers(BuildXLContext context, Type type, object expected, object actual, string objPath, Remapper remapper)
         {
             XAssert.IsTrue(type.GetTypeInfo().IsClass);
 
-            foreach (var property in type.GetTypeInfo().GetProperties(BindingFlags.Instance))
+            foreach (var property in type.GetTypeInfo().GetProperties(BindingFlags.Instance | BindingFlags.Public))
             {
+                if (s_propertiesNotCopiedFromTemplate.Contains((property.DeclaringType, property.Name)))
+                {
+                    continue;
+                }
+
                 var expectedProperty = property.GetValue(expected);
                 var actualProperty = property.GetValue(actual);
                 ValidateEqual(context, property.PropertyType, expectedProperty, actualProperty, objPath + "." + property.Name, remapper);
             }
         }
 
-        public static void ValidateEqual(BuildXLContext context, Type type, object expected, object actual, string objPath, Remapper remapper)
+        private static void ValidateEqual(BuildXLContext context, Type type, object expected, object actual, string objPath, Remapper remapper)
         {
             type = GetNonNullableType(type);
+
+            if (expected == null || actual == null)
+            {
+                XAssert.IsTrue(expected == null && actual == null, $"One of the values is null, the other isn't for objPath: {objPath}");
+                return;
+            }
 
             if (type == typeof(bool))
             {
@@ -422,28 +466,20 @@ namespace Test.BuildXL.Utilities
                 var generic = type.GetGenericTypeDefinition();
                 if (generic == typeof(List<>) || generic == typeof(IReadOnlyList<>))
                 {
-                    XAssert.IsTrue((expected == null) == (actual == null));
-
                     var expectedList = expected as IList;
                     var actualList = actual as IList;
 
-                    XAssert.IsTrue(
-                        (expectedList == null) == (actualList == null),
-                        "One of the lists is null, the other isn't for objPath: {0}",
-                        objPath);
-                    if (expectedList != null)
+                    XAssert.IsTrue(expectedList != null && actualList != null, $"Can't compare lists that don't implement {nameof(IList)} for objPath: {objPath}");
+                    XAssert.AreEqual(expectedList.Count, actualList.Count, $"Counts of lists don't match for objPath: {objPath}");
+                    for (int i = 0; i < expectedList.Count; i++)
                     {
-                        XAssert.AreEqual(expectedList.Count, actualList.Count, $"Counts of lists don't match for objPath: {objPath}");
-                        for (int i = 0; i < expectedList.Count; i++)
-                        {
-                            ValidateEqual(
-                                context,
-                                type.GenericTypeArguments[0],
-                                expectedList[i],
-                                actualList[i],
-                                objPath + "[" + i.ToString(CultureInfo.InvariantCulture) + "]",
-                                remapper);
-                        }
+                        ValidateEqual(
+                            context,
+                            type.GenericTypeArguments[0],
+                            expectedList[i],
+                            actualList[i],
+                            objPath + "[" + i.ToString(CultureInfo.InvariantCulture) + "]",
+                            remapper);
                     }
 
                     return;
@@ -451,32 +487,48 @@ namespace Test.BuildXL.Utilities
 
                 if (generic == typeof(Dictionary<,>) || generic == typeof(IReadOnlyDictionary<,>) || generic == typeof(ConcurrentDictionary<,>))
                 {
-                    XAssert.IsTrue((expected == null) == (actual == null));
-
                     var expectedDictionary = expected as IDictionary;
                     var actualDictionary = actual as IDictionary;
 
-                    XAssert.IsTrue(
-                        (expectedDictionary == null) == (actualDictionary == null),
-                        $"One of the dictionaries is null, the other isn't for objPath: {objPath}");
-                    if (expectedDictionary != null)
+                    XAssert.IsTrue(expectedDictionary != null && actualDictionary != null, $"Can't compare dictionaries that don't implement {nameof(IDictionary)} for objPath: {objPath}");
+                    XAssert.AreEqual(expectedDictionary.Count, actualDictionary.Count, $"Counts of dictionaries don't match for objPath: {objPath}");
+                    foreach (DictionaryEntry entry in expectedDictionary)
                     {
-                        XAssert.AreEqual(
-                            expectedDictionary.Count,
-                            expectedDictionary.Count,
-                            $"Counts of dictionaries don't match for objPath: {objPath}");
-                        foreach (var kv in expectedDictionary)
-                        {
-                            var key = kv.GetType().GetProperty("Key").GetValue(kv);
-                            var value = kv.GetType().GetTypeInfo().GetProperty("Value").GetValue(kv);
-                            var actualValue = actualDictionary[key];
-
-                            ValidateEqual(context, type.GenericTypeArguments[1], value, actualValue, objPath + "[" + key + "]", remapper);
-                        }
+                        var actualKey = RemapDictionaryKey(context, remapper, entry.Key);
+                        XAssert.IsTrue(actualDictionary.Contains(actualKey), $"Key '{entry.Key}' is missing for objPath: {objPath}");
+                        ValidateEqual(context, type.GenericTypeArguments[1], entry.Value, actualDictionary[actualKey], objPath + "[" + entry.Key + "]", remapper);
                     }
 
                     return;
                 }
+
+                if (generic == typeof(ValueTuple<,>))
+                {
+                    ValidateEqual(context, type.GenericTypeArguments[0], type.GetField("Item1").GetValue(expected), type.GetField("Item1").GetValue(actual), objPath + ".Item1", remapper);
+                    ValidateEqual(context, type.GenericTypeArguments[1], type.GetField("Item2").GetValue(expected), type.GetField("Item2").GetValue(actual), objPath + ".Item2", remapper);
+                    return;
+                }
+            }
+
+            if (typeof(global::BuildXL.Utilities.Configuration.DiscriminatingUnion).IsAssignableFrom(type))
+            {
+                var expectedValue = ((global::BuildXL.Utilities.Configuration.DiscriminatingUnion)expected).GetValue();
+                var actualValue = ((global::BuildXL.Utilities.Configuration.DiscriminatingUnion)actual).GetValue();
+                XAssert.AreEqual(expectedValue?.GetType(), actualValue?.GetType(), $"Union value types don't match for objPath: {objPath}");
+                if (expectedValue != null)
+                {
+                    ValidateEqual(context, expectedValue.GetType(), expectedValue, actualValue, objPath + ".Value", remapper);
+                }
+
+                return;
+            }
+
+            // Remaining value types, such as TimeSpan, can be compared directly.
+            // Types that hold paths or tuples are handled above, because their values depend on the remapping.
+            if (type.GetTypeInfo().IsValueType && typeof(IEquatable<>).MakeGenericType(type).IsAssignableFrom(type))
+            {
+                XAssert.AreEqual(expected, actual, $"{type.Name} values don't match for objPath: {objPath}");
+                return;
             }
 
             if (type.GetTypeInfo().IsInterface)
@@ -498,6 +550,16 @@ namespace Test.BuildXL.Utilities
             }
 
             XAssert.Fail($"Don't know how to compare objects of this type '{type}' for objPath: {objPath}");
+        }
+
+        private static object RemapDictionaryKey(BuildXLContext context, Remapper remapper, object key)
+        {
+            if (key is AbsolutePath path && remapper?.PathStringRemapper != null)
+            {
+                return AbsolutePath.Create(remapper.PathTable, remapper.PathStringRemapper(path.ToString(context.PathTable)));
+            }
+
+            return key;
         }
 
         private static void AssertEqualFileArtifacts(
@@ -539,13 +601,16 @@ namespace Test.BuildXL.Utilities
 
         private static void AssertEqualAbsolutePaths(BuildXLContext context, string objPath, Remapper remapper, AbsolutePath expectedPath, AbsolutePath actualPath)
         {
-            if (remapper?.PathStringRemapper != null)
+            if (remapper?.PathStringRemapper != null && expectedPath.IsValid)
             {
                 var expectedPathString = remapper.PathStringRemapper(expectedPath.ToString(context.PathTable));
-                XAssert.AreEqual(
-                    expectedPathString,
-                    actualPath.ToString(remapper.PathTable),
-                    $"{nameof(AbsolutePath)} values don't match for objPath: {objPath}");
+
+                // Compare handles rather than strings: a path that wasn't remapped belongs to the source path table,
+                // and its string in the destination table could still match the expected one.
+                if (!AbsolutePath.TryGet(remapper.PathTable, expectedPathString, out var expectedRemappedPath) || expectedRemappedPath != actualPath)
+                {
+                    XAssert.Fail($"{nameof(AbsolutePath)} values don't match for objPath: {objPath}. Expected '{expectedPathString}' in the remapped path table.");
+                }
             }
             else
             {

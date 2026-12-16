@@ -17,7 +17,6 @@ namespace Script.PrettyPrinter {
             importFrom("BuildXL.FrontEnd").Core.dll,
             importFrom("BuildXL.FrontEnd").Script.dll,
             importFrom("BuildXL.FrontEnd").TypeScript.Net.dll,
-            importFrom("BuildXL.Utilities.UnitTests").Configuration.dll,
         ],
     });
 }

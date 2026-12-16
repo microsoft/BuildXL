@@ -27,7 +27,6 @@ namespace Script.ErrorHandling {
             importFrom("BuildXL.FrontEnd").Script.dll,
             importFrom("BuildXL.FrontEnd").Sdk.dll,
             importFrom("BuildXL.FrontEnd").TypeScript.Net.dll,
-            importFrom("BuildXL.Utilities.UnitTests").Configuration.dll,
         ],
     });
 }

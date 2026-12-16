@@ -21,7 +21,6 @@ using BuildXL.FrontEnd.Sdk;
 using BuildXL.FrontEnd.Sdk.Mutable;
 using Test.BuildXL.TestUtilities.Xunit;
 using Test.DScript.Ast.DScriptV2;
-using Test.BuildXL.Utilities;
 using TypeScript.Net.Utilities;
 using Xunit;
 using LineInfo = TypeScript.Net.Utilities.LineInfo;
@@ -914,7 +913,7 @@ namespace Test.DScript.Ast.Interpretation
         public void TestFileModuleLiteral()
         {
             FileModuleLiteral node = GetFileModuleLiteral();
-            TestFileModuleLiteralOrAbove(node, typeof(FileModuleLiteral));
+            TestFileModuleLiteralOrAbove(node);
         }
 
         [Fact(Skip = "Global modules are not to be (de)serialized")]
@@ -932,10 +931,10 @@ namespace Test.DScript.Ast.Interpretation
 
             node.AddResolvedEntry(GetFullSymbol(), new ResolvedEntry(GetFullSymbol(), GetExpression1()));
 
-            TestFileModuleLiteralOrAbove(node, typeof(FileModuleLiteral));
+            TestFileModuleLiteralOrAbove(node);
         }
 
-        private void TestFileModuleLiteralOrAbove(FileModuleLiteral node, Type type)
+        private void TestFileModuleLiteralOrAbove(FileModuleLiteral node)
         {
             using (var ms = new MemoryStream())
             {
@@ -968,9 +967,6 @@ namespace Test.DScript.Ast.Interpretation
 
                     // Compare byte arrays
                     Assert.Equal(firstPass, secondPass);
-
-                    // Compare ASTs
-                    ConstructorTests.ValidateEqual(null, type, node, node2, nameof(type), null);
                 }
             }
         }
@@ -1032,9 +1028,6 @@ namespace Test.DScript.Ast.Interpretation
 
                 // Compare byte arrays (ByteArray1 and ByteArray2)
                 XAssert.AreArraysEqual(firstPass, secondPass, true);
-
-                // Compare ASTs (Node1 and Node2)
-                ConstructorTests.ValidateEqual(null, typeof(T), node, node2, string.Empty, null);
 
                 return node2;
             }

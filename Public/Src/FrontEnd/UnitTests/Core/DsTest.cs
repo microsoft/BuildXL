@@ -37,7 +37,6 @@ using BuildXL.Utilities.Instrumentation.Common;
 using BuildXL.ViewModel;
 using Test.BuildXL.TestUtilities;
 using Test.BuildXL.TestUtilities.Xunit;
-using Test.BuildXL.Utilities;
 using TypeScript.Net.Utilities;
 using Xunit;
 using static BuildXL.Utilities.Core.FormattableStringEx;
@@ -802,20 +801,22 @@ namespace Test.BuildXL.FrontEnd.Core
 
                 serializer.Write(memoryStream, sharedModuleRegistry);
 
-                var oldUninstantiatedModules = sharedModuleRegistry.UninstantiatedModules.ToDictionary(kvp => (kvp.Key, kvp.Value));
+                // Only file modules are serialized.
+                var expectedQualifierSpaces = sharedModuleRegistry.UninstantiatedModules
+                    .Where(kvp => kvp.Value.FileModuleLiteral != null)
+                    .ToDictionary(kvp => kvp.Key, kvp => kvp.Value.QualifierSpaceId);
 
                 sharedModuleRegistry.UninstantiatedModules.Clear();
                 memoryStream.Position = 0;
 
                 serializer.Read(memoryStream, sharedModuleRegistry);
 
-                ConstructorTests.ValidateEqual(
-                    null,
-                    sharedModuleRegistry.UninstantiatedModules.GetType(),
-                    sharedModuleRegistry.UninstantiatedModules,
-                    oldUninstantiatedModules,
-                    nameof(ModuleRegistry) + "." + nameof(ModuleRegistry.UninstantiatedModules),
-                    null);
+                XAssert.AreEqual(expectedQualifierSpaces.Count, sharedModuleRegistry.UninstantiatedModules.Count, "Number of deserialized file modules");
+                foreach (var kvp in sharedModuleRegistry.UninstantiatedModules)
+                {
+                    XAssert.IsTrue(expectedQualifierSpaces.TryGetValue(kvp.Key, out var expectedQualifierSpace), "Unexpected deserialized module '{0}'", kvp.Key);
+                    XAssert.AreEqual(expectedQualifierSpace, kvp.Value.QualifierSpaceId, "Qualifier space of deserialized module '{0}'", kvp.Key);
+                }
             }
         }
 

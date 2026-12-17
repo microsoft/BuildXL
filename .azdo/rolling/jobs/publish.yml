@@ -8,6 +8,9 @@ parameters:
     - BuildXL
     - BuildXL-experimental
   default: BuildXL
+- name: addRollingReleaseTag
+  type: boolean
+  default: false
 
 jobs:
 - job: PublishBinaries
@@ -203,7 +206,7 @@ jobs:
       filePath: Shared/Scripts/SBOMValidation.ps1
       arguments: -SBOMManifestFile  $(Agent.TempDirectory)/DownloadedDrop/_manifest/spdx_2.2/manifest.spdx.json -BcdeOutputFile  $(Agent.TempDirectory)/DownloadedDrop/_manifest/bcde-output.json
 
-  - ${{ if eq(parameters.isRollingBuild, true) }}:
+  - ${{ if eq(parameters.addRollingReleaseTag, true) }}:
     - task: PowerShell@2
       inputs:
         targetType: 'inline'
@@ -295,7 +298,7 @@ jobs:
         AccessToken: $(BuildXL-Pipeline-AccessToken)
         condition: or(succeeded(), eq(variables['IsRetryRun'], true))
 
-- ${{ if eq(parameters.isRollingBuild, true) }}:
+- ${{ if and(eq(parameters.isRollingBuild, true), eq(variables['Build.SourceBranch'], 'refs/heads/main')) }}:
   - job: GitHubForcePush
     displayName: Force Push BuildXL.Internal to GitHub Main
     continueOnError: true

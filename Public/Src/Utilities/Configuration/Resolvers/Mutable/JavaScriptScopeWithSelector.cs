@@ -20,7 +20,7 @@ namespace BuildXL.Utilities.Configuration.Mutable
             Scope =  template.Scope.GetValue() switch
             {
                 string s => new(s),
-                DirectoryArtifact d => new(DirectoryArtifact.CreateWithZeroPartialSealId(pathRemapper.Remap(d.Path))),
+                DirectoryArtifact d => new(pathRemapper.Remap(d)),
                 _ => throw new BuildXLException($"Unexpected type in DiscriminatingUnion<string, DirectoryArtifact>: {template.Scope.GetValue().GetType()}")
             };
             Packages = template.Packages;

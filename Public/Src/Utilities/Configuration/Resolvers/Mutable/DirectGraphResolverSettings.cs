@@ -25,7 +25,7 @@ namespace BuildXL.Utilities.Configuration.Mutable
             Tool = pathRemapper.Remap(template.Tool);
             Arguments = template.Arguments;
             IdleTimeoutMin = template.IdleTimeoutMin;
-            Environment = template.Environment;
+            Environment = pathRemapper.Remap(template.Environment);
             EnableProjectGraphVerboseLogging = template.EnableProjectGraphVerboseLogging;
         }
 

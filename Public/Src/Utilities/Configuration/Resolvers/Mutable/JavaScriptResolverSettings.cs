@@ -31,13 +31,13 @@ namespace BuildXL.Utilities.Configuration.Mutable
         {
             Root = pathRemapper.Remap(resolverSettings.Root);
             ModuleName = resolverSettings.ModuleName;
-            Environment = resolverSettings.Environment;
+            Environment = pathRemapper.Remap(resolverSettings.Environment);
             KeepProjectGraphFile = resolverSettings.KeepProjectGraphFile;
             NodeExeLocation = pathRemapper.Remap(resolverSettings.NodeExeLocation);
-            AdditionalOutputDirectories = resolverSettings.AdditionalOutputDirectories;
+            AdditionalOutputDirectories = pathRemapper.Remap(resolverSettings.AdditionalOutputDirectories);
             Execute = resolverSettings.Execute;
-            CustomCommands = resolverSettings.CustomCommands;
-            Exports = resolverSettings.Exports;
+            CustomCommands = resolverSettings.CustomCommands?.Select(customCommand => customCommand == null ? null : new ExtraArgumentsJavaScript(customCommand, pathRemapper)).ToList();
+            Exports = resolverSettings.Exports?.Select(export => export == null ? null : new JavaScriptExport(export, pathRemapper)).ToList();
             WritingToStandardErrorFailsExecution = resolverSettings.WritingToStandardErrorFailsExecution;
             DoubleWritePolicy = resolverSettings.DoubleWritePolicy;
             CustomScheduling = resolverSettings.CustomScheduling;
@@ -49,7 +49,13 @@ namespace BuildXL.Utilities.Configuration.Mutable
             AdditionalDependencies = resolverSettings.AdditionalDependencies?.Select(additionalDependency => new JavaScriptDependency(additionalDependency, pathRemapper))?.ToList();
             NestedProcessTerminationTimeoutMs = resolverSettings.NestedProcessTerminationTimeoutMs;
             EnforceSourceReadsUnderPackageRoots = resolverSettings.EnforceSourceReadsUnderPackageRoots;
-            AdditionalSourceReadsScopes = resolverSettings.AdditionalSourceReadsScopes;
+            AdditionalSourceReadsScopes = resolverSettings.AdditionalSourceReadsScopes?.Select(scope => scope?.GetValue() switch
+            {
+                DirectoryArtifact directory => new DiscriminatingUnion<DirectoryArtifact, string, IJavaScriptScopeWithSelector>(pathRemapper.Remap(directory)),
+                IJavaScriptScopeWithSelector scopeWithSelector => new DiscriminatingUnion<DirectoryArtifact, string, IJavaScriptScopeWithSelector>(new JavaScriptScopeWithSelector(scopeWithSelector, pathRemapper)),
+                _ => scope,
+            }).ToList();
+            BlockWritesUnderNodeModules = resolverSettings.BlockWritesUnderNodeModules;
             Timeouts = resolverSettings.Timeouts;
             ErrorRegex = resolverSettings.ErrorRegex;
             WarningRegex = resolverSettings.WarningRegex;

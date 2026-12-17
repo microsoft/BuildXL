@@ -15,9 +15,9 @@ namespace BuildXL.Utilities.Configuration.Mutable
         }
 
         /// <nodoc />
-        public JavaScriptExport(IJavaScriptExport template)
+        public JavaScriptExport(IJavaScriptExport template, PathRemapper pathRemapper)
         {
-            SymbolName = template.SymbolName;
+            SymbolName = pathRemapper.Remap(template.SymbolName);
             Content = template.Content;
             IncludeProjectMapping = template.IncludeProjectMapping;
             AllowEmpty = template.AllowEmpty;

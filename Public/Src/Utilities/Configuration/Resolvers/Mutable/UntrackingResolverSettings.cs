@@ -23,12 +23,12 @@ namespace BuildXL.Utilities.Configuration.Resolvers.Mutable
         /// <nodoc />
         public UntrackingResolverSettings(IResolverSettings template, IUntrackingSettings untrackingTemplate, PathRemapper pathRemapper) : base(template, pathRemapper)
         {
-            UntrackedDirectoryScopes = untrackingTemplate.UntrackedDirectoryScopes;
-            UntrackedFiles = untrackingTemplate.UntrackedFiles;
-            UntrackedDirectories = untrackingTemplate.UntrackedDirectories;
-            UntrackedGlobalDirectoryScopes = untrackingTemplate.UntrackedGlobalDirectoryScopes;
-            ChildProcessesToBreakawayFromSandbox = untrackingTemplate.ChildProcessesToBreakawayFromSandbox;
-            AllowedSurvivingChildProcesses = untrackingTemplate.AllowedSurvivingChildProcesses;
+            UntrackedDirectoryScopes = pathRemapper.Remap(untrackingTemplate.UntrackedDirectoryScopes);
+            UntrackedFiles = pathRemapper.Remap(untrackingTemplate.UntrackedFiles);
+            UntrackedDirectories = pathRemapper.Remap(untrackingTemplate.UntrackedDirectories);
+            UntrackedGlobalDirectoryScopes = pathRemapper.Remap(untrackingTemplate.UntrackedGlobalDirectoryScopes);
+            ChildProcessesToBreakawayFromSandbox = pathRemapper.Remap(untrackingTemplate.ChildProcessesToBreakawayFromSandbox);
+            AllowedSurvivingChildProcesses = pathRemapper.Remap(untrackingTemplate.AllowedSurvivingChildProcesses);
         }
 
         /// <inheritdoc />

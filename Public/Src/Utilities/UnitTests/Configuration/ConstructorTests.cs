@@ -7,10 +7,14 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using BuildXL.FrontEnd.Script.Util;
 using BuildXL.FrontEnd.Script.Values;
+using BuildXL.FrontEnd.Workspaces.Core;
 using BuildXL.Utilities.Core;
+using BuildXL.Utilities.Configuration;
 using BuildXL.Utilities.Configuration.Mutable;
 using Test.BuildXL.TestUtilities.Xunit;
 using Xunit;
@@ -40,31 +44,80 @@ namespace Test.BuildXL.Utilities
             ValidateConfigurationCopyConstructor(booleanDefault: false);
         }
 
+        /// <summary>
+        /// The configuration test above only instantiates source resolvers, so this test validates that the copy-constructor of
+        /// every known resolver kind properly copies and remaps all the values, as a partial graph reload relies on it.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(KnownResolverKinds))]
+        public void CloneResolverSettings(string resolverKind)
+        {
+            // Pick a different case of each union in every run, until all the cases of the largest union have been picked.
+            int largestUnionCaseCount = 1;
+            for (int unionCase = 0; unionCase < largestUnionCaseCount; unionCase++)
+            {
+                var selector = new UnionCaseSelector(unionCase);
+                ValidateResolverSettingsCopyConstructor(resolverKind, booleanDefault: unionCase % 2 == 0, selector);
+                largestUnionCaseCount = Math.Max(largestUnionCaseCount, selector.LargestUnionCaseCount);
+            }
+        }
+
+        /// <nodoc />
+        public static IEnumerable<object[]> KnownResolverKinds() => KnownResolverKind.KnownResolvers.Select(kind => new object[] { kind });
+
         private static void ValidateConfigurationCopyConstructor(bool booleanDefault)
         {
             var context = BuildXLContext.CreateInstanceForTesting();
-            var initialInstance = (CommandLineConfiguration)CreateInstance(context, typeof(CommandLineConfiguration), booleanDefault);
 
-            string from = A("x");
-            string to = A("y");
+            // Use the first union case in one run and the last case in the other, so that both are copied and compared.
+            var initialInstance = (CommandLineConfiguration)CreateInstance(context, typeof(CommandLineConfiguration), booleanDefault, new UnionCaseSelector(booleanDefault ? 0 : int.MaxValue));
 
-            // Offset the destination path and string tables, so that a path or string ID copied without remapping
-            // doesn't resolve to the expected value just because both tables assigned it the same index.
-            var targetPathTable = new PathTable();
-            AbsolutePath.Create(targetPathTable, A("z", nameof(targetPathTable)));
-
-            var remapper = new Remapper(targetPathTable, p => p.Replace(from, to), a => a + "_");
-            var pathRemapper = new PathRemapper(
-                context.PathTable,
-                remapper.PathTable,
-                pathStringRemapper: remapper.PathStringRemapper,
-                pathAtomStringRemapper: remapper.PathAtomStringRemapper);
+            var remapper = CreateRemapper(context, out var pathRemapper);
             var clone = new CommandLineConfiguration(initialInstance, pathRemapper);
 
             ValidateEqual(context, typeof(CommandLineConfiguration), initialInstance, clone, "configuration", remapper);
         }
 
-        private static void PopulateObject(BuildXLContext context, Type type, object instance, bool booleanDefault)
+        private static void ValidateResolverSettingsCopyConstructor(string resolverKind, bool booleanDefault, UnionCaseSelector unionCase)
+        {
+            var context = BuildXLContext.CreateInstanceForTesting();
+            var resolverType = ConfigurationConverter.FindImplementationType(
+                typeof(IResolverSettings),
+                ObjectLiteral.Create(new List<Binding>(), default(LineInfo), AbsolutePath.Invalid),
+                () => resolverKind);
+            var initialInstance = (IResolverSettings)CreateInstance(context, resolverType, booleanDefault, unionCase);
+
+            var remapper = CreateRemapper(context, out var pathRemapper);
+            var clone = ResolverSettings.CreateFromTemplate(initialInstance, pathRemapper);
+
+            XAssert.IsTrue(resolverType.IsInstanceOfType(clone), $"Resolver kind '{resolverKind}' is cloned into unexpected type {clone.GetType()}");
+            ValidateEqual(context, resolverType, initialInstance, clone, resolverKind, remapper);
+        }
+
+        private static Remapper CreateRemapper(BuildXLContext context, out PathRemapper pathRemapper)
+        {
+            string from = A("x");
+            string to = A("y");
+
+            // Offset the destination path, string and symbol tables, so that an ID copied without remapping
+            // doesn't resolve to the expected value just because both tables assigned it the same index.
+            var targetPathTable = new PathTable();
+            AbsolutePath.Create(targetPathTable, A("z", nameof(targetPathTable)));
+            var targetSymbolTable = new SymbolTable(targetPathTable.StringTable);
+            FullSymbol.Create(targetSymbolTable, "offset." + nameof(targetSymbolTable));
+
+            var remapper = new Remapper(targetPathTable, targetSymbolTable, p => p.Replace(from, to), a => a + "_");
+            pathRemapper = new PathRemapper(
+                context.PathTable,
+                remapper.PathTable,
+                pathStringRemapper: remapper.PathStringRemapper,
+                pathAtomStringRemapper: remapper.PathAtomStringRemapper,
+                oldSymbolTable: context.SymbolTable,
+                newSymbolTable: remapper.SymbolTable);
+            return remapper;
+        }
+
+        private static void PopulateObject(BuildXLContext context, Type type, object instance, bool booleanDefault, UnionCaseSelector unionCase)
         {
             XAssert.IsTrue(type.GetTypeInfo().IsClass);
 
@@ -72,13 +125,13 @@ namespace Test.BuildXL.Utilities
             {
                 if (!property.GetGetMethod().IsStatic && property.GetSetMethod() != null)
                 {
-                    var newValue = CreateInstance(context, property.PropertyType, booleanDefault);
+                    var newValue = CreateInstance(context, property.PropertyType, booleanDefault, unionCase);
                     property.SetValue(instance, newValue);
                 }
             }
         }
 
-        private static object CreateInstance(BuildXLContext context, Type type, bool booleanDefault)
+        private static object CreateInstance(BuildXLContext context, Type type, bool booleanDefault, UnionCaseSelector unionCase)
         {
             string path = A("x", "path");
             type = GetNonNullableType(type);
@@ -169,9 +222,19 @@ namespace Test.BuildXL.Utilities
                 return FileArtifact.CreateSourceFile(AbsolutePath.Create(context.PathTable, path));
             }
 
+            if (type == typeof(DirectoryArtifact))
+            {
+                return new DirectoryArtifact(AbsolutePath.Create(context.PathTable, path), partialSealId: 123, isSharedOpaque: booleanDefault);
+            }
+
             if (type == typeof(PathAtom))
             {
                 return PathAtom.Create(context.StringTable, "atom");
+            }
+
+            if (type == typeof(FullSymbol))
+            {
+                return FullSymbol.Create(context.SymbolTable, "full.symbol");
             }
 
             if (type == typeof(global::BuildXL.Utilities.Core.LineInfo))
@@ -220,7 +283,7 @@ namespace Test.BuildXL.Utilities
                 if (generic == typeof(List<>))
                 {
                     var newList = (IList)Activator.CreateInstance(type);
-                    newList.Add(CreateInstance(context, type.GenericTypeArguments[0], booleanDefault));
+                    newList.Add(CreateInstance(context, type.GenericTypeArguments[0], booleanDefault, unionCase));
                     return newList;
                 }
 
@@ -235,8 +298,8 @@ namespace Test.BuildXL.Utilities
                 {
                     var newDictionary = (IDictionary)Activator.CreateInstance(type);
                     newDictionary.Add(
-                        CreateInstance(context, type.GenericTypeArguments[0], booleanDefault),
-                        CreateInstance(context, type.GenericTypeArguments[1], booleanDefault));
+                        CreateInstance(context, type.GenericTypeArguments[0], booleanDefault, unionCase),
+                        CreateInstance(context, type.GenericTypeArguments[1], booleanDefault, unionCase));
                     return newDictionary;
                 }
 
@@ -246,8 +309,8 @@ namespace Test.BuildXL.Utilities
 
                     // In ValueTuple classes, the first 7 values are accessible via Item1-Item7 fields.
                     // The tuple field names (named tuples) aren't part of runtime representation.
-                    type.GetField("Item1").SetValue(newTuple, CreateInstance(context, type.GenericTypeArguments[0], booleanDefault));
-                    type.GetField("Item2").SetValue(newTuple, CreateInstance(context, type.GenericTypeArguments[1], booleanDefault));
+                    type.GetField("Item1").SetValue(newTuple, CreateInstance(context, type.GenericTypeArguments[0], booleanDefault, unionCase));
+                    type.GetField("Item2").SetValue(newTuple, CreateInstance(context, type.GenericTypeArguments[1], booleanDefault, unionCase));
 
                     return newTuple;
                 }
@@ -268,17 +331,17 @@ namespace Test.BuildXL.Utilities
             {
                 var union = (global::BuildXL.Utilities.Configuration.DiscriminatingUnion)Activator.CreateInstance(type);
 
-                // Use the first case in one run and the last case in the other, so that both are copied and compared.
-                var caseTypes = type.GenericTypeArguments;
-                var caseType = booleanDefault ? caseTypes[0] : caseTypes[caseTypes.Length - 1];
-                XAssert.IsTrue(union.TrySetValue(CreateInstance(context, caseType, booleanDefault)));
+                // Each run picks a different case (clamped to the last one), so that every case is copied and compared across runs.
+                // Values nested in the chosen case use the next case, so that recursive unions such as EnvironmentData terminate.
+                var caseType = unionCase.Select(union.GetAllowedTypes().ToArray());
+                XAssert.IsTrue(union.TrySetValue(CreateInstance(context, caseType, booleanDefault, unionCase.Next())));
                 return union;
             }
 
             if (type.GetTypeInfo().IsClass)
             {
                 var instance = Activator.CreateInstance(type);
-                PopulateObject(context, type, instance, booleanDefault);
+                PopulateObject(context, type, instance, booleanDefault, unionCase);
                 return instance;
             }
 
@@ -298,17 +361,55 @@ namespace Test.BuildXL.Utilities
             return type;
         }
 
+        /// <summary>
+        /// Selects the case to populate each union with, and records the number of cases of the largest union it was used for.
+        /// </summary>
+        private sealed class UnionCaseSelector
+        {
+            private readonly int m_index;
+            private readonly StrongBox<int> m_largestUnionCaseCount;
+
+            public UnionCaseSelector(int index) : this(index, new StrongBox<int>(0))
+            {
+            }
+
+            private UnionCaseSelector(int index, StrongBox<int> largestUnionCaseCount)
+            {
+                m_index = index;
+                m_largestUnionCaseCount = largestUnionCaseCount;
+            }
+
+            public int LargestUnionCaseCount => m_largestUnionCaseCount.Value;
+
+            /// <summary>
+            /// Returns the case at this selector's index, clamped to the last case.
+            /// </summary>
+            public Type Select(Type[] caseTypes)
+            {
+                m_largestUnionCaseCount.Value = Math.Max(m_largestUnionCaseCount.Value, caseTypes.Length);
+                return caseTypes[Math.Min(m_index, caseTypes.Length - 1)];
+            }
+
+            /// <summary>
+            /// Returns a selector for the next case, sharing the record of the largest union.
+            /// </summary>
+            public UnionCaseSelector Next() => new UnionCaseSelector(m_index == int.MaxValue ? m_index : m_index + 1, m_largestUnionCaseCount);
+        }
+
         public class Remapper
         {
             public readonly PathTable PathTable;
+            public readonly SymbolTable SymbolTable;
             public readonly Func<string, string> PathStringRemapper;
             public readonly Func<string, string> PathAtomStringRemapper;
 
-            public Remapper(PathTable pathTable, Func<string, string> pathStringRemapper, Func<string, string> pathAtomStringRemapper)
+            public Remapper(PathTable pathTable, SymbolTable symbolTable, Func<string, string> pathStringRemapper, Func<string, string> pathAtomStringRemapper)
             {
                 Contract.Requires(pathTable != null);
+                Contract.Requires(symbolTable != null);
 
                 PathTable = pathTable;
+                SymbolTable = symbolTable;
                 PathStringRemapper = pathStringRemapper;
                 PathAtomStringRemapper = pathAtomStringRemapper;
             }
@@ -425,9 +526,30 @@ namespace Test.BuildXL.Utilities
                 return;
             }
 
+            if (type == typeof(DirectoryArtifact))
+            {
+                var expectedDirectory = (DirectoryArtifact)expected;
+                var actualDirectory = (DirectoryArtifact)actual;
+                AssertEqualAbsolutePaths(context, objPath, remapper, expectedDirectory.Path, actualDirectory.Path);
+                XAssert.AreEqual(expectedDirectory.PartialSealId, actualDirectory.PartialSealId, $"{nameof(DirectoryArtifact)} seal ids don't match for objPath: {objPath}");
+                XAssert.AreEqual(expectedDirectory.IsSharedOpaque, actualDirectory.IsSharedOpaque, $"{nameof(DirectoryArtifact)} kinds don't match for objPath: {objPath}");
+                return;
+            }
+
             if (type == typeof(PathAtom))
             {
                 AssertEqualPathAtoms(context, objPath, remapper, (PathAtom)expected, (PathAtom)actual);
+                return;
+            }
+
+            if (type == typeof(FullSymbol))
+            {
+                var expectedSymbol = (FullSymbol)expected;
+                if (!FullSymbol.TryGet(remapper.SymbolTable, expectedSymbol.ToString(context.SymbolTable), out var expectedRemappedSymbol) || expectedRemappedSymbol != (FullSymbol)actual)
+                {
+                    XAssert.Fail($"{nameof(FullSymbol)} values don't match for objPath: {objPath}. Expected '{expectedSymbol.ToString(context.SymbolTable)}' in the remapped symbol table.");
+                }
+
                 return;
             }
 

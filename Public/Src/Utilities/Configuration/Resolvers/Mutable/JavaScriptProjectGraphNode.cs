@@ -15,9 +15,9 @@ namespace BuildXL.Utilities.Configuration.Mutable
         }
 
         /// <nodoc />
-        public JavaScriptCustomProjectGraphNode(IJavaScriptCustomProjectGraphNode template)
+        public JavaScriptCustomProjectGraphNode(IJavaScriptCustomProjectGraphNode template, PathRemapper pathRemapper)
         {
-            Location = template.Location;
+            Location = pathRemapper.Remap(template.Location);
             WorkspaceDependencies = template.WorkspaceDependencies;
         }
 

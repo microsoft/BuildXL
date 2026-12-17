@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
 using System.Linq;
+using BuildXL.Utilities.Configuration.Resolvers;
+using BuildXL.Utilities.Configuration.Resolvers.Mutable;
 using BuildXL.Utilities.Core;
 
 namespace BuildXL.Utilities.Configuration.Mutable
@@ -21,6 +23,8 @@ namespace BuildXL.Utilities.Configuration.Mutable
     {
         private readonly PathTable m_oldPathTable;
         private readonly PathTable m_newPathTable;
+        private readonly SymbolTable m_oldSymbolTable;
+        private readonly SymbolTable m_newSymbolTable;
         private readonly Func<string, string> m_pathStringRemapper;
         private readonly Func<string, string> m_pathAtomStringRemapper;
 
@@ -34,20 +38,39 @@ namespace BuildXL.Utilities.Configuration.Mutable
         /// <summary>
         /// Constructor in which each path gets mapped from the old path table to the new pathtable.
         /// </summary>
+        /// <remarks>
+        /// Symbols are remapped only when both symbol tables are provided.
+        /// </remarks>
         public PathRemapper(
             PathTable oldPathTable,
             PathTable newPathTable,
             Func<string, string> pathStringRemapper = null,
-            Func<string, string> pathAtomStringRemapper = null)
+            Func<string, string> pathAtomStringRemapper = null,
+            SymbolTable oldSymbolTable = null,
+            SymbolTable newSymbolTable = null)
         {
             Contract.Requires(oldPathTable != null);
             Contract.Requires(newPathTable != null);
+            Contract.Requires((oldSymbolTable == null) == (newSymbolTable == null));
 
             m_oldPathTable = oldPathTable;
             m_newPathTable = newPathTable;
+            m_oldSymbolTable = oldSymbolTable;
+            m_newSymbolTable = newSymbolTable;
 
             m_pathStringRemapper = pathStringRemapper;
             m_pathAtomStringRemapper = pathAtomStringRemapper;
+        }
+
+        /// <nodoc />
+        public FullSymbol Remap(FullSymbol symbol)
+        {
+            if (m_oldSymbolTable == null || !symbol.IsValid)
+            {
+                return symbol;
+            }
+
+            return FullSymbol.Create(m_newSymbolTable, symbol.ToString(m_oldSymbolTable));
         }
 
         /// <nodoc />
@@ -116,6 +139,102 @@ namespace BuildXL.Utilities.Configuration.Mutable
         }
 
         /// <nodoc />
+        public List<FileArtifact> Remap(IReadOnlyList<FileArtifact> files)
+        {
+            return files == null ? null : new List<FileArtifact>(files.Select(Remap));
+        }
+
+        /// <nodoc />
+        public List<RelativePath> Remap(IReadOnlyList<RelativePath> relativePaths)
+        {
+            return relativePaths == null ? null : new List<RelativePath>(relativePaths.Select(Remap));
+        }
+
+        /// <nodoc />
+        public List<PathAtom> Remap(IReadOnlyList<PathAtom> pathAtoms)
+        {
+            return pathAtoms == null ? null : new List<PathAtom>(pathAtoms.Select(Remap));
+        }
+
+        /// <nodoc />
+        public List<DiscriminatingUnion<DirectoryArtifact, RelativePath>> Remap(IReadOnlyList<DiscriminatingUnion<DirectoryArtifact, RelativePath>> unions)
+        {
+            return unions?.Select(union => union?.GetValue() switch
+            {
+                DirectoryArtifact directory => new DiscriminatingUnion<DirectoryArtifact, RelativePath>(Remap(directory)),
+                RelativePath relativePath => new DiscriminatingUnion<DirectoryArtifact, RelativePath>(Remap(relativePath)),
+                _ => union,
+            }).ToList();
+        }
+
+        /// <nodoc />
+        public List<DiscriminatingUnion<AbsolutePath, RelativePath>> Remap(IReadOnlyList<DiscriminatingUnion<AbsolutePath, RelativePath>> unions)
+        {
+            return unions?.Select(union => union?.GetValue() switch
+            {
+                AbsolutePath path => new DiscriminatingUnion<AbsolutePath, RelativePath>(Remap(path)),
+                RelativePath relativePath => new DiscriminatingUnion<AbsolutePath, RelativePath>(Remap(relativePath)),
+                _ => union,
+            }).ToList();
+        }
+
+        /// <nodoc />
+        public List<DiscriminatingUnion<PathAtom, IBreakawayChildProcess>> Remap(IReadOnlyList<DiscriminatingUnion<PathAtom, IBreakawayChildProcess>> unions)
+        {
+            return unions?.Select(union => union?.GetValue() switch
+            {
+                PathAtom processName => new DiscriminatingUnion<PathAtom, IBreakawayChildProcess>(Remap(processName)),
+                IBreakawayChildProcess process => new DiscriminatingUnion<PathAtom, IBreakawayChildProcess>(new BreakawayChildProcess(process, this)),
+                _ => union,
+            }).ToList();
+        }
+
+        /// <nodoc />
+        public Dictionary<string, EnvironmentData> Remap(IReadOnlyDictionary<string, EnvironmentData> environment)
+        {
+            return environment?.ToDictionary(kvp => kvp.Key, kvp => Remap(kvp.Value));
+        }
+
+        /// <nodoc />
+        public EnvironmentData Remap(EnvironmentData data)
+        {
+            return data?.GetValue() switch
+            {
+                AbsolutePath path => new EnvironmentData(Remap(path)),
+                PathAtom atom => new EnvironmentData(Remap(atom)),
+                RelativePath relativePath => new EnvironmentData(Remap(relativePath)),
+                DirectoryArtifact directory => new EnvironmentData(Remap(directory)),
+                ICompoundEnvironmentData compound => new EnvironmentData(new CompoundEnvironmentData
+                {
+                    Separator = compound.Separator,
+                    Contents = compound.Contents?.Select(Remap).ToList(),
+                }),
+                _ => data,
+            };
+        }
+
+        /// <nodoc />
+        public JavaScriptArgument Remap(JavaScriptArgument argument)
+        {
+            object remapped = argument?.GetValue() switch
+            {
+                AbsolutePath path => Remap(path),
+                RelativePath relativePath => Remap(relativePath),
+                PathAtom atom => Remap(atom),
+                _ => null,
+            };
+
+            if (remapped == null)
+            {
+                return argument;
+            }
+
+            var result = new JavaScriptArgument();
+            result.TrySetValue(remapped);
+            return result;
+        }
+
+        /// <nodoc />
         public FileArtifact Remap(FileArtifact file)
         {
             return m_oldPathTable == null || !file.IsValid ? file : FileArtifact.CreateSourceFile(Remap(file.Path));
@@ -131,6 +250,12 @@ namespace BuildXL.Utilities.Configuration.Mutable
         public FileArtifact? Remap(FileArtifact? file)
         {
             return file.HasValue ? (FileArtifact?)Remap(file.Value) : null;
+        }
+
+        /// <nodoc />
+        public DirectoryArtifact? Remap(DirectoryArtifact? directory)
+        {
+            return directory.HasValue ? (DirectoryArtifact?)Remap(directory.Value) : null;
         }
 
         /// <nodoc />

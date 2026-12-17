@@ -32,15 +32,15 @@ namespace BuildXL.Utilities.Configuration.Mutable
             Root = pathRemapper.Remap(resolverSettings.Root);
             RootTraversal = pathRemapper.Remap(resolverSettings.RootTraversal);
             ModuleName = resolverSettings.ModuleName;
-            AdditionalOutputDirectories = resolverSettings.AdditionalOutputDirectories;
-            UntrackedDirectoryScopes = resolverSettings.UntrackedDirectoryScopes;
-            UntrackedFiles = resolverSettings.UntrackedFiles;
-            UntrackedDirectories = resolverSettings.UntrackedDirectories;
-            UntrackedGlobalDirectoryScopes = resolverSettings.UntrackedGlobalDirectoryScopes;
-            MsBuildSearchLocations = resolverSettings.MsBuildSearchLocations;
-            FileNameEntryPoints = resolverSettings.FileNameEntryPoints;
+            AdditionalOutputDirectories = pathRemapper.Remap(resolverSettings.AdditionalOutputDirectories);
+            UntrackedDirectoryScopes = pathRemapper.Remap(resolverSettings.UntrackedDirectoryScopes);
+            UntrackedFiles = pathRemapper.Remap(resolverSettings.UntrackedFiles);
+            UntrackedDirectories = pathRemapper.Remap(resolverSettings.UntrackedDirectories);
+            UntrackedGlobalDirectoryScopes = pathRemapper.Remap(resolverSettings.UntrackedGlobalDirectoryScopes);
+            MsBuildSearchLocations = resolverSettings.MsBuildSearchLocations == null ? null : pathRemapper.Remap(resolverSettings.MsBuildSearchLocations);
+            FileNameEntryPoints = pathRemapper.Remap(resolverSettings.FileNameEntryPoints);
             InitialTargets = resolverSettings.InitialTargets;
-            Environment = resolverSettings.Environment;
+            Environment = pathRemapper.Remap(resolverSettings.Environment);
             GlobalProperties = resolverSettings.GlobalProperties;
             LogVerbosity = resolverSettings.LogVerbosity;
             EnableAzureDevOpsTestResultsPublishing = resolverSettings.EnableAzureDevOpsTestResultsPublishing;
@@ -52,12 +52,12 @@ namespace BuildXL.Utilities.Configuration.Mutable
             DoubleWritePolicy = resolverSettings.DoubleWritePolicy;
             AllowProjectsToNotSpecifyTargetProtocol = resolverSettings.AllowProjectsToNotSpecifyTargetProtocol;
             MsBuildRuntime = resolverSettings.MsBuildRuntime;
-            DotNetSearchLocations = resolverSettings.DotNetSearchLocations;
+            DotNetSearchLocations = resolverSettings.DotNetSearchLocations == null ? null : pathRemapper.Remap(resolverSettings.DotNetSearchLocations);
             UseManagedSharedCompilation = resolverSettings.UseManagedSharedCompilation;
-            ChildProcessesToBreakawayFromSandbox = resolverSettings.ChildProcessesToBreakawayFromSandbox;
-            AllowedSurvivingChildProcesses = resolverSettings.AllowedSurvivingChildProcesses;
+            ChildProcessesToBreakawayFromSandbox = pathRemapper.Remap(resolverSettings.ChildProcessesToBreakawayFromSandbox);
+            AllowedSurvivingChildProcesses = pathRemapper.Remap(resolverSettings.AllowedSurvivingChildProcesses);
             EnableProjectGraphVerboseLogging = resolverSettings.EnableProjectGraphVerboseLogging;
-            Exports = resolverSettings.Exports;
+            Exports = resolverSettings.Exports?.Select(export => export == null ? null : new MsBuildExport(export, pathRemapper)).ToList();
             AdditionalDependencies = resolverSettings.AdditionalDependencies?.Select(additionalDependency => new MsBuildDependency(additionalDependency, pathRemapper)).ToList();
         }
 

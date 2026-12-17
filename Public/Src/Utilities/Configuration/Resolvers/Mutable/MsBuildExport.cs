@@ -15,9 +15,9 @@ namespace BuildXL.Utilities.Configuration.Mutable
         }
 
         /// <nodoc />
-        public MsBuildExport(IMsBuildExport template)
+        public MsBuildExport(IMsBuildExport template, PathRemapper pathRemapper)
         {
-            SymbolName = template.SymbolName;
+            SymbolName = pathRemapper.Remap(template.SymbolName);
             Content = template.Content;
             AllowEmpty = template.AllowEmpty;
         }

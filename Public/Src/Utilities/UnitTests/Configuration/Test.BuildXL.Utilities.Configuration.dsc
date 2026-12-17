@@ -10,6 +10,7 @@ namespace Configuration {
         sources: globR(d`.`, "*.cs"),
         references: [
             importFrom("BuildXL.FrontEnd").Script.dll,
+            importFrom("BuildXL.FrontEnd").Sdk.dll,
             importFrom("BuildXL.FrontEnd").TypeScript.Net.dll,
             importFrom("BuildXL.Utilities").dll,
             importFrom("BuildXL.Utilities").Configuration.dll,

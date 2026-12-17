@@ -22,8 +22,8 @@ namespace BuildXL.Utilities.Configuration.Mutable
             PathRemapper pathRemapper)
             : base(resolverSettings, pathRemapper)
         {
-            RushLibBaseLocation = resolverSettings.RushLibBaseLocation;
-            RushLocation = resolverSettings.RushLocation;
+            RushLibBaseLocation = pathRemapper.Remap(resolverSettings.RushLibBaseLocation);
+            RushLocation = pathRemapper.Remap(resolverSettings.RushLocation);
             TrackDependenciesWithShrinkwrapDepsFile = resolverSettings.TrackDependenciesWithShrinkwrapDepsFile;
             GraphConstructionMode = resolverSettings.GraphConstructionMode;
             RushCommand = resolverSettings.RushCommand;

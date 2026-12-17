@@ -535,7 +535,7 @@ namespace BuildXL.Engine
             }
 
             var newPathTable = newContext.PathTable;
-            var pathRemapper = new PathRemapper(Context.PathTable, newPathTable);
+            var pathRemapper = new PathRemapper(Context.PathTable, newPathTable, oldSymbolTable: Context.SymbolTable, newSymbolTable: newContext.SymbolTable);
             Configuration = new ConfigurationImpl(Configuration, pathRemapper);
 
             m_initialCommandLineConfiguration = new CommandLineConfiguration(m_initialCommandLineConfiguration, pathRemapper);

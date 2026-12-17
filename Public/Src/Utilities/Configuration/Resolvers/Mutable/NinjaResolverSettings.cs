@@ -28,8 +28,8 @@ namespace BuildXL.Utilities.Configuration.Mutable
             ModuleName = template.ModuleName;
             KeepProjectGraphFile = template.KeepProjectGraphFile;
             SpecFile = pathRemapper.Remap(template.SpecFile);
-            Environment = template.Environment;
-            AdditionalOutputDirectories = template.AdditionalOutputDirectories;
+            Environment = pathRemapper.Remap(template.Environment);
+            AdditionalOutputDirectories = pathRemapper.Remap(template.AdditionalOutputDirectories);
             EnableProjectGraphVerboseLogging = template.EnableProjectGraphVerboseLogging;
         }
 

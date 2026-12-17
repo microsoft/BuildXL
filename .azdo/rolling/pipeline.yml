@@ -1,6 +1,6 @@
 parameters:
-# If this parameter is false, publishing is skipped
-# and the release pipeline won't be triggered
+# For non-experimental branches, false skips publishing and prevents the release pipeline from
+# being triggered. Experimental branches always publish their packages, but never trigger release.
 # CODESYNC: Don't remove or rename this parameter without first updating 
 #           the 1ESPT pipeline that is queuing a build and passing it.
 - name: triggerReleasePipeline
@@ -207,7 +207,7 @@ extends:
       variables:
       - group: "BuildXL GitHub Secrets"
       dependsOn: [CB, RCIT, External, Linux_Ubuntu2204, Linux_Ubuntu2404, Linux_Ubuntu2604, Linux_AzureLinux3, Mac]
-      condition: and(succeeded(), eq(${{ parameters.triggerReleasePipeline }}, true), eq(variables.isPublishingBranch, true))
+      condition: and(succeeded(), eq(variables.isPublishingBranch, true), or(eq(${{ parameters.triggerReleasePipeline }}, true), startsWith(variables['Build.SourceBranch'], 'refs/heads/experimental/')))
       jobs:
       - template: .azdo/rolling/jobs/publish.yml@self
         parameters:

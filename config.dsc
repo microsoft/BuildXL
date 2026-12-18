@@ -501,26 +501,26 @@ config({
                 // NodeJs
                 {
                     moduleName: "NodeJs.win-x64",
-                    url: "https://nodejs.org/dist/v24.22.1/node-v24.22.1-win-x64.zip",
-                    hash: "VSO0:A01B03925DDA793E1466B42066D00C856CB3EF3CA899F13CAEF15BD94DAA821F00",
+                    url: "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip",
+                    hash: "VSO0:D77FC2FCBD35148E670A9E6D847ECB75A08F00C5157F06B3327E17858DB7D89C00",
                     archiveType: "zip",
                 },
                 {
                     moduleName: "NodeJs.osx-x64",
-                    url: "https://nodejs.org/dist/v24.22.1/node-v24.22.1-darwin-x64.tar.gz",
-                    hash: "VSO0:7F3C94D91664037BCCC56C51D640FD5983EC1D14A98278B0068734182B714C6400",
+                    url: "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz",
+                    hash: "VSO0:426CF0A25B36EE836451B273114FFCC3558C1EDEEB5C41CE418AB0A49912714400",
                     archiveType: "tgz",
                 },
                 {
                     moduleName: "NodeJs.osx-arm64",
-                    url: "https://nodejs.org/dist/v24.22.1/node-v24.22.1-darwin-arm64.tar.gz",
-                    hash: "VSO0:E10738210792B42BB83F1A79AE788DFB0BE67244393E25619BDBEC9CA012A07B00",
+                    url: "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz",
+                    hash: "VSO0:3A8FBD8C0074CA7355A68AAD3BF7BA8C1FFDC6FBFC16B41DB6D236CDBD3615F700",
                     archiveType: "tgz",
                 },
                 {
                     moduleName: "NodeJs.linux-x64",
-                    url: "https://nodejs.org/dist/v24.22.1/node-v24.22.1-linux-x64.tar.gz",
-                    hash: "VSO0:FFF81473DE286B1D4C0B92B50822E8B2DF960119DF85504AA8518A39C632D52500",
+                    url: "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz",
+                    hash: "VSO0:F7D1EB40D98EA4BF816FF6736C82E785B14D8341AE959F348D8935A82F02215500",
                     archiveType: "tgz",
                 },
                 {

@@ -273,14 +273,16 @@ namespace Test.Tool.DropDaemon
             Assert.Equal(expectedValue, property.GetValue(configObject));
         }
 
-        [Fact]
-        public void TestConnectionErrorExitCode()
+        [Theory]
+        [InlineData("ping", (int)IpcResultStatus.ConnectionError)]
+        [InlineData("stop", 0)]
+        public void TestConnectionErrorExitCode(string command, int expectedExitCode)
         {
-            ConfiguredCommand conf = ParseArgs($"{StopDaemonCmd.Name} --{Moniker.LongName} 1 --{ConnectRetryDelayMillis.LongName} 10 --{MaxConnectRetries.LongName} 0");
+            ConfiguredCommand conf = ParseArgs($"{command} --{Moniker.LongName} 1 --{ConnectRetryDelayMillis.LongName} 10 --{MaxConnectRetries.LongName} 0");
             using (var client = CreateClient(conf))
             {
                 var exitCode = conf.Command.ClientAction(conf, client);
-                Assert.Equal((int)IpcResultStatus.ConnectionError, exitCode);
+                Assert.Equal(expectedExitCode, exitCode);
                 client.RequestStop();
                 client.Completion.GetAwaiter().GetResult();
             }

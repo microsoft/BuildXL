@@ -365,8 +365,8 @@ namespace Tool.ServicePipDaemon
         /// <nodoc />
         public static readonly Command StopDaemonCmd = RegisterCommand(
             name: "stop",
-            description: "[RPC] Stops the daemon process running on specified port; fails if no such daemon is running.",
-            clientAction: AsyncRPCSend,
+            description: "[RPC] Stops the daemon process running on specified port; succeeds if no daemon is listening on that port.",
+            clientAction: StopRPCSend,
             serverAction: (conf, daemon) =>
             {
                 daemon.Logger.Info("[STOP] requested");
@@ -664,9 +664,28 @@ namespace Tool.ServicePipDaemon
         protected static int AsyncRPCSend(ConfiguredCommand conf, IClient rpc) => RPCSend(conf, rpc, false);
 
         /// <nodoc />
-        protected static int RPCSend(ConfiguredCommand conf, IClient rpc, bool isSync)
+        protected static int RPCSend(ConfiguredCommand conf, IClient rpc, bool isSync) => LogRPCResult(conf, RPCSendCore(conf, rpc, isSync));
+
+        /// <summary>
+        /// Client action of <see cref="StopDaemonCmd"/>. A connection error counts as success because no daemon is listening on the port.
+        /// </summary>
+        /// <remarks>
+        /// The daemon acknowledges 'stop' while it shuts down, so it can stop listening before the acknowledgement reaches the client.
+        /// The client then retries the request, and the retry cannot connect.
+        /// </remarks>
+        private static int StopRPCSend(ConfiguredCommand conf, IClient rpc)
         {
-            var rpcResult = RPCSendCore(conf, rpc, isSync);
+            var rpcResult = RPCSendCore(conf, rpc, isSync: false);
+            if (rpcResult.ExitCode == IpcResultStatus.ConnectionError)
+            {
+                rpcResult = IpcResult.Success($"Could not connect to the daemon, so it is not running. {rpcResult.Payload}");
+            }
+
+            return LogRPCResult(conf, rpcResult);
+        }
+
+        private static int LogRPCResult(ConfiguredCommand conf, IIpcResult rpcResult)
+        {
             conf.Logger.Info(
                 "Command '{0}' {1} (exit code: {2}). {3}",
                 conf.Command.Name,

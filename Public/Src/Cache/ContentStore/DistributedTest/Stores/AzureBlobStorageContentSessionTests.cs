@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Azure;
 using Azure.Identity;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
@@ -20,12 +21,17 @@ using BuildXL.Cache.ContentStore.Hashing;
 using BuildXL.Cache.ContentStore.Interfaces.Auth;
 using BuildXL.Cache.ContentStore.Interfaces.FileSystem;
 using BuildXL.Cache.ContentStore.Interfaces.Results;
+using BuildXL.Cache.ContentStore.Interfaces.Logging;
 using BuildXL.Cache.ContentStore.Interfaces.Sessions;
 using BuildXL.Cache.ContentStore.Interfaces.Stores;
+using BuildXL.Cache.ContentStore.Interfaces.Time;
+using BuildXL.Cache.ContentStore.Tracing;
+using BuildXL.Cache.ContentStore.Tracing.Internal;
 using BuildXL.Cache.ContentStore.Interfaces.Tracing;
 using BuildXL.Cache.ContentStore.InterfacesTest.Results;
 using BuildXL.Cache.ContentStore.InterfacesTest.Sessions;
 using BuildXL.Cache.ContentStore.Sessions.Internal;
+using BuildXL.Cache.ContentStore.Logging;
 using BuildXL.Cache.ContentStore.Stores;
 using BuildXL.Cache.ContentStore.UtilitiesCore;
 using BuildXL.Cache.ContentStore.Utils;
@@ -472,9 +478,124 @@ public class AzureBlobStorageContentSessionTests : ContentSessionTests
         fileSystem.ReadAllBytes(destinationPath).Should().Equal(2);
     }
 
+    /// <summary>
+    /// Reproduces the race where a blob disappears (or changes) between the read-only touch and the write touch
+    /// performed when a put finds the content already present. The clock is only read between the two touches, so it
+    /// is used to inject the change and to move time forward enough to force the write touch.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PutReuploadsWhenBlobDisappearsBetweenSoftAndHardTouch(bool deleteBlob)
+    {
+        var context = new Context(Logger);
+        var operationContext = new OperationContext(context);
+
+        using var storage = CreateBlobContentStore(out var store, out var configuration);
+        await store.StartupAsync(context).ShouldBeSuccess();
+        try
+        {
+            var clock = new InterferingClock();
+            IContentSession session = new AzureBlobStorageContentSession(
+                new AzureBlobStorageContentSession.Configuration(Name, ImplicitPin.None, configuration),
+                store,
+                clock);
+            await session.StartupAsync(context).ShouldBeSuccess();
+            try
+            {
+                var bytes = ThreadSafeRandom.GetBytes(100);
+                var put = await session.PutStreamAsync(context, HashType.Vso0, new MemoryStream(bytes), Token);
+                put.ShouldBeSuccess();
+                put.ContentAlreadyExistsInCache.Should().BeFalse();
+
+                (BlobClient blob, _) = await store.GetBlobClientAsync(operationContext, put.ContentHash);
+                var originalETag = (await blob.GetPropertiesAsync()).Value.ETag;
+
+                clock.Interfere = () =>
+                {
+                    if (deleteBlob)
+                    {
+                        // E.g., GC deleting the blob after the read-only touch.
+                        blob.Delete();
+                    }
+                    else
+                    {
+                        // E.g., a concurrent writer touching the blob, which changes its ETag.
+                        blob.SetMetadata(new Dictionary<string, string> { ["test"] = Guid.NewGuid().ToString() });
+                    }
+                };
+
+                put = await session.PutStreamAsync(context, put.ContentHash, new MemoryStream(bytes), Token);
+                put.ShouldBeSuccess();
+                clock.Interfered.Should().BeTrue("the write touch should have been forced");
+
+                (await blob.ExistsAsync()).Value.Should().BeTrue();
+                var properties = (await blob.GetPropertiesAsync()).Value;
+                properties.ETag.Should().NotBe(originalETag);
+                if (deleteBlob)
+                {
+                    // The content was uploaded again rather than reported as already present.
+                    put.ContentAlreadyExistsInCache.Should().BeFalse();
+                }
+                else
+                {
+                    // The ETag conflict is expected and the read-only touch result is used.
+                    put.ContentAlreadyExistsInCache.Should().BeTrue();
+                }
+
+                using var placeDirectory = new DisposableDirectory(FileSystem);
+                var placePath = placeDirectory.Path / "placed.dat";
+                await session.PlaceFileAsync(context, put.ContentHash, placePath, FileAccessMode.ReadOnly, FileReplacementMode.ReplaceExisting, FileRealizationMode.Any, Token).ShouldBeSuccess();
+                FileSystem.ReadAllBytes(placePath).Should().Equal(bytes);
+            }
+            finally
+            {
+                await session.ShutdownAsync(context).ShouldBeSuccess();
+            }
+        }
+        finally
+        {
+            await store.ShutdownAsync(context).ShouldBeSuccess();
+        }
+    }
+
+    private sealed class InterferingClock : IClock
+    {
+        public Action? Interfere { get; set; }
+
+        public bool Interfered { get; private set; }
+
+        public DateTime UtcNow
+        {
+            get
+            {
+                var interfere = Interfere;
+                if (interfere is null)
+                {
+                    return DateTime.UtcNow;
+                }
+
+                Interfere = null;
+                interfere();
+                Interfered = true;
+
+                // Far enough past the last access time to force the write touch.
+                return DateTime.UtcNow + TimeSpan.FromDays(2);
+            }
+        }
+    }
+
     internal string? OverrideFolderName { get; set; }
 
     private IDisposable? CreateBlobContentStore(out AzureBlobStorageContentStore store, bool enableContentRecoveryOnPlaceFailure = false)
+    {
+        return CreateBlobContentStore(out store, out _, enableContentRecoveryOnPlaceFailure);
+    }
+
+    private IDisposable? CreateBlobContentStore(
+        out AzureBlobStorageContentStore store,
+        out AzureBlobStorageContentStoreConfiguration storeConfiguration,
+        bool enableContentRecoveryOnPlaceFailure = false)
     {
         AzuriteStorageProcess? process = null;
         IBlobCacheContainerSecretsProvider secretsProvider;
@@ -543,6 +664,7 @@ public class AzureBlobStorageContentSessionTests : ContentSessionTests
             };
 
             store = new AzureBlobStorageContentStore(configuration);
+            storeConfiguration = configuration;
 
             return process;
         }
@@ -661,4 +783,78 @@ public class AzureBlobStorageContentSessionBuildCacheSasUriTests : AzureBlobStor
         : base(fixture, output)
     {
     }
+}
+
+public class AzureBlobStorageContentSessionTouchTests
+{
+    [Theory]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, true, false)]
+    public async Task FailedHardTouchUsesExistenceCheckResult(bool hardTouchCancelled, bool existenceCheckSucceeds, bool cancelled, bool blobExists)
+    {
+        using var log = new RollingMemoryLog(Severity.Debug);
+        using var logger = new Logger(synchronous: true, log);
+        var context = new OperationContext(new Context(logger), new CancellationToken(cancelled));
+        var configuration = new AzureBlobStorageContentStoreConfiguration { Topology = null! };
+        using var session = new AzureBlobStorageContentSession(
+            new AzureBlobStorageContentSession.Configuration("test", ImplicitPin.None, configuration), null!);
+
+        var client = new BlobClient(new Uri("http://127.0.0.1/container/blob"));
+        var softResult = CreateSoftTouchResult();
+        var probeError = new RequestFailedException(503, "Existence check throttled", "ServerBusy", innerException: null);
+        var hardResult = CreateHardTouchFailure(503, "ServerBusy");
+        if (hardTouchCancelled)
+        {
+            var cancelledContext = new OperationContext(new Context(logger), new CancellationToken(true));
+            hardResult = await cancelledContext.PerformOperationWithTimeoutAsync(
+                new Tracer("Test"), _ => Task.FromResult(CreateSoftTouchResult()), TimeSpan.FromSeconds(10));
+            hardResult.IsCancelled.Should().BeTrue();
+        }
+
+        var result = await session.SelectTouchResultAsync(
+            context, client, softResult, hardResult, async () =>
+            {
+                if (existenceCheckSucceeds)
+                {
+                    return Result.Success(blobExists);
+                }
+
+                if (!cancelled)
+                {
+                    return new Result<bool>(probeError);
+                }
+
+                var cancelledResult = await context.PerformOperationWithTimeoutAsync(
+                    new Tracer("Test"), _ => Task.FromResult(Result.Success(true)), TimeSpan.FromSeconds(10));
+                cancelledResult.IsCancelled.Should().BeTrue();
+                return cancelledResult;
+            });
+
+        if (existenceCheckSucceeds && !blobExists)
+        {
+            result.Succeeded.Should().BeFalse();
+            result.Exception.Should().BeOfType<RequestFailedException>().Which.ErrorCode.Should().Be("BlobNotFound");
+        }
+        else
+        {
+            result.Should().BeSameAs(softResult);
+            log.RecentEntries(20).Should().Contain(message =>
+                message.Contains(",Info]:") &&
+                message.Contains($"Hard touch {(hardTouchCancelled ? "cancelled" : "failed")}") &&
+                message.Contains($"blob existence check {(cancelled ? "cancelled" : existenceCheckSucceeds ? "confirmed the blob exists" : "failed")}") &&
+                message.Contains("Returning the earlier soft-touch result as before") &&
+                message.Contains("container/blob") &&
+                (cancelled || existenceCheckSucceeds || message.Contains("Existence check throttled")));
+        }
+    }
+
+    private static Result<(DateTimeOffset, long?, ETag)> CreateSoftTouchResult() =>
+        Result.Success<(DateTimeOffset, long?, ETag)>((DateTimeOffset.UtcNow, 100, new ETag("soft")), isNullAllowed: true);
+
+    private static Result<(DateTimeOffset, long?, ETag)> CreateHardTouchFailure(int status, string errorCode) =>
+        new(new RequestFailedException(status, errorCode, errorCode, innerException: null));
 }

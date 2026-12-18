@@ -703,7 +703,7 @@ public sealed class AzureBlobStorageContentSession : RecoverableContentSessionBa
                 // 3. We try to touch the blob, but it doesn't exist, so the touch fails.
                 // In this case, because we actually have the content available to us at this time, we can retry the
                 // upload. We do this manually and exactly once on purpose to prevent any weirdnesses around this.
-                if (touchResult.Exception is not null && touchResult.Exception is RequestFailedException exception && exception.Message.Contains("BlobNotFound"))
+                if (IsBlobNotFound(touchResult))
                 {
                     stream.Seek(position, SeekOrigin.Begin);
                     return await PerformUploadFromStreamAsync(context, contentHash, client, blobPath, stream, contentSize);
@@ -769,13 +769,50 @@ public sealed class AzureBlobStorageContentSession : RecoverableContentSessionBa
         // We will only perform a hard touch if the file hasn't changed since we last checked. If it did, then the
         // touch will fail. This is a good thing, because it means that we're touching the file at most once.
         var hardTouch = await _clientAdapter.TouchAsync(context, client, hard: true, etag: softResult.Value.ETag);
-        if (hardTouch.Succeeded)
+        return await SelectTouchResultAsync(context, client, softResult, hardTouch, () => BlobExistsAsync(context, client));
+    }
+
+    private Task<Result<bool>> BlobExistsAsync(OperationContext context, BlobClient client)
+    {
+        return context.PerformOperationWithTimeoutAsync(
+            Tracer,
+            async context => Result.Success((await client.ExistsAsync(context.Token)).Value),
+            timeout: _configuration.StorageInteractionTimeout,
+            traceOperationStarted: false,
+            extraEndMessage: _ => $"Path=[{client.ToDisplayName()}]");
+    }
+
+    internal async Task<Result<(DateTimeOffset dateTimeOffset, long? contentLength, ETag ETag)>> SelectTouchResultAsync(
+        OperationContext context,
+        BlobClient client,
+        Result<(DateTimeOffset dateTimeOffset, long? contentLength, ETag ETag)> softResult,
+        Result<(DateTimeOffset dateTimeOffset, long? contentLength, ETag ETag)> hardResult,
+        Func<Task<Result<bool>>> blobExistsAsync)
+    {
+        if (hardResult.Succeeded || IsBlobNotFound(hardResult))
         {
-            return hardTouch;
+            return hardResult;
         }
 
-        return softResult;
+        // Report BlobNotFound only when absence is confirmed; otherwise, best-effort behavior.
+        var exists = await blobExistsAsync();
+        if (!exists.Succeeded || exists.Value)
+        {
+            if (!exists.Succeeded || hardResult.IsCancelled)
+            {
+                // If verification fails or is cancelled, the blob may have been deleted since the soft touch.
+                Tracer.Info(context, $"Hard touch {(hardResult.IsCancelled ? "cancelled" : "failed")}; blob existence check {(exists.IsCancelled ? "cancelled" : exists.Succeeded ? "confirmed the blob exists" : "failed")}. Returning the earlier soft-touch result as before. Path=[{client.ToDisplayName()}] HardTouchError=[{hardResult.ErrorMessage}] ExistenceCheckError=[{exists.ErrorMessage}]");
+            }
+
+            return softResult;
+        }
+
+        return new Result<(DateTimeOffset dateTimeOffset, long? contentLength, ETag ETag)>(
+            new RequestFailedException((int)HttpStatusCode.NotFound, "Blob no longer exists after the read-only touch.", BlobErrorCode.BlobNotFound.ToString(), innerException: null));
     }
+
+    private static bool IsBlobNotFound(ResultBase result) =>
+        result.Exception is RequestFailedException requestFailed && requestFailed.ErrorCode == BlobErrorCode.BlobNotFound;
 
     private Task<(BlobClient Client, AbsoluteBlobPath Path)> GetBlobClientAsync(OperationContext context, ContentHash contentHash)
     {

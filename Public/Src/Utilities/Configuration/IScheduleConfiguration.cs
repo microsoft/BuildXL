@@ -18,6 +18,13 @@ namespace BuildXL.Utilities.Configuration
         int MaximumRamUtilizationPercentage { get; }
 
         /// <summary>
+        /// Once 10 machine CPU samples are available, while their average is above this percentage, each machine allows only one process pip to run;
+        /// once the average drops two percentage points below the limit, it restores the normal limit.
+        /// 100 disables CPU throttling.
+        /// </summary>
+        int MaximumCpuUtilizationPercentage { get; }
+
+        /// <summary>
         /// Whether the scheduler should release expendable caches when machine memory is constrained.
         /// </summary>
         bool EnableMemoryConservation { get; }

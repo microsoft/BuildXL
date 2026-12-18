@@ -14,6 +14,25 @@ namespace Test.BuildXL.Utilities
     public sealed class PerformanceCollectorTests
     {
         [Fact]
+        public void MachineCpuRollingAverageUsesLatestTenSamples()
+        {
+            using var collector = new PerformanceCollector(TimeSpan.FromMinutes(10));
+            using var aggregator = collector.CreateAggregator();
+
+            for (int sample = 1; sample <= 9; sample++)
+            {
+                aggregator.MachineCpu.RegisterSample(sample);
+                XAssert.AreEqual(0, aggregator.MachineCpuRollingAverage);
+            }
+
+            aggregator.MachineCpu.RegisterSample(10);
+            XAssert.AreEqual(5.5, aggregator.MachineCpuRollingAverage);
+
+            aggregator.MachineCpu.RegisterSample(11);
+            XAssert.AreEqual(6.5, aggregator.MachineCpuRollingAverage);
+        }
+
+        [Fact]
         public void NestedCollectorTest()
         {
             using (PerformanceCollector collector = new PerformanceCollector(TimeSpan.FromMilliseconds(10)))

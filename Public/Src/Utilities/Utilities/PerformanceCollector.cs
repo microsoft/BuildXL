@@ -1090,6 +1090,34 @@ namespace BuildXL.Utilities
             public readonly Aggregation MachineCpu;
 
             /// <summary>
+            /// Number of recent CPU samples used to smooth transient spikes before throttling changes process concurrency.
+            /// Ten samples represent about 50 seconds at the default collection interval.
+            /// </summary>
+            private const int MachineCpuRollingAverageWindowSize = 10;
+
+            private readonly object m_machineCpuSamplesLock = new object();
+            private readonly double[] m_machineCpuSamples = new double[MachineCpuRollingAverageWindowSize];
+            private int m_machineCpuSampleCount;
+            private int m_machineCpuSampleIndex;
+            private double m_machineCpuSampleSum;
+
+            /// <summary>
+            /// Rolling average of the latest machine CPU samples, or 0 until the initial window is full.
+            /// </summary>
+            public double MachineCpuRollingAverage
+            {
+                get
+                {
+                    lock (m_machineCpuSamplesLock)
+                    {
+                        return m_machineCpuSampleCount < m_machineCpuSamples.Length
+                            ? 0
+                            : m_machineCpuSampleSum / m_machineCpuSamples.Length;
+                    }
+                }
+            }
+
+            /// <summary>
             /// The percent of CPU time used by the machine (reported by WMI)
             /// </summary>
             public readonly Aggregation MachineCpuWMI;
@@ -1251,6 +1279,7 @@ namespace BuildXL.Utilities
                 ProcessAllocatedMB = new Aggregation();
 
                 MachineCpu = new Aggregation();
+                MachineCpu.OnChange += OnMachineCpuSample;
                 MachineCpuWMI = new Aggregation();
                 MachineAvailablePhysicalMB = new Aggregation();
                 MachineTotalPhysicalMB = new Aggregation();
@@ -1441,6 +1470,25 @@ namespace BuildXL.Utilities
             private static string FormatDiskUtilization(string drive, int activeTime)
             {
                 return string.Format(CultureInfo.InvariantCulture, " {0}:{1}%", drive, activeTime);
+            }
+
+            private void OnMachineCpuSample(Aggregation machineCpu)
+            {
+                lock (m_machineCpuSamplesLock)
+                {
+                    if (m_machineCpuSampleCount == m_machineCpuSamples.Length)
+                    {
+                        m_machineCpuSampleSum -= m_machineCpuSamples[m_machineCpuSampleIndex];
+                    }
+                    else
+                    {
+                        m_machineCpuSampleCount++;
+                    }
+
+                    m_machineCpuSamples[m_machineCpuSampleIndex] = machineCpu.Latest;
+                    m_machineCpuSampleSum += machineCpu.Latest;
+                    m_machineCpuSampleIndex = (m_machineCpuSampleIndex + 1) % m_machineCpuSamples.Length;
+                }
             }
 
             /// <summary>

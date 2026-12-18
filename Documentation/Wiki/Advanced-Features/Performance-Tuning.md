@@ -80,6 +80,12 @@ Here is the detailed state machine showing how BuildXL manages memory during bui
 
 ![State machine for managing memory](../How-To-Run-BuildXL/manageMemoryStateMachine.png)
 
+### CPU throttling
+
+CPU throttling is disabled by default; set `/maxCpuUtilizationPercentage` below 100 to enable it. It works like low-RAM throttling, using a sliding average of the last 10 performance-collector CPU samples (about 50 seconds at the default interval), including load from outside BuildXL. Throttling does not start until the initial 10-sample window is full. While the average is above the configured limit, the CPU dispatcher allows only one process pip. Running pips are not cancelled; additional pips wait in the machine's local queue. To avoid oscillating around the threshold, normal concurrency is restored once the average is two percentage points below the configured limit. Start and end are logged as `CpuThrottlingStarted` and `CpuThrottlingStopped`.
+
+Pips beyond the limit wait in that machine's local queue. Running pips are never cancelled. In distributed builds, each worker throttles itself, and the orchestrator assigns work as before.
+
 
 
 ## Analyzing Performance

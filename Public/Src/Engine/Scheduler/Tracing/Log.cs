@@ -1387,6 +1387,24 @@ namespace BuildXL.Scheduler.Tracing
             long maximumCommitUtilization);
 
         [GeneratedEvent(
+            (ushort)LogEventId.CpuThrottlingStarted,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Verbose,
+            Keywords = (int)Keywords.UserMessage,
+            EventTask = (ushort)Tasks.PipExecutor,
+            Message = "Limiting process execution to {limit} of {totalSlots} slots because the 10-sample machine CPU average is above the limit: {cpuUtilization}% > {maximumCpuUtilization}%")]
+        internal abstract void CpuThrottlingStarted(LoggingContext loggingContext, int limit, int totalSlots, double cpuUtilization, int maximumCpuUtilization);
+
+        [GeneratedEvent(
+            (ushort)LogEventId.CpuThrottlingStopped,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Verbose,
+            Keywords = (int)Keywords.UserMessage,
+            EventTask = (ushort)Tasks.PipExecutor,
+            Message = "Process execution is no longer limited by machine CPU: {totalSlots} slots, 10-sample CPU average {cpuUtilization}% (limit {maximumCpuUtilization}%)")]
+        internal abstract void CpuThrottlingStopped(LoggingContext loggingContext, int totalSlots, double cpuUtilization, int maximumCpuUtilization);
+
+        [GeneratedEvent(
             (ushort)LogEventId.MemoryConservationActivated,
             EventGenerators = EventGenerators.LocalOnly,
             EventLevel = Level.Verbose,

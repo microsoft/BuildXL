@@ -646,6 +646,9 @@ Example: ad2d42d2ec5d2ca0c0b7ad65402d07c7ef40b91e</value>
   <data name="HelpText_DisplayHelp_MaxRamUtilizationPercentage" xml:space="preserve">
     <value>Specifies the maximum machine wide RAM utilization allowed before the scheduler will stop scheduling more work to allow resources to be freed. Defaults to 90%.</value>
   </data>
+  <data name="HelpText_DisplayHelp_MaxCpuUtilizationPercentage" xml:space="preserve">
+    <value>Specifies the maximum average machine wide CPU utilization over the last 10 collector samples. Once the window is full, while its average is above the limit, the CPU dispatcher allows only one process pip; normal concurrency is restored once the average is two percentage points below the limit. Running pips are not cancelled, and additional pips wait on the machine that runs them. Range is 1-100; 100 disables this and is the default.</value>
+  </data>
   <data name="App_ServerKilled" xml:space="preserve">
     <value>Killing associated server mode process. No build will be performed.</value>
   </data>

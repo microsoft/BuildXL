@@ -137,6 +137,9 @@ namespace Test.BuildXL.Engine
                 {
                     MaxIO = 1,
                     MaxProcesses = 1,
+
+                    // CPU throttling reacts to the real machine CPU, which would make these tests depend on agent load.
+                    MaximumCpuUtilizationPercentage = 100,
                 },
                 Sandbox =
                 {

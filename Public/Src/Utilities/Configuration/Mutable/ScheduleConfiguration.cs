@@ -31,6 +31,7 @@ namespace BuildXL.Utilities.Configuration.Mutable
             UseHistoricalPerformanceInfo = true;
             TreatDirectoryAsAbsentFileOnHashingInputContent = true;
             MaximumRamUtilizationPercentage = 90;
+            MaximumCpuUtilizationPercentage = 100;
             MaximumCommitUtilizationPercentage = 95;
             CriticalCommitUtilizationPercentage = 98;
             EnableMemoryConservation = true;
@@ -148,6 +149,7 @@ namespace BuildXL.Utilities.Configuration.Mutable
             RequiredOutputMaterialization = template.RequiredOutputMaterialization;
             TreatDirectoryAsAbsentFileOnHashingInputContent = template.TreatDirectoryAsAbsentFileOnHashingInputContent;
             MaximumRamUtilizationPercentage = template.MaximumRamUtilizationPercentage;
+            MaximumCpuUtilizationPercentage = template.MaximumCpuUtilizationPercentage;
             MinimumDiskSpaceForPipsGb = template.MinimumDiskSpaceForPipsGb;
             MaximumAllowedMemoryPressureLevel = template.MaximumAllowedMemoryPressureLevel;
             AllowCopySymlink = template.AllowCopySymlink;
@@ -321,6 +323,9 @@ namespace BuildXL.Utilities.Configuration.Mutable
 
         /// <inheritdoc />
         public int MaximumRamUtilizationPercentage { get; set; }
+
+        /// <inheritdoc />
+        public int MaximumCpuUtilizationPercentage { get; set; }
 
         /// <inheritdoc />
         public Memory.PressureLevel MaximumAllowedMemoryPressureLevel { get; set; }

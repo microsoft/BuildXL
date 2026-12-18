@@ -134,6 +134,10 @@ namespace Test.BuildXL.Scheduler
             // Compute static pip fingerprints for incremental scheduling tests.
             Configuration.Schedule.ComputePipStaticFingerprints = true;
 
+            // CPU throttling reacts to the real machine CPU, which would make concurrency assertions depend on agent load.
+            // Tests that exercise it enable it explicitly.
+            Configuration.Schedule.MaximumCpuUtilizationPercentage = 100;
+
             // Disable currently enabled unsafe option.
             Configuration.Sandbox.UnsafeSandboxConfigurationMutable.IgnoreCreateProcessReport = false;
 

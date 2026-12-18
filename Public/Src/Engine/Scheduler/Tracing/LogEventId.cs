@@ -571,6 +571,8 @@ namespace BuildXL.Scheduler.Tracing
         PipUsageMLModelLoadFailed = 14620,
         PipUsageMLPredictionFailed = 14621,
         PipUsageMLModelLoaded = 14622,
+        CpuThrottlingStarted = 14623,
         ProcessExecutionMeasurementAnomaly = 14624,
+        CpuThrottlingStopped = 14625,
     }
 }

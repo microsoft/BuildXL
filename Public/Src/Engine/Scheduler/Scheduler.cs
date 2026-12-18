@@ -3673,7 +3673,8 @@ namespace BuildXL.Scheduler
                 LocalWorker.MemoryResource = memoryResource;
             }
 
-            PipQueue.SetMaxParallelDegreeByKind(DispatcherKind.CPU, LocalWorker.TotalProcessSlots);
+            PipQueue.SetMaxParallelDegreeByKind(DispatcherKind.CPU,
+                LocalWorker.GetCpuDispatcherLimit(m_executePhaseLoggingContext, PerformanceAggregator?.MachineCpuRollingAverage ?? 0));
 
         }
 

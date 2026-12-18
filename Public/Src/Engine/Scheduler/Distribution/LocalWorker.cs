@@ -15,6 +15,7 @@ using BuildXL.Utilities.Core;
 using BuildXL.Utilities.Collections;
 using BuildXL.Utilities.Configuration;
 using BuildXL.Utilities.Core.Tasks;
+using BuildXL.Utilities.Instrumentation.Common;
 
 namespace BuildXL.Scheduler.Distribution
 {
@@ -23,6 +24,12 @@ namespace BuildXL.Scheduler.Distribution
     /// </summary>
     public class LocalWorker : Worker
     {
+        /// <summary>
+        /// Prevents the binary dispatcher limit from oscillating when the rolling CPU average hovers around the configured threshold.
+        /// Two percentage points are sufficient because the 10-sample rolling average already smooths transient spikes.
+        /// </summary>
+        private const int CpuThrottlingRecoveryMarginPercentage = 2;
+
         /// <summary>
         /// Machine name 
         /// </summary>
@@ -41,6 +48,8 @@ namespace BuildXL.Scheduler.Distribution
         private int m_currentlyRunningPipCount = 0;
         private readonly IDetoursEventListener m_detoursListener;
         private readonly IPipQueue m_pipQueue;
+        private readonly int m_maxCpuUtilizationPercentage;
+        private bool m_cpuThrottling;
 
         /// <inheritdoc />
         public override int TotalProcessSlots
@@ -94,6 +103,7 @@ namespace BuildXL.Scheduler.Distribution
             TotalMaterializeInputSlots = scheduleConfig.MaxMaterialize;
             m_detoursListener = detoursListener;
             m_pipQueue = pipQueue;
+            m_maxCpuUtilizationPercentage = scheduleConfig.MaximumCpuUtilizationPercentage;
             m_pipsSourceHashed = new ConcurrentBigSet<PipId>();
             Start();
         }
@@ -109,7 +119,39 @@ namespace BuildXL.Scheduler.Distribution
             // That's why, when we update slots of the worker, we also update the dispatcher limit to sync.
 
             TotalProcessSlots = newTotalSlots;
-            m_pipQueue.SetMaxParallelDegreeByKind(DispatcherKind.CPU, newTotalSlots);
+            m_pipQueue.SetMaxParallelDegreeByKind(DispatcherKind.CPU, m_cpuThrottling ? 1 : newTotalSlots);
+        }
+
+        /// <summary>
+        /// Returns the CPU dispatcher limit for the rolling CPU average. Throttling starts above
+        /// <see cref="IScheduleConfiguration.MaximumCpuUtilizationPercentage"/> (100 disables this) and remains active until
+        /// the average recovers below the limit by <see cref="CpuThrottlingRecoveryMarginPercentage"/>. While throttled, a
+        /// CPU dispatcher limit of one prevents additional process pips from starting while any process slot is already acquired.
+        /// </summary>
+        internal int GetCpuDispatcherLimit(LoggingContext loggingContext, double machineCpu)
+        {
+            int totalSlots = TotalProcessSlots;
+
+            // Once throttling starts, require the rolling average to recover below the limit by the margin
+            // before restoring normal concurrency, to avoid oscillation around the configured limit.
+            double threshold = m_cpuThrottling
+                ? Math.Max(0, m_maxCpuUtilizationPercentage - CpuThrottlingRecoveryMarginPercentage)
+                : m_maxCpuUtilizationPercentage;
+            bool throttle = m_maxCpuUtilizationPercentage < 100 && machineCpu > threshold;
+            if (throttle != m_cpuThrottling)
+            {
+                if (throttle)
+                {
+                    Logger.Log.CpuThrottlingStarted(loggingContext, 1, totalSlots, machineCpu, m_maxCpuUtilizationPercentage);
+                }
+                else
+                {
+                    Logger.Log.CpuThrottlingStopped(loggingContext, totalSlots, machineCpu, m_maxCpuUtilizationPercentage);
+                }
+            }
+
+            m_cpuThrottling = throttle;
+            return throttle ? 1 : totalSlots;
         }
 
         /// <inheritdoc />

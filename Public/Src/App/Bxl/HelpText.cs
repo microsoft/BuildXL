@@ -714,6 +714,11 @@ namespace BuildXL
                 HelpLevel.Verbose);
 
             hw.WriteOption(
+                "/maxCpuUtilizationPercentage:<number>",
+                Strings.HelpText_DisplayHelp_MaxCpuUtilizationPercentage,
+                HelpLevel.Verbose);
+
+            hw.WriteOption(
                 "/memoryConservation[+|-]",
                 Strings.HelpText_DisplayHelp_MemoryConservation,
                 HelpLevel.Verbose);

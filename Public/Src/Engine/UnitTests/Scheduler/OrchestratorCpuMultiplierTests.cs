@@ -61,6 +61,30 @@ namespace Test.BuildXL.Scheduler
             XAssert.AreEqual(3, queue.GetMaxParallelDegreeByKind(DispatcherKind.IO));
         }
 
+        [Fact]
+        public void CpuThrottleSurvivesSlotAdjustmentAndRecoversAtZero()
+        {
+            var context = BuildXLContext.CreateInstanceForTesting();
+            var configuration = ConfigurationHelpers.GetDefaultForTesting(
+                context.PathTable, AbsolutePath.Create(context.PathTable, Path.Combine(TemporaryDirectory, "config.dsc")));
+            configuration.Schedule.MaxProcesses = 20;
+            configuration.Schedule.MaximumCpuUtilizationPercentage = 95;
+
+            using var queue = new PipQueue(LoggingContext, configuration);
+            using var worker = new LocalWorker(configuration.Schedule, queue, detoursListener: null, context);
+
+            int limit = worker.GetCpuDispatcherLimit(LoggingContext, machineCpu: 95.9);
+            XAssert.AreEqual(1, limit);
+            queue.SetMaxParallelDegreeByKind(DispatcherKind.CPU, limit);
+
+            worker.AdjustTotalProcessSlots(24);
+            XAssert.AreEqual(1, queue.GetMaxParallelDegreeByKind(DispatcherKind.CPU));
+
+            // Once active, throttling stays on until CPU is two percentage points below the configured limit.
+            XAssert.AreEqual(1, worker.GetCpuDispatcherLimit(LoggingContext, machineCpu: 94));
+            XAssert.AreEqual(24, worker.GetCpuDispatcherLimit(LoggingContext, machineCpu: 93));
+        }
+
         [Theory]
         [InlineData(true, 0.7, false, false, 1, false, false)]
         [InlineData(true, 0.7, true, false, 1, false, true)]

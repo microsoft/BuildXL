@@ -713,6 +713,9 @@ namespace BuildXL
                          OptionHandlerFactory.CreateOption(
                             "maxCommitUtilizationPercentage",
                             opt => schedulingConfiguration.MaximumCommitUtilizationPercentage = CommandLineUtilities.ParseInt32Option(opt, 0, 100)),
+                         OptionHandlerFactory.CreateOption(
+                             "maxCpuUtilizationPercentage",
+                             opt => schedulingConfiguration.MaximumCpuUtilizationPercentage = CommandLineUtilities.ParseInt32Option(opt, 1, 100)),
                         OptionHandlerFactory.CreateOption2(
                             "maxFrontEndConcurrency",
                             "mF",

@@ -7,6 +7,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.ContractsLight;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using BuildXL.Pips.Builders;
 using BuildXL.Utilities;
 using BuildXL.Utilities.Core;
 using BuildXL.Utilities.Collections;
@@ -162,6 +164,18 @@ namespace BuildXL.Pips.Operations
         [SuppressMessage("Microsoft.Performance", "CA1819:PropertiesShouldNotReturnArrays")]
         [PipCaching(FingerprintingRole = FingerprintingRole.Semantic)]
         public ReadOnlyArray<EnvironmentVariable> EnvironmentVariables { get; }
+
+        /// <summary>
+        /// Verdict for an environment that needs no credential scan.
+        /// </summary>
+        internal static readonly Task<CredentialScanOutcome> CredentialScanNotRequired = Task.FromResult(CredentialScanOutcome.Succeeded);
+
+        /// <summary>
+        /// Runtime-only credential scan outcome for this process's environment.
+        /// Already succeeded when no scan applies.
+        /// </summary>
+        [PipCaching(FingerprintingRole = FingerprintingRole.None)]
+        public Task<CredentialScanOutcome> CredentialScanCompletion { get; internal set; } = CredentialScanNotRequired;
 
         /// <summary>
         /// An interval value that indicates after which time a tool will start issuing warnings that it is running longer than
@@ -754,7 +768,11 @@ namespace BuildXL.Pips.Operations
                 preserveOutputsTrustLevel ?? PreserveOutputsTrustLevel,
                 traceFile: traceFile ?? TraceFile,
                 hashOnlyFileDependencies: hashOnlyFileDependencies ?? HashOnlyFileDependencies,
-                hashOnlyDirectoryDependencies: hashOnlyDirectoryDependencies ?? HashOnlyDirectoryDependencies);
+                hashOnlyDirectoryDependencies: hashOnlyDirectoryDependencies ?? HashOnlyDirectoryDependencies)
+            {
+                // The verdict is runtime state, not a constructor argument.
+                CredentialScanCompletion = CredentialScanCompletion,
+            };
 
         }
 

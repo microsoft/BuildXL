@@ -6,12 +6,14 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using BuildXL.Cache.ContentStore.Hashing;
 using BuildXL.Engine.Cache;
 using BuildXL.Engine.Cache.Fingerprints;
 using BuildXL.Native.IO;
 using BuildXL.Pips;
+using BuildXL.Pips.Builders;
 using BuildXL.Pips.DirectedGraph;
 using BuildXL.Pips.Graph;
 using BuildXL.Pips.Operations;
@@ -149,6 +151,43 @@ namespace BuildXL.Scheduler.Tracing
         /// We do not cache strong fingerprint computations because, when cache miss, the cache look-up one and the execution one are different.
         /// </remarks>
         private readonly ConcurrentDictionary<PipId, string> m_weakFingerprintSerializationTransientCache;
+
+        /// <summary>
+        /// Maximum number of pips whose events can be held back at once while their credential scan is pending.
+        /// </summary>
+        /// <remarks>
+        /// Bounds the memory retained by held events, which is dominated by their observed path sets and inputs.
+        /// A pip only produces a handful of events, so the number of events per pip is not bounded.
+        /// A strong fingerprint computation with N observations retains about 80 * N bytes (16 bytes per path entry and
+        /// about 64 bytes per observed input), and a pip holds two or three events. That is about 250-500 KB for a
+        /// typical pip (1-2K observations) and 2.5-5 MB for a large one (10-20K observations), so this bound keeps the
+        /// backlog around a few hundred MB for a typical mix, and a few GB in the worst case of only large pips.
+        /// Pips are held only while the scanner lags behind cache lookups, which should be brief since scans are shared
+        /// across equal variables, so the bound mainly protects against a scanner falling far behind.
+        /// </remarks>
+        internal const int MaxPipsAwaitingCredentialScan = 1024;
+
+        /// <summary>
+        /// For each pip with a pending credential scan, its events held back, in arrival order, until the scan completes.
+        /// </summary>
+        /// <remarks>
+        /// Read without the lock only to detect that a pip has no held events; mutated under <see cref="m_eventsAwaitingCredentialScanLock"/>.
+        /// </remarks>
+        private readonly ConcurrentDictionary<PipId, (List<Action> Events, TaskCompletionSource<bool> Released)> m_eventsAwaitingCredentialScan
+            = new ConcurrentDictionary<PipId, (List<Action> Events, TaskCompletionSource<bool> Released)>();
+
+        /// <summary>
+        /// Pool of the event lists held for pips awaiting their credential scan.
+        /// </summary>
+        private static readonly ObjectPool<List<Action>> s_eventsAwaitingCredentialScanPool = Pools.CreateListPool<Action>();
+
+        /// <summary>
+        /// Guards held events: admission, release and shutdown. Once closed, held events are dropped instead of queued.
+        /// </summary>
+        private readonly Lock m_eventsAwaitingCredentialScanLock = new Lock();
+        private readonly int m_maxPipsAwaitingCredentialScan;
+        private int m_eventsDroppedAwaitingCredentialScan;
+        private bool m_eventsAwaitingCredentialScanClosed;
 
         private readonly FileContentManager m_fileContentManager;
 
@@ -295,6 +334,7 @@ namespace BuildXL.Scheduler.Tracing
             Counters = counters;
             m_configuration = configuration;
             m_testHooks = testHooks;
+            m_maxPipsAwaitingCredentialScan = testHooks?.MaxPipsAwaitingCredentialScan ?? MaxPipsAwaitingCredentialScan;
             m_fingerprintStoreEventProcessor = new FingerprintStoreEventProcessor(Environment.ProcessorCount);
             m_runtimeCacheMissAnalyzerTask = RuntimeCacheMissAnalyzer.TryCreateAsync(
                   this,
@@ -707,7 +747,7 @@ namespace BuildXL.Scheduler.Tracing
                 return;
             }
 
-            m_fingerprintStoreEventProcessor.Enqueue(data.PipId, () => ProcessFingerprintComputationData(data));
+            EnqueueAfterCredentialScan(data.PipId, () => ProcessFingerprintComputationData(data));
         }
 
         /// <summary>
@@ -720,8 +760,108 @@ namespace BuildXL.Scheduler.Tracing
                 return;
             }
 
-            m_fingerprintStoreEventProcessor.Enqueue(data.PipId, () => ProcessCacheMissData(data));
+            EnqueueAfterCredentialScan(data.PipId, () => ProcessCacheMissData(data));
         }
+
+        /// <summary>
+        /// Enqueues a pip's event once the credential scan of its environment approves it, and drops it otherwise.
+        /// </summary>
+        /// <remarks>
+        /// Pips do not wait for their scan, so an event can arrive while the scan is pending. Such events are held back
+        /// in a per-pip queue, in arrival order, and the whole queue is released when the scan completes; only pips with
+        /// a pending scan are tracked. The backlog is bounded by <see cref="MaxPipsAwaitingCredentialScan"/>: events of
+        /// pips beyond that bound are dropped and counted.
+        /// Events of the same pip are expected to arrive sequentially.
+        /// </remarks>
+        private void EnqueueAfterCredentialScan(PipId pipId, Action action)
+        {
+            var scan = GetProcess(pipId).CredentialScanCompletion;
+
+            // Without held events for the pip, all its earlier events were already queued, so a completed scan needs no lock.
+            if (scan.IsCompleted && !m_eventsAwaitingCredentialScan.ContainsKey(pipId))
+            {
+                if (IsApproved(scan))
+                {
+                    m_fingerprintStoreEventProcessor.Enqueue(pipId, action);
+                }
+
+                return;
+            }
+
+            lock (m_eventsAwaitingCredentialScanLock)
+            {
+                if (m_eventsAwaitingCredentialScanClosed)
+                {
+                    m_eventsDroppedAwaitingCredentialScan++;
+                    return;
+                }
+
+                if (m_eventsAwaitingCredentialScan.TryGetValue(pipId, out var pending))
+                {
+                    // The scan may have completed, but the release has not run yet: keep the event behind the held ones.
+                    pending.Events.Add(action);
+                    return;
+                }
+
+                // The held events were released after the check above.
+                if (scan.IsCompleted)
+                {
+                    if (IsApproved(scan))
+                    {
+                        m_fingerprintStoreEventProcessor.Enqueue(pipId, action);
+                    }
+
+                    return;
+                }
+
+                if (m_eventsAwaitingCredentialScan.Count >= m_maxPipsAwaitingCredentialScan)
+                {
+                    m_eventsDroppedAwaitingCredentialScan++;
+                    return;
+                }
+
+                pending = (s_eventsAwaitingCredentialScanPool.GetInstance().Instance, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+                pending.Events.Add(action);
+                m_eventsAwaitingCredentialScan[pipId] = pending;
+            }
+
+            // Registered outside the lock: if the scan completed meanwhile, the release runs inline.
+            scan.ContinueWith(
+                _ => ReleaseEventsAwaitingCredentialScan(pipId, scan),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+
+        /// <summary>
+        /// Queues all the held events of a pip whose scan approved it, or discards them otherwise, and returns the list to the pool.
+        /// </summary>
+        private void ReleaseEventsAwaitingCredentialScan(PipId pipId, Task<CredentialScanOutcome> scan)
+        {
+            (List<Action> Events, TaskCompletionSource<bool> Released) pending;
+            lock (m_eventsAwaitingCredentialScanLock)
+            {
+                m_eventsAwaitingCredentialScan.TryRemove(pipId, out pending);
+
+                // After shutdown stops waiting, the held events were already counted as dropped and the processor may be completed.
+                if (!m_eventsAwaitingCredentialScanClosed && IsApproved(scan))
+                {
+                    foreach (var action in pending.Events)
+                    {
+                        m_fingerprintStoreEventProcessor.Enqueue(pipId, action);
+                    }
+                }
+            }
+
+            s_eventsAwaitingCredentialScanPool.PutInstance(pending.Events);
+            pending.Released.SetResult(true);
+        }
+
+        /// <summary>
+        /// Only a successful scan allows a pip's events to be stored.
+        /// </summary>
+        private static bool IsApproved(Task<CredentialScanOutcome> credentialScan) =>
+            credentialScan.Status == TaskStatus.RanToCompletion && credentialScan.Result == CredentialScanOutcome.Succeeded;
 
         private void ProcessFingerprintComputationData(ProcessFingerprintComputationEventData data)
         {
@@ -908,9 +1048,6 @@ namespace BuildXL.Scheduler.Tracing
 
             using (Counters.StartStopwatch(FingerprintStoreCounters.FingerprintStoreLoggingTime))
             {
-                // Store the ordered pip cache miss list as one blob
-                ExecutionFingerprintStore.PutCacheMissList(m_pipCacheMissesQueue.ToList());
-
                 if (m_runtimeCacheMissAnalyzerTask.Status != TaskStatus.RanToCompletion)
                 {
                     Logger.Log.GettingFingerprintStoreTrace(LoggingContext, "FingerprintStore loading took very long, so the build will continue without cache miss results.");
@@ -926,7 +1063,36 @@ namespace BuildXL.Scheduler.Tracing
                 int droppedEvents;
                 using (Counters.StartStopwatch(FingerprintStoreCounters.FingerprintStoreAwaitingEventProcessorTime))
                 {
-                    droppedEvents = m_fingerprintStoreEventProcessor.Complete(m_configuration.Logging.FingerprintStoreDrainTimeout);
+                    // Events held back for a pending credential scan are queued (or dropped) once their scan completes.
+                    // Held events that are not released in time are dropped, like unprocessed queued events, and both
+                    // waits share the drain timeout.
+                    Task awaitingCredentialScan;
+                    lock (m_eventsAwaitingCredentialScanLock)
+                    {
+                        awaitingCredentialScan = Task.WhenAll(m_eventsAwaitingCredentialScan.Values.Select(pending => pending.Released.Task));
+                    }
+
+                    var drainTimeout = m_configuration.Logging.FingerprintStoreDrainTimeout;
+                    if (drainTimeout.HasValue)
+                    {
+                        awaitingCredentialScan.Wait(drainTimeout.Value);
+                    }
+                    else
+                    {
+                        awaitingCredentialScan.Wait();
+                    }
+
+                    lock (m_eventsAwaitingCredentialScanLock)
+                    {
+                        // No held event can be queued after this, so completing the processor below cannot race with one.
+                        m_eventsAwaitingCredentialScanClosed = true;
+                        droppedEvents = m_eventsDroppedAwaitingCredentialScan + m_eventsAwaitingCredentialScan.Values.Sum(pending => pending.Events.Count);
+                    }
+
+                    var remainingTimeout = drainTimeout.HasValue
+                        ? TimeSpan.FromTicks(Math.Max(0, (drainTimeout.Value - drainStopwatch.Elapsed).Ticks))
+                        : (TimeSpan?)null;
+                    droppedEvents += m_fingerprintStoreEventProcessor.Complete(remainingTimeout);
                 }
 
                 Counters.AddToCounter(FingerprintStoreCounters.NumFingerprintStoreEventsDropped, droppedEvents);
@@ -934,6 +1100,9 @@ namespace BuildXL.Scheduler.Tracing
                 Logger.Log.GettingFingerprintStoreTrace(
                     LoggingContext,
                     $"Fingerprint store queue drain completed in {drainStopwatch.Elapsed.TotalMilliseconds:F0} ms. Dropped {droppedEvents} pending events.");
+
+                // Store the ordered pip cache miss list as one blob, after draining so it includes misses of events held for a credential scan.
+                ExecutionFingerprintStore.PutCacheMissList(m_pipCacheMissesQueue.ToList());
 
                 // We should first dispose the fingerprintStore in the RunCacheMissAnalyzer
                 // because that might be the snapshot version of FingerprintStore

@@ -11,11 +11,14 @@ using BuildXL.Engine.Cache.KeyValueStores;
 using BuildXL.Engine.Cache.Serialization;
 using BuildXL.Native.IO;
 using BuildXL.Pips;
+using BuildXL.Pips.Builders;
 using BuildXL.Pips.Operations;
 using BuildXL.Scheduler;
 using BuildXL.Scheduler.Fingerprints;
 using BuildXL.Scheduler.Tracing;
 using BuildXL.Utilities.Core;
+using BuildXL.Utilities.Core.Tasks;
+using BuildXL.Utilities.Collections;
 using BuildXL.Utilities.Configuration;
 using BuildXL.Utilities.Tracing;
 using Test.BuildXL.Executables.TestProcess;
@@ -50,6 +53,133 @@ namespace Test.BuildXL.FingerprintStore
         {
             FingerprintStoreTestHooks = new FingerprintStoreTestHooks()
         };
+
+        [Theory]
+        [InlineData(true, CredentialScanOutcome.Succeeded, TaskStatus.RanToCompletion, true)]
+        [InlineData(true, CredentialScanOutcome.Failed, TaskStatus.RanToCompletion, false)]
+        [InlineData(true, CredentialScanOutcome.Timeout, TaskStatus.RanToCompletion, false)]
+        [InlineData(true, CredentialScanOutcome.Failed, TaskStatus.Faulted, false)]
+        [InlineData(true, CredentialScanOutcome.Failed, TaskStatus.Canceled, false)]
+        [InlineData(false, CredentialScanOutcome.Succeeded, TaskStatus.RanToCompletion, true)]
+        [InlineData(false, CredentialScanOutcome.Failed, TaskStatus.RanToCompletion, false)]
+        [InlineData(false, CredentialScanOutcome.Timeout, TaskStatus.RanToCompletion, false)]
+        public async Task FingerprintStoreWaitsForCredentialScan(bool dynamicGraph, CredentialScanOutcome outcome, TaskStatus scanStatus, bool expectStored)
+        {
+            if (dynamicGraph)
+            {
+                EnableDynamicGraphScheduler();
+            }
+
+            Configuration.Logging.FingerprintStoreMode = FingerprintStoreMode.Default;
+
+            var scanner = new PendingCredentialScanner();
+            var builder = ProcessBuilder.CreateForTesting(Context.PathTable, scanner, LoggingContext);
+            var output = CreateOutputFileArtifact();
+            CreatePipBuilder(new[] { Operation.WriteFile(output) }, builder: builder,
+                environmentVariables: new Dictionary<string, string> { ["SCAN_TEST"] = "test environment value" });
+            var guardedPip = SchedulePipBuilder(builder).Process;
+            var controlPip = CreateAndSchedulePipBuilder(new[] { Operation.WriteFile(CreateOutputFileArtifact()) }).Process;
+
+            var run = Task.Run(() => RunScheduler(m_testHooks));
+            try
+            {
+                // The pip runs regardless of its pending scan, but the build cannot finish storing its fingerprints yet.
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                while (!File.Exists(ArtifactToString(output)) && !run.IsCompleted)
+                {
+                    await Task.Delay(20, deadline.Token);
+                }
+
+                await Task.Delay(500);
+                Assert.False(run.IsCompleted);
+            }
+            finally
+            {
+                switch (scanStatus)
+                {
+                    case TaskStatus.Faulted:
+                        scanner.Verdict.SetException(new InvalidOperationException("test scanner fault"));
+                        break;
+                    case TaskStatus.Canceled:
+                        scanner.Verdict.SetCanceled();
+                        break;
+                    default:
+                        scanner.Verdict.SetResult(outcome);
+                        break;
+                }
+
+                await run.WithTimeoutAsync(TimeSpan.FromSeconds(60));
+            }
+
+            var result = (await run).AssertSuccess();
+            if (expectStored)
+            {
+                result.AssertCacheMissWithFingerprintStore(Context.PathTable, Expander, guardedPip.PipId);
+            }
+
+            FingerprintStoreSession(ResultToStoreDirectory(result), store =>
+            {
+                Assert.True(store.TryGetFingerprintStoreEntryBySemiStableHash(controlPip.FormattedSemiStableHash, out _));
+                Assert.Equal(expectStored, store.TryGetFingerprintStoreEntryBySemiStableHash(guardedPip.FormattedSemiStableHash, out _));
+            });
+        }
+
+        [Fact]
+        public async Task DynamicFingerprintStoreDropsEventsBeyondPipsAwaitingCredentialScan()
+        {
+            EnableDynamicGraphScheduler();
+            Configuration.Logging.FingerprintStoreMode = FingerprintStoreMode.Default;
+            m_testHooks.FingerprintStoreTestHooks.MaxPipsAwaitingCredentialScan = 1;
+
+            var scanner = new PendingCredentialScanner();
+            var outputs = new List<FileArtifact>();
+            var guardedPips = new List<Process>();
+            for (int i = 0; i < 2; i++)
+            {
+                var builder = ProcessBuilder.CreateForTesting(Context.PathTable, scanner, LoggingContext);
+                var output = CreateOutputFileArtifact();
+                CreatePipBuilder(new[] { Operation.WriteFile(output) }, builder: builder,
+                    environmentVariables: new Dictionary<string, string> { ["SCAN_TEST"] = "test environment value" });
+                outputs.Add(output);
+                guardedPips.Add(SchedulePipBuilder(builder).Process);
+            }
+
+            // Runs only after both guarded pips completed, including logging their execution fingerprints.
+            var marker = CreateOutputFileArtifact();
+            CreateAndSchedulePipBuilder(new[] { Operation.ReadFile(outputs[0]), Operation.ReadFile(outputs[1]), Operation.WriteFile(marker) });
+
+            var run = Task.Run(() => RunScheduler(m_testHooks));
+            try
+            {
+                // Both pips run while their scan is pending, so the second one to log exceeds the bound.
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                while (!File.Exists(ArtifactToString(marker)) && !run.IsCompleted)
+                {
+                    await Task.Delay(20, deadline.Token);
+                }
+            }
+            finally
+            {
+                scanner.Verdict.SetResult(CredentialScanOutcome.Succeeded);
+                await run.WithTimeoutAsync(TimeSpan.FromSeconds(60));
+            }
+
+            var result = (await run).AssertSuccess();
+            XAssert.IsTrue(m_testHooks.FingerprintStoreTestHooks.Counters.GetCounterValue(FingerprintStoreCounters.NumFingerprintStoreEventsDropped) > 0);
+            FingerprintStoreSession(ResultToStoreDirectory(result), store =>
+            {
+                Assert.Equal(1, guardedPips.Count(pip => store.TryGetFingerprintStoreEntryBySemiStableHash(pip.FormattedSemiStableHash, out _)));
+            });
+        }
+
+        private sealed class PendingCredentialScanner : IBuildXLCredentialScanner
+        {
+            internal TaskCompletionSource<CredentialScanOutcome> Verdict { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public Task<CredentialScanOutcome> PostEnvVarsForProcessingAsync(Process process, ReadOnlyArray<EnvironmentVariable> environmentVariables) => Verdict.Task;
+
+            public IBuildXLCredentialScanResult Complete(PipExecutionContext context) => new NoOpCredScanResult();
+        }
 
         /// <summary>
         /// Verifies counters for missing, unchanged, and stale output-hash mappings, and equivalent

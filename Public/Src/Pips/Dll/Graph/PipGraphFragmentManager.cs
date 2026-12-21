@@ -232,7 +232,7 @@ namespace BuildXL.Pips.Graph
             // But with the binary graph implementation in office that method is not invoked during product build.
             // One of the other reasons to add this to the PipGraphFragmentManager and not the PipGraphFragmentGenerator is that the process pip referred here is created by the pip from the meta build.
             // This may result in events related to credentialscanner not being reported in telemetry, hence we are enabling credential scanner here instead of PipGraphFragmentGenerator.
-            m_credentialScanner?.PostEnvVarsForProcessing(process, process.EnvironmentVariables);
+            process.CredentialScanCompletion = m_credentialScanner?.PostEnvVarsForProcessingAsync(process, process.EnvironmentVariables) ?? Process.CredentialScanNotRequired;
 
             var result = AddPip(process, p => m_pipGraph.AddProcess(p, default));
 

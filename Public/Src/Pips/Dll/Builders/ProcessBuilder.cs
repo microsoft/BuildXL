@@ -839,7 +839,7 @@ namespace BuildXL.Pips.Builders
                 hashOnlyFileDependencies: hashOnlyFiles,
                 hashOnlyDirectoryDependencies: hashOnlyDirectories);
 
-            m_credentialScanner.PostEnvVarsForProcessing(process, process.EnvironmentVariables);
+            process.CredentialScanCompletion = m_credentialScanner.PostEnvVarsForProcessingAsync(process, process.EnvironmentVariables);
 
             return true;
         }

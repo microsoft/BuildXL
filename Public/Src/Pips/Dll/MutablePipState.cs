@@ -3,6 +3,8 @@
 
 using System;
 using System.Diagnostics.ContractsLight;
+using System.Threading.Tasks;
+using BuildXL.Pips.Builders;
 using BuildXL.Pips.Operations;
 using BuildXL.Utilities;
 using BuildXL.Utilities.Core;
@@ -37,6 +39,7 @@ namespace BuildXL.Pips
         internal PageableStoreId StoreId;
 
         private WeakReference<Pip> m_weakPip;
+        private Task<CredentialScanOutcome> m_credentialScanCompletion;
 
         internal readonly PipType PipType;
         /// <summary>
@@ -107,6 +110,8 @@ namespace BuildXL.Pips
                         pipAsProcess.DirectoryOutputs.Length,
                         preserveOutputsTrustLevel: pipAsProcess.PreserveOutputsTrustLevel,
                         isSucceedFast: pipAsProcess.SucceedFastExitCodes.Length > 0);
+                    // Paging the pip body must not discard the verdict for a live graph.
+                    mutable.m_credentialScanCompletion = pipAsProcess.CredentialScanCompletion;
                     break;
                 case PipType.CopyFile:
                     var pipAsCopy = (CopyFile)pip;
@@ -229,14 +234,23 @@ namespace BuildXL.Pips
             lock (this)
             {
                 Pip pip;
-                if (m_weakPip == null)
+                if (m_weakPip == null || !m_weakPip.TryGetTarget(out pip))
                 {
                     pip = creator(table, pipId, StoreId, context);
-                    m_weakPip = new WeakReference<Pip>(pip);
-                }
-                else if (!m_weakPip.TryGetTarget(out pip))
-                {
-                    m_weakPip.SetTarget(pip = creator(table, pipId, StoreId, context));
+                    // States deserialized from a cached graph carry no verdict, and their pips keep the default.
+                    if (pip is Process process && m_credentialScanCompletion != null)
+                    {
+                        process.CredentialScanCompletion = m_credentialScanCompletion;
+                    }
+
+                    if (m_weakPip == null)
+                    {
+                        m_weakPip = new WeakReference<Pip>(pip);
+                    }
+                    else
+                    {
+                        m_weakPip.SetTarget(pip);
+                    }
                 }
 
                 return pip;

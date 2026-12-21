@@ -2,12 +2,28 @@
 // Licensed under the MIT License.
 
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using BuildXL.Pips.Operations;
 using BuildXL.Utilities.Collections;
 using BuildXL.Utilities.Core;
 
 namespace BuildXL.Pips.Builders
 {
+    /// <summary>
+    /// Outcome of scanning a block of environment variables for credentials.
+    /// </summary>
+    public enum CredentialScanOutcome
+    {
+        /// <summary>A credential was detected, or the scan failed or was canceled.</summary>
+        Failed,
+
+        /// <summary>All variables that required scanning were scanned and no credentials were detected.</summary>
+        Succeeded,
+
+        /// <summary>The scanner timed out before it could finish scanning the block.</summary>
+        Timeout,
+    }
+
     /// <summary>
     /// This is used to scan the environment variables for secrets using the credscan library.
     /// </summary>
@@ -16,7 +32,10 @@ namespace BuildXL.Pips.Builders
         /// <summary>
         /// This method adds the environment variables to be scanned for secrets.
         /// </summary>
-        void PostEnvVarsForProcessing(Process process, ReadOnlyArray<EnvironmentVariable> environmentVariables);
+        /// <returns>
+        /// A task representing the scan outcome for this block of variables.
+        /// </returns>
+        Task<CredentialScanOutcome> PostEnvVarsForProcessingAsync(Process process, ReadOnlyArray<EnvironmentVariable> environmentVariables);
 
         /// <summary>
         /// This method ensures that credscan has completed scanning of the environment variables.

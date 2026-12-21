@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using BuildXL.Pips.Operations;
 using BuildXL.Utilities.Collections;
 using BuildXL.Utilities.Core;
@@ -19,11 +20,9 @@ namespace BuildXL.Pips.Builders
         }
 
         /// <summary>
-        /// NoOp method for credscan post functionality.
+        /// NoOp method for credscan post functionality. Every block is approved.
         /// </summary>
-        public void PostEnvVarsForProcessing(Process process, ReadOnlyArray<EnvironmentVariable> environmentVariables)
-        {
-        }
+        public Task<CredentialScanOutcome> PostEnvVarsForProcessingAsync(Process process, ReadOnlyArray<EnvironmentVariable> environmentVariables) => Process.CredentialScanNotRequired;
 
         /// <inheritdoc />
         IBuildXLCredentialScanResult IBuildXLCredentialScanner.Complete(PipExecutionContext context)

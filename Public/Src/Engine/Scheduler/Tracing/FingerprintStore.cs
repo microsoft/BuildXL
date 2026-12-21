@@ -80,6 +80,11 @@ namespace BuildXL.Scheduler.Tracing
         public CounterCollection<FingerprintStoreCounters> Counters;
 
         /// <summary>
+        /// Overrides the maximum number of pips whose events can be held back awaiting their credential scan.
+        /// </summary>
+        public int? MaxPipsAwaitingCredentialScan;
+
+        /// <summary>
         /// Where minimal IO should be performed. This may omit log files.
         /// </summary>
         public bool MinimalIO;

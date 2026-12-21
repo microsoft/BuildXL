@@ -2,12 +2,14 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
+using System.Threading.Tasks;
 using BuildXL.Ipc.Common;
 using BuildXL.Pips;
 using BuildXL.Pips.Builders;
@@ -19,6 +21,7 @@ using BuildXL.Utilities;
 using BuildXL.Utilities.Collections;
 using BuildXL.Utilities.Configuration;
 using BuildXL.Utilities.Core;
+using BuildXL.Utilities.Core.Tasks;
 using Test.BuildXL.Executables.TestProcess;
 using Test.BuildXL.Scheduler;
 using Test.BuildXL.TestUtilities;
@@ -1883,6 +1886,56 @@ namespace IntegrationTest.BuildXL.Scheduler
             TestCredScan(isPassThrough: false, envVarValue: GetExampleCredentialForTest(), envVarKey: "id", expectCredentialDetected: true);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task CredScanVerdictIncludesVariablesSharedBySubmissions(bool detected)
+        {
+            var process = CreateAndSchedulePipBuilderWithArbitraryOutput().Process;
+            using var barrier = new Barrier(2);
+            var scanner = new CredentialScanner(Context.PathTable, LoggingContext, new ConcurrentScanAllowList(barrier));
+            var shared = CreateUniqueEnvironmentVariable(detected ? GetExampleCredentialForTest() : "not a credential");
+
+            var sharedBlock = ReadOnlyArray<EnvironmentVariable>.FromWithoutCopy(shared);
+            var first = Task.Run(() => scanner.PostEnvVarsForProcessingAsync(process, sharedBlock));
+            var duplicate = Task.Run(() => scanner.PostEnvVarsForProcessingAsync(process, sharedBlock));
+            try
+            {
+                var expected = detected ? CredentialScanOutcome.Failed : CredentialScanOutcome.Succeeded;
+                var verdicts = await Task.WhenAll(first, duplicate).WithTimeoutAsync(TimeSpan.FromSeconds(30));
+                Assert.All(verdicts, verdict => Assert.Equal(expected, verdict));
+                var overlappingBlock = ReadOnlyArray<EnvironmentVariable>.FromWithoutCopy(shared, CreateUniqueEnvironmentVariable("another value"));
+                Assert.Equal(expected, await scanner.PostEnvVarsForProcessingAsync(process, overlappingBlock).WithTimeoutAsync(TimeSpan.FromSeconds(15)));
+            }
+            finally
+            {
+                Assert.Equal(detected, scanner.Complete(Context).CredentialDetected);
+                AssertErrorEventLogged(PipsTracingLogEventId.CredentialsDetectedInEnvVar, detected ? 1 : 0);
+            }
+        }
+
+        private sealed class ConcurrentScanAllowList(Barrier barrier) : IReadOnlyList<string>
+        {
+            private int m_lookups;
+
+            public int Count => 0;
+
+            public string this[int index] => throw new ArgumentOutOfRangeException(nameof(index));
+
+            public IEnumerator<string> GetEnumerator()
+            {
+                // Both submissions must miss the initial map lookup before either can insert.
+                if (Interlocked.Increment(ref m_lookups) <= 2 && !barrier.SignalAndWait(TimeSpan.FromSeconds(15)))
+                {
+                    throw new TimeoutException("Both scan submissions did not reach the allow-list lookup.");
+                }
+
+                yield break;
+            }
+
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        }
+
         /// <summary>
         /// Retrieves an example Azure Storage account key for testing.
         /// </summary>
@@ -1910,13 +1963,25 @@ namespace IntegrationTest.BuildXL.Scheduler
         }
 
         [Fact]
-        public void TestCredScanCompletionHandlesBuildCancellation()
+        public async Task CredScanRejectsEmptySubmissionAfterCompletion()
+        {
+            var scanner = new CredentialScanner(Context.PathTable, LoggingContext);
+            scanner.Complete(Context);
+
+            Assert.Equal(CredentialScanOutcome.Failed, await scanner.PostEnvVarsForProcessingAsync(null, ReadOnlyArray<EnvironmentVariable>.Empty));
+        }
+
+        [Fact]
+        public async Task TestCredScanCompletionHandlesBuildCancellation()
         {
             using var cancellationTokenSource = new CancellationTokenSource();
-            cancellationTokenSource.Cancel();
+            await cancellationTokenSource.CancelAsync();
             var canceledContext = BuildXLContext.CreateInstanceForTestingWithCancellationToken(Context, cancellationTokenSource.Token);
             var scanner = new CredentialScanner(Context.PathTable, LoggingContext, cancellationToken: cancellationTokenSource.Token);
 
+            var variables = ReadOnlyArray<EnvironmentVariable>.FromWithoutCopy(CreateUniqueEnvironmentVariable("not scanned"));
+            Assert.Equal(CredentialScanOutcome.Failed, await scanner.PostEnvVarsForProcessingAsync(null, variables).WithTimeoutAsync(TimeSpan.FromSeconds(15)));
+            Assert.Equal(CredentialScanOutcome.Succeeded, await scanner.PostEnvVarsForProcessingAsync(null, ReadOnlyArray<EnvironmentVariable>.Empty));
             var result = scanner.Complete(canceledContext);
 
             // No crash

@@ -108,6 +108,7 @@ extends:
               /processRetries:3
               /traceInfo:prvalidation=PublicLKG
               /p:xunitSemaphoreCount=12
+              /maxCpuUtilizationPercentage:95
               /logsDirectory:$(BuildXL.LogsDirectory)\Logs
               /scrubDirectory:Out\objects
               /pipTimeoutMultiplier:2

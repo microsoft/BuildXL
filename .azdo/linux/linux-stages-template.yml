@@ -13,6 +13,12 @@ parameters:
   type: string
   default: ''
 
+# Extra arguments passed only to builds that run the newly built engine (--use-dev), never to the LKG build.
+# Use this for options that the published LKG may not recognize yet.
+- name: BxlDevArgs
+  type: string
+  default: ''
+
 - name: pool
   type: object
 
@@ -79,6 +85,7 @@ stages:
     - template: /.azdo/linux/jobs/job-external.yml@self
       parameters:
         BxlCommonArgs: --shared-comp ${{ parameters.BxlCommonArgs }} ${{ parameters.BxlExtraArgs }}
+        BxlDevArgs: ${{ parameters.BxlDevArgs }}
         pool: ${{ parameters.pool }}
         sdkVersion: ${{ parameters.sdkVersion }}
         suffix: ${{ parameters.suffix }}
@@ -89,7 +96,7 @@ stages:
   jobs:
   - template: /.azdo/linux/jobs/job-selfhost.yml@self
     parameters:
-      BxlCommonArgs: --shared-comp ${{ parameters.BxlCommonArgs }} ${{ parameters.BxlExtraArgs }}
+      BxlCommonArgs: --shared-comp ${{ parameters.BxlCommonArgs }} ${{ parameters.BxlExtraArgs }} ${{ parameters.BxlDevArgs }}
       pool: ${{ parameters.pool }}
       sdkVersion: ${{ parameters.sdkVersion }}
       suffix: ${{ parameters.suffix }}

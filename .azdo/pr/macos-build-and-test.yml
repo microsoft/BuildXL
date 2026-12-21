@@ -81,6 +81,7 @@ jobs:
           $(configurationArgument) \
           $(qualifierArgument) \
           "/f:tag='test'" \
+          /maxCpuUtilizationPercentage:95 \
           /sandboxKind:None \
           /useHistoricalRamUsageInfo- \
           /logsDirectory:"Out/Logs/Tests" \

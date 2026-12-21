@@ -43,3 +43,4 @@ extends:
           name: BuildXL-DevOpsAgents-Selfhost-BuildCache
           image: 1es-pt-azurelinux3-v2
           os: linux
+        BxlDevArgs: /maxCpuUtilizationPercentage:95

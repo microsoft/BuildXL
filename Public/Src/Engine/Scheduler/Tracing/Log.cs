@@ -615,6 +615,15 @@ namespace BuildXL.Scheduler.Tracing
         internal abstract void PipFailedToMaterializeItsOutputs(LoggingContext loggingContext, string pipDescription, string errorMessage);
 
         [GeneratedEvent(
+            (ushort)LogEventId.PipFailedDueToRetryDisabled,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Error,
+            Keywords = (int)(Keywords.UserMessage | Keywords.UserError),
+            EventTask = (ushort)Tasks.PipExecutor,
+            Message = "[{pipDescription}] Process failed due to '{reason}' and cannot be retried under the process retry policy.")]
+        internal abstract void PipFailedDueToRetryDisabled(LoggingContext loggingContext, string pipDescription, string reason);
+
+        [GeneratedEvent(
             (ushort)LogEventId.ScheduleArtificialCacheMiss,
             EventGenerators = EventGenerators.LocalOnly,
             EventLevel = Level.Verbose,

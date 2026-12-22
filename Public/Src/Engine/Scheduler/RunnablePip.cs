@@ -344,12 +344,31 @@ namespace BuildXL.Scheduler
                 Contract.Assert(Environment.IsTerminating, "Attempted to cancel a pip prior its execution but the scheduler is not terminating.");
                 SetExecutionResult(IsDistributedWorker 
                     // If a pip being cancelled on a worker, set RetryInfo.
-                    ? ExecutionResult.GetRetryableNotRunResult(LoggingContext, RetryInfo.GetDefault(RetryReason.RemoteWorkerFailure))
+                    ? ExecutionResult.GetRetryableNotRunResult(LoggingContext, CreateRetryInfo(RetryReason.RemoteWorkerFailure))
                     : ExecutionResult.GetCancelResult(LoggingContext));
             }
 
             return PipExecutionStep.Cancel;
         }
+
+        /// <summary>
+        /// Creates retry information with this pip's retry policy applied.
+        /// </summary>
+        /// <remarks>
+        /// The root process is known not to have started if the process pip never reached its execution step.
+        /// </remarks>
+        public RetryInfo CreateRetryInfo(RetryReason reason)
+            => CreateRetryInfoOverrideExecuted(reason, processWasNotStarted: this is ProcessRunnablePip { Executed: false });
+
+        /// <summary>
+        /// Applies the pip's retry policy using caller-supplied launch information instead of inferring it
+        /// from <see cref="ProcessRunnablePip.Executed"/>. Does not change the execution state.
+        /// </summary>
+        internal RetryInfo CreateRetryInfoOverrideExecuted(RetryReason reason, bool processWasNotStarted)
+            => RetryInfo.GetDefault(
+                reason,
+                disableRetries: Pip is Process { DisableRetries: true },
+                processWasNotStarted: processWasNotStarted);
 
         /// <summary>
         /// Sets the pip result and return <see cref="PipExecutionStep.HandleResult"/> step to handle the result
@@ -387,8 +406,20 @@ namespace BuildXL.Scheduler
             if (result.Status == PipResultStatus.Canceled &&
                 !Environment.IsTerminating)
             {
+                var retryInfo = ExecutionResult?.RetryInfo ?? CreateRetryInfo(RetryReason.RemoteWorkerFailure);
+                if (retryInfo.RetryMode == RetryMode.None)
+                {
+                    Logger.Log.PipFailedDueToRetryDisabled(
+                        LoggingContext,
+                        Description,
+                        retryInfo.RetryReason.ToString());
+                    ExecutionResult = ExecutionResult?.CloneSealedWithResult(PipResultStatus.Failed);
+                    Result = CreatePipResult(PipResultStatus.Failed);
+                    return PipExecutionStep.HandleResult;
+                }
+
                 // Handle Retryable Cancellations
-                Performance.Retried(ExecutionResult?.RetryInfo ?? RetryInfo.GetDefault(RetryReason.RemoteWorkerFailure), ExecutionResult?.PerformanceInformation?.ProcessExecutionTime);
+                Performance.Retried(retryInfo, ExecutionResult?.PerformanceInformation?.ProcessExecutionTime);
                 return DecideNextStepForRetry();
             }
 

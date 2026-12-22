@@ -62,11 +62,12 @@ namespace Test.BuildXL.Scheduler.DynamicGraph
         }
 
         [Theory(Skip = "The synthetic machine-performance hook accepts only the static Scheduler type.")]
-        [InlineData(true)]
-        [InlineData(false)]
-        public override void RetryPipOnHighMemoryUsage(bool allowLowMemoryRetry)
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        public override void RetryPipOnHighMemoryUsage(bool allowLowMemoryRetry, bool disableRetries)
         {
-            base.RetryPipOnHighMemoryUsage(allowLowMemoryRetry);
+            base.RetryPipOnHighMemoryUsage(allowLowMemoryRetry, disableRetries);
         }
 
         [FactIfSupported(

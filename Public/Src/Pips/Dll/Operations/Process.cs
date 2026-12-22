@@ -48,6 +48,14 @@ namespace BuildXL.Pips.Operations
         public readonly Options ProcessOptions;
 
         /// <summary>
+        /// Whether re-execution is disabled after the root process may have run.
+        /// Implies <see cref="Options.Uncancellable"/> for resource preemption.
+        /// This execution policy does not change successful outputs.
+        /// </summary>
+        [PipCaching(FingerprintingRole = FingerprintingRole.None)]
+        public bool DisableRetries => (ProcessOptions & Options.DisableRetries) != 0;
+
+        /// <summary>
         /// PreserveOutput Trust level which is used to override the allowPreserveOutput option
         /// </summary>
         [PipCaching(FingerprintingRole = FingerprintingRole.Semantic)]
@@ -646,6 +654,13 @@ namespace BuildXL.Pips.Operations
             if (PreserveOutputAllowlist.Length != 0)
             {
                 options |= Options.HasPreserveOutputAllowlist;
+            }
+
+            if ((options & Options.DisableRetries) != 0)
+            {
+                // Scheduler preemption assumes the process can be retried. Once this process starts,
+                // it may have side effects that make rerunning it unsafe.
+                options |= Options.Uncancellable;
             }
 
             ProcessOptions = options;

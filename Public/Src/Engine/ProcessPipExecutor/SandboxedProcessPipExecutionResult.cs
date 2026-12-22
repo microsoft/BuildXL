@@ -168,7 +168,7 @@ namespace BuildXL.ProcessPipExecutor
             IReadOnlyDictionary<AbsolutePath, IReadOnlyCollection<FileArtifactWithAttributes>> sharedDynamicDirectoryWriteAccesses,
             FileAccessReportingContext unexpectedFileAccesses,
             IReadOnlyDictionary<AbsolutePath, RequestedAccess> fileAccessesBeforeFirstUndeclaredReWrite,
-            RetryInfo retryInfo = null)
+            RetryInfo retryInfo)
         {
             return new SandboxedProcessPipExecutionResult(
                 SandboxedProcessPipExecutionStatus.ExecutionFailed,
@@ -190,18 +190,18 @@ namespace BuildXL.ProcessPipExecutor
                 pipProperties: pipProperties,
                 timedOut: false,
                 hasAzureWatsonDeadProcess: false,
-                retryInfo: retryInfo ?? RetryInfo.GetDefault(RetryReason.UserSpecifiedExitCode),
+                retryInfo: retryInfo,
                 createdDirectories: null,
                 fileAccessesBeforeFirstUndeclaredReWrite: fileAccessesBeforeFirstUndeclaredReWrite);
         }
 
-        internal static SandboxedProcessPipExecutionResult MismatchedMessageCountFailure(SandboxedProcessPipExecutionResult result)
-            => RetriableResult(result, SandboxedProcessPipExecutionStatus.FileAccessMonitoringFailed, RetryReason.MismatchedMessageCount);
+        internal static SandboxedProcessPipExecutionResult MismatchedMessageCountFailure(SandboxedProcessPipExecutionResult result, bool disableRetries)
+            => RetriableResult(result, SandboxedProcessPipExecutionStatus.FileAccessMonitoringFailed, RetryInfo.GetDefault(RetryReason.MismatchedMessageCount, disableRetries, processWasNotStarted: false));
 
-        internal static SandboxedProcessPipExecutionResult SandboxInternalErrorFailure(SandboxedProcessPipExecutionResult result)
-            => RetriableResult(result, SandboxedProcessPipExecutionStatus.ExecutionFailed, RetryReason.SandboxInternalError);
+        internal static SandboxedProcessPipExecutionResult SandboxInternalErrorFailure(SandboxedProcessPipExecutionResult result, bool disableRetries)
+            => RetriableResult(result, SandboxedProcessPipExecutionStatus.ExecutionFailed, RetryInfo.GetDefault(RetryReason.SandboxInternalError, disableRetries, processWasNotStarted: false));
 
-        private static SandboxedProcessPipExecutionResult RetriableResult(SandboxedProcessPipExecutionResult result, SandboxedProcessPipExecutionStatus status,  RetryReason reason)
+        private static SandboxedProcessPipExecutionResult RetriableResult(SandboxedProcessPipExecutionResult result, SandboxedProcessPipExecutionStatus status, RetryInfo retryInfo)
             => new(
                    status,
                    result.ObservedFileAccesses,
@@ -224,7 +224,7 @@ namespace BuildXL.ProcessPipExecutor
                    result.HasAzureWatsonDeadProcess,
                    result.CreatedDirectories,
                    result.FileAccessesBeforeFirstUndeclaredReWrite,
-                   retryInfo: RetryInfo.GetDefault(reason),
+                   retryInfo: retryInfo,
                    result.InjectedProcessRuntimeMs);
 
         /// <summary>

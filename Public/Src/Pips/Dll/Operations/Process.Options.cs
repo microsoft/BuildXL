@@ -198,6 +198,11 @@ namespace BuildXL.Pips.Operations
             /// When set, forwards Azure DevOps test-result publishing commands from process output to the local console.
             /// </summary>
             EnableAzureDevOpsTestResultsPublishing = 1 << 24,
+
+            /// <summary>
+            /// Disables re-execution after the root process may have run. Proven prelaunch failures may still retry.
+            /// </summary>
+            DisableRetries = 1 << 26,
         }
 
         /// <summary>

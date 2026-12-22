@@ -73,6 +73,94 @@ namespace Test.BuildXL.Scheduler
         }
 
         [Fact]
+        public Task RetryModeNoneNeverReschedulesCanceledPip()
+        {
+            return WithExecutionEnvironment(env =>
+            {
+                var pip = CreateCopyProcess(
+                    env.Context,
+                    AbsolutePath.Create(env.Context.PathTable, GetFullPath("source")),
+                    AbsolutePath.Create(env.Context.PathTable, GetFullPath("destination")),
+                    options: Process.Options.None);
+                var runnable = Assert.IsType<ProcessRunnablePip>(RunnablePip.Create(
+                    LoggingContext, env, pip, 0, _ => Task.CompletedTask));
+                runnable.Start(new OperationTracker(LoggingContext), LoggingContext);
+                runnable.Transition(PipExecutionStep.ExecuteProcess, force: true);
+                var retryInfo = RetryInfo.GetDefault(RetryReason.RemoteWorkerFailure, disableRetries: true, processWasNotStarted: false);
+
+                var nextStep = runnable.SetPipResult(ExecutionResult.GetRetryableNotRunResult(LoggingContext, retryInfo));
+
+                Assert.Equal(PipExecutionStep.HandleResult, nextStep);
+                Assert.Equal(PipResultStatus.Failed, runnable.Result.Value.Status);
+                Assert.Equal(RetryMode.None, runnable.ExecutionResult.RetryInfo.RetryMode);
+                Assert.Equal(RetryReason.RemoteWorkerFailure, runnable.ExecutionResult.RetryInfo.RetryReason);
+                AssertErrorEventLogged(SchedulerLogEventId.PipFailedDueToRetryDisabled, count: 1);
+                return Task.CompletedTask;
+            });
+        }
+
+        [Theory]
+        [InlineData(false, RetryReason.RemoteWorkerFailure)]
+        [InlineData(false, RetryReason.DistributionFailure)]
+        [InlineData(false, RetryReason.RemoteFallback)]
+        [InlineData(true, RetryReason.RemoteWorkerFailure)]
+        [InlineData(true, RetryReason.DistributionFailure)]
+        [InlineData(true, RetryReason.RemoteFallback)]
+        public Task DisabledRetriesUseExecutionStateWhenCreatingRetryInfo(bool executed, RetryReason reason)
+        {
+            return WithExecutionEnvironment(env =>
+            {
+                var pip = CreateCopyProcess(
+                    env.Context,
+                    AbsolutePath.Create(env.Context.PathTable, GetFullPath("source")),
+                    AbsolutePath.Create(env.Context.PathTable, GetFullPath("destination")),
+                    options: Process.Options.DisableRetries);
+                var runnable = Assert.IsType<ProcessRunnablePip>(RunnablePip.Create(
+                    LoggingContext, env, pip, 0, _ => Task.CompletedTask));
+                runnable.Start(new OperationTracker(LoggingContext), LoggingContext);
+                runnable.Executed = executed;
+                runnable.Transition(executed ? PipExecutionStep.ExecuteProcess : PipExecutionStep.CacheLookup, force: true);
+
+                var retryInfo = runnable.CreateRetryInfo(reason);
+                var nextStep = runnable.SetPipResult(ExecutionResult.GetRetryableNotRunResult(LoggingContext, retryInfo));
+
+                Assert.Equal(executed ? PipExecutionStep.HandleResult : PipExecutionStep.ChooseWorkerCacheLookup, nextStep);
+                Assert.Equal(!executed, retryInfo.ProcessWasNotStarted);
+                Assert.Equal(executed ? RetryMode.None : RetryMode.Reschedule, retryInfo.RetryMode);
+                AssertErrorEventLogged(SchedulerLogEventId.PipFailedDueToRetryDisabled, count: executed ? 1 : 0);
+                return Task.CompletedTask;
+            });
+        }
+
+        [Theory]
+        [InlineData(RetryReason.DistributionFailure)]
+        [InlineData(RetryReason.RemoteWorkerFailure)]
+        public Task DisabledRetriesAllowReschedulingWhenDispatchNeverStartedTheProcess(RetryReason reason)
+        {
+            return WithExecutionEnvironment(env =>
+            {
+                var pip = CreateCopyProcess(
+                    env.Context,
+                    AbsolutePath.Create(env.Context.PathTable, GetFullPath("source")),
+                    AbsolutePath.Create(env.Context.PathTable, GetFullPath("destination")),
+                    options: Process.Options.DisableRetries);
+                var runnable = Assert.IsType<ProcessRunnablePip>(RunnablePip.Create(
+                    LoggingContext, env, pip, 0, _ => Task.CompletedTask));
+                runnable.Start(new OperationTracker(LoggingContext), LoggingContext);
+                runnable.Executed = true;
+                runnable.Transition(PipExecutionStep.ExecuteProcess, force: true);
+
+                var retryInfo = runnable.CreateRetryInfoOverrideExecuted(reason, processWasNotStarted: true);
+                var nextStep = runnable.SetPipResult(ExecutionResult.GetRetryableNotRunResult(LoggingContext, retryInfo));
+
+                Assert.Equal(PipExecutionStep.ChooseWorkerCpu, nextStep);
+                Assert.True(retryInfo.ProcessWasNotStarted);
+                Assert.True(runnable.Executed);
+                return Task.CompletedTask;
+            });
+        }
+
+        [Fact]
         public Task WriteFile()
         {
             return WithExecutionEnvironment(

@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using BuildXL.Cache.MemoizationStore.Interfaces.Sessions;
 using BuildXL.Pips;
+using BuildXL.ProcessPipExecutor;
 using BuildXL.Scheduler;
 using BuildXL.Scheduler.Distribution;
 using BuildXL.Storage.Fingerprints;
@@ -51,6 +52,26 @@ namespace Test.BuildXL.Scheduler
             {
                 Assert.Equal(7u, result.PerformanceInfo.WorkerId);
             }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RetryPolicyPreservesLaunchProofAcrossSerialization(bool processWasNotStarted)
+        {
+            var retryInfo = RetryInfo.GetDefault(RetryReason.ProcessStartFailure, disableRetries: true, processWasNotStarted);
+            var original = CreateExecutionResult().CloneSealedWithResult(PipResultStatus.Canceled, retryInfo);
+            var serializer = new ExecutionResultSerializer(0, Context);
+            using var stream = new MemoryStream();
+            using var writer = new BuildXLWriter(false, stream, true, false);
+            using var reader = new BuildXLReader(false, stream, true);
+            serializer.Serialize(writer, original, preservePathCasing: false);
+            stream.Position = 0;
+            var deserialized = serializer.Deserialize(reader, 0);
+
+            Assert.Equal(RetryReason.ProcessStartFailure, deserialized.RetryInfo.RetryReason);
+            Assert.Equal(processWasNotStarted, deserialized.RetryInfo.ProcessWasNotStarted);
+            Assert.Equal(processWasNotStarted ? RetryMode.Reschedule : RetryMode.None, deserialized.RetryInfo.RetryMode);
         }
 
         [Fact]

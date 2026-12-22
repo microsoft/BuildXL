@@ -1239,6 +1239,22 @@ namespace BuildXL.Pips.Tracing
             string unsupportedFeature);
 
         [GeneratedEvent(
+            (int)LogEventId.ScheduleFailAddPipInvalidRetryConfiguration,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Error,
+            Keywords = (int)(Keywords.UserMessage | Keywords.UserError),
+            EventTask = (int)Tasks.Scheduler,
+            Message = EventConstants.ProvenancePrefix + "The pip '{pipDescription}' specifies retry exit codes while DisableRetries is enabled.")]
+        public abstract void ScheduleFailAddPipInvalidRetryConfiguration(
+            LoggingContext context,
+            string file,
+            int line,
+            int column,
+            long pipSemiStableHash,
+            string pipDescription,
+            string pipValueId);
+
+        [GeneratedEvent(
             (int)LogEventId.WriteDeclaredOutsideOfKnownMount,
             EventGenerators = EventGenerators.LocalOnly,
             EventLevel = Level.Error,

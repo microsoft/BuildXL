@@ -1638,14 +1638,34 @@ namespace BuildXL.Scheduler
             // We may have some violations reported already (outright denied by the sandbox manifest).
             FileAccessReportingContext fileAccessReportingContext = executionResult.UnexpectedFileAccesses;
 
-            if (executionResult.RetryInfo.CanBeRetriedByRescheduleOrFalseIfNull())
+            bool retryDisallowed = executionResult.RetryInfo?.RetryMode == RetryMode.None &&
+                !environment.SchedulerCancellationToken.IsCancellationRequested;
+            if (retryDisallowed)
             {
-                // No post processing for retryable pips
-                processExecutionResult.SetResult(operationContext, PipResultStatus.Canceled, executionResult.RetryInfo);
+                // Includes launch failures returned by the sandbox executor; log once at this boundary.
+                Logger.Log.PipFailedDueToRetryDisabled(
+                    operationContext.LoggingContext,
+                    processDescription,
+                    executionResult.RetryInfo.RetryReason.ToString());
+            }
+
+            if (executionResult.RetryInfo?.RetryMode == RetryMode.None ||
+                executionResult.RetryInfo.CanBeRetriedByRescheduleOrFalseIfNull())
+            {
+                // Retry results may lack the execution-time fields required for post-processing.
+                processExecutionResult.SetResult(
+                    operationContext,
+                    retryDisallowed ? PipResultStatus.Failed : PipResultStatus.Canceled,
+                    executionResult.RetryInfo);
 
                 if (fileAccessReportingContext != null)
                 {
                     processExecutionResult.ReportFileAccesses(fileAccessReportingContext);
+                }
+
+                if (retryDisallowed)
+                {
+                    await storePipStandardStreamsAsync();
                 }
 
                 if (executionResult?.PrimaryProcessTimes != null)
@@ -1954,44 +1974,7 @@ namespace BuildXL.Scheduler
                     fingerprintComputation.Value.Kind = !succeeded ? FingerprintComputationKind.ExecutionFailed : FingerprintComputationKind.ExecutionNotCacheable;
                     SandboxedProcessPipExecutor.LogSubPhaseDuration(operationContext, pip, SandboxedProcessCounters.PipExecutorPhaseComputingStrongFingerprint, DateTime.UtcNow.Subtract(start), $"(ps: {pathSet.Paths.Length})");
 
-                    // Store pip standard output and standard error into cache for orchestrator to retrieve them
-                    // Add hashes into ExecutionResult but don't add them into any cache descriptor metadata
-                    // Standard output and standard error are already part of PipCacheDescriptorV2Metadata for cachable pips
-                    EncodedStringKeyedHash stdoutEncodedStringKeyedHash;
-                    if (executionResult.EncodedStandardOutput != null)
-                    {
-                        var possibleStdEncodedStringKeyedHash = await TryStorePipStandardOutputOrErrorToCache(
-                            executionResult.EncodedStandardOutput,
-                            environment,
-                            pathTable,
-                            pip,
-                            operationContext,
-                            state);
-
-                        if (possibleStdEncodedStringKeyedHash.Succeeded)
-                        {
-                            stdoutEncodedStringKeyedHash = possibleStdEncodedStringKeyedHash.Result;
-                            processExecutionResult.ReportStandardOutput(stdoutEncodedStringKeyedHash);
-                        }
-                    }
-
-                    EncodedStringKeyedHash stderrEncodedStringKeyedHash;
-                    if (executionResult.EncodedStandardError != null)
-                    {
-                        var possibleStdErrEncodedStringKeyedHash = await TryStorePipStandardOutputOrErrorToCache(
-                            executionResult.EncodedStandardError,
-                            environment,
-                            pathTable,
-                            pip,
-                            operationContext,
-                            state);
-
-                        if (possibleStdErrEncodedStringKeyedHash.Succeeded)
-                        {
-                            stderrEncodedStringKeyedHash = possibleStdErrEncodedStringKeyedHash.Result;
-                            processExecutionResult.ReportStandardError(stderrEncodedStringKeyedHash);
-                        }
-                    }
+                    await storePipStandardStreamsAsync();
                 }
 
                 // Log the fingerprint computation
@@ -2011,6 +1994,30 @@ namespace BuildXL.Scheduler
                 }
 
                 return processExecutionResult;
+            }
+
+            async Task storePipStandardStreamsAsync()
+            {
+                // Store diagnostic streams for the orchestrator without adding them to a cache descriptor.
+                if (executionResult.EncodedStandardOutput != null)
+                {
+                    var storedOutput = await TryStorePipStandardOutputOrErrorToCache(
+                        executionResult.EncodedStandardOutput, environment, pathTable, pip, operationContext, state);
+                    if (storedOutput.Succeeded)
+                    {
+                        processExecutionResult.ReportStandardOutput(storedOutput.Result);
+                    }
+                }
+
+                if (executionResult.EncodedStandardError != null)
+                {
+                    var storedError = await TryStorePipStandardOutputOrErrorToCache(
+                        executionResult.EncodedStandardError, environment, pathTable, pip, operationContext, state);
+                    if (storedError.Succeeded)
+                    {
+                        processExecutionResult.ReportStandardError(storedError.Result);
+                    }
+                }
             }
         }
 
@@ -2353,6 +2360,11 @@ namespace BuildXL.Scheduler
                         }
                     }
 
+                    if (result.RetryInfo?.RetryMode == RetryMode.None)
+                    {
+                        break;
+                    }
+
                     if (result.RetryInfo?.RetryMode == RetryMode.Reschedule)
                     {
                         Logger.Log.PipProcessToBeRetriedByReschedule(operationContext,
@@ -2429,7 +2441,7 @@ namespace BuildXL.Scheduler
                     if (resourceScope.CancellationReason.HasValue)
                     {
                         // Canceled due to resource exhaustion
-                        result.RetryInfo = RetryInfo.GetDefault(RetryReason.ResourceExhaustion);
+                        result.RetryInfo = RetryInfo.GetDefault(RetryReason.ResourceExhaustion, pip.DisableRetries, processWasNotStarted: false);
 
                         counters.IncrementCounter(resourceScope.CancellationReason == ProcessResourceManager.ResourceScopeCancellationReason.ResourceLimits ?
                             PipExecutorCounter.ProcessRetriesDueToResourceLimits :
@@ -2454,7 +2466,7 @@ namespace BuildXL.Scheduler
                         // we want to make the pip retry on another worker. For this, we need to set RetryInfo, or the pip
                         // will not be marked as cancelled (notice that the setting on PipResultStatus.Canceled
                         // in the ExecuteProcessAsync that wraps this method requires this).
-                        result.RetryInfo = RetryInfo.GetDefault(RetryReason.RemoteWorkerFailure);
+                        result.RetryInfo = RetryInfo.GetDefault(RetryReason.RemoteWorkerFailure, pip.DisableRetries, processWasNotStarted: false);
                     }
                 }
 

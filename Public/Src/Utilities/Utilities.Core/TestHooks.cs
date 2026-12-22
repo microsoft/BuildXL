@@ -15,6 +15,11 @@ namespace BuildXL.Utilities.Core
         public bool FailDeletingTempDirectory { get; set; }
 
         /// <summary>
+        /// Injects a failure during VM initialization, before the pip executable is submitted.
+        /// </summary>
+        public bool FailVmInitialization { get; set; }
+
+        /// <summary>
         /// Causes VmCommandProxy to simulate failures
         /// </summary>
         public SandboxedProcessExecutorTestHook SandboxedProcessExecutorTestHook { get; set; }

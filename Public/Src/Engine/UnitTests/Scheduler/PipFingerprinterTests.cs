@@ -1117,6 +1117,7 @@ namespace Test.BuildXL.Scheduler
             var preserveOutputAllowlist = source.Vary(p => p.PreserveOutputAllowlist);
             bool trustStaticallyDeclaredAccesses = source.Vary(p => p.TrustStaticallyDeclaredAccesses);
             bool preservePathSetCasing = source.Vary(p => p.PreservePathSetCasing);
+            bool disableRetries = source.Vary(p => p.DisableRetries);
             bool writingToStandardErrorFailsExecution = source.Vary(p => p.WritingToStandardErrorFailsExecution);
             bool disableFullReparsePointResolving = source.Vary(p => p.DisableFullReparsePointResolving);
             bool bypassFingerprintSalt = source.Vary(p => p.BypassFingerprintSalt);
@@ -1161,6 +1162,11 @@ namespace Test.BuildXL.Scheduler
             if (preservePathSetCasing)
             {
                 options |= Process.Options.PreservePathSetCasing;
+            }
+
+            if (disableRetries)
+            {
+                options |= Process.Options.DisableRetries;
             }
 
             if (writingToStandardErrorFailsExecution)

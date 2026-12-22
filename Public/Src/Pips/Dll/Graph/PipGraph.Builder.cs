@@ -1310,6 +1310,12 @@ namespace BuildXL.Pips.Graph
                 outputsByPath = new Dictionary<AbsolutePath, FileArtifact>(process.FileOutputs.Length);
                 var outputDirectorySet = new HashSet<AbsolutePath>();
 
+                if (process.DisableRetries && process.RetryExitCodes.Length != 0)
+                {
+                    LogEventWithPipProvenance(Logger.ScheduleFailAddPipInvalidRetryConfiguration, process);
+                    return false;
+                }
+
                 // Process dependencies.
                 foreach (FileArtifact dependency in process.Dependencies)
                 {

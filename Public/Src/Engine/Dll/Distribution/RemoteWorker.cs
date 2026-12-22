@@ -253,14 +253,14 @@ namespace BuildXL.Engine.Distribution
                     {
                         // We might have disconnected the worker. We should check the loop condition (buildRequests.IsCompleted) again.
                         populateBatchLists(batch);
-                        failRemotePips($"Exception occurred when sending the pip build request: {e}");
+                        failRemotePips($"Exception occurred when collecting the pip build request batch: {e}", requestWasNotSent: true);
                         continue;
                     }
 
                     if (!EverAvailable || m_isConnectionLost)
                     {
                         populateBatchLists(batch);
-                        failRemotePips($"No connection to the worker. Ever available: {EverAvailable}");
+                        failRemotePips($"No connection to the worker. Ever available: {EverAvailable}", requestWasNotSent: true);
                         continue;
                     }
 
@@ -330,7 +330,7 @@ namespace BuildXL.Engine.Distribution
 
                     if (!callResult.Succeeded)
                     {
-                        failRemotePips(callResult?.LastFailure?.DescribeIncludingInnerFailures() ?? "gRPC call failed");
+                        failRemotePips(callResult?.LastFailure?.DescribeIncludingInnerFailures() ?? "gRPC call failed", requestWasNotSent: false);
                     }
                     else
                     {
@@ -371,11 +371,11 @@ namespace BuildXL.Engine.Distribution
                 }
             }
 
-            void failRemotePips(string failureMessage)
+            void failRemotePips(string failureMessage, bool requestWasNotSent)
             {
                 foreach (var task in m_pipCompletionTaskList)
                 {
-                    FailRemotePip(task, failureMessage);
+                    FailRemotePip(task, failureMessage, requestWasNotSent);
                 }
 
                 // TODO: We could not send the hashes; so it is hard to determine what files and directories are added to AvailableHashes.
@@ -402,7 +402,7 @@ namespace BuildXL.Engine.Distribution
                     {
                         // This pip is not individually too large; it is only failing because it was batched together with
                         // an oversized pip. Reschedule it so it can be re-batched (without the oversized pip) and sent.
-                        FailRemotePip(task, "The build request batch exceeded the maximum message size and could not be sent to the worker.");
+                        FailRemotePip(task, "The build request batch exceeded the maximum message size and could not be sent to the worker.", requestWasNotSent: true);
                     }
                 }
 
@@ -970,13 +970,12 @@ namespace BuildXL.Engine.Distribution
 
             try
             {
-                var isAdded = m_buildRequests.TryAdd(ValueTuple.Create(pipCompletionTask, pipBuildRequest));
-                if (!isAdded)
+                if (m_buildRequests.TryAdd(ValueTuple.Create(pipCompletionTask, pipBuildRequest)))
                 {
-                    FailRemotePip(pipCompletionTask, $"The pip build request could not be added to the send list.");
+                    return;
                 }
             }
-            catch (Exception e)
+            catch (InvalidOperationException e)
             {
                 // We cannot send the pip build request as the connection has been lost with the worker. 
 
@@ -985,8 +984,11 @@ namespace BuildXL.Engine.Distribution
                 // and before we add those build requests to blocking collection(m_buildRequests), 
                 // we will try to add the build request to the blocking collection which is marked as completed 
                 // It will throw InvalidOperationException. 
-                FailRemotePip(pipCompletionTask, $"Connection was lost. Was the worker ever available: {EverAvailable}. The exception: {e}");
+                FailRemotePip(pipCompletionTask, $"Connection was lost. Was the worker ever available: {EverAvailable}. The exception: {e}", requestWasNotSent: true);
+                return;
             }
+
+            FailRemotePip(pipCompletionTask, "The pip build request could not be added to the send list.", requestWasNotSent: true);
         }
 
         /// <summary>
@@ -1131,7 +1133,7 @@ namespace BuildXL.Engine.Distribution
         /// <summary>
         /// Fail the pip due to connection issues.
         /// </summary>
-        private void FailRemotePip(PipCompletionTask pipCompletionTask, string errorMessage, [CallerMemberName] string callerName = null)
+        private void FailRemotePip(PipCompletionTask pipCompletionTask, string errorMessage, bool requestWasNotSent, [CallerMemberName] string callerName = null)
         {
             Contract.Requires(errorMessage != null);
 
@@ -1170,7 +1172,8 @@ namespace BuildXL.Engine.Distribution
                     step: pipCompletionTask.Step.AsString(),
                     callerName: callerName);
 
-                result = ExecutionResult.GetRetryableNotRunResult(operationContext, RetryInfo.GetDefault(RetryReason.RemoteWorkerFailure));
+                result = ExecutionResult.GetRetryableNotRunResult(
+                    operationContext, CreateRemoteRetryInfo(pipCompletionTask, RetryReason.RemoteWorkerFailure, requestWasNotSent));
 
                 pipCompletionTask.TrySet(result);
                 return;
@@ -1186,7 +1189,8 @@ namespace BuildXL.Engine.Distribution
                     callerName: callerName);
 
             // Return 'DistributionFailure' so it can be retried only on the orchestrator machine next time.
-            result = ExecutionResult.GetRetryableNotRunResult(operationContext, RetryInfo.GetDefault(RetryReason.DistributionFailure));
+            result = ExecutionResult.GetRetryableNotRunResult(
+                operationContext, CreateRemoteRetryInfo(pipCompletionTask, RetryReason.DistributionFailure, requestWasNotSent));
 
             pipCompletionTask.TrySet(result);
         }
@@ -1229,10 +1233,20 @@ namespace BuildXL.Engine.Distribution
                 pipCompletionTask.Step.AsString());
 
             // Return 'DistributionFailure' so the scheduler reschedules the pip to run on the orchestrator next time.
-            var result = ExecutionResult.GetRetryableNotRunResult(operationContext, RetryInfo.GetDefault(RetryReason.DistributionFailure));
+            var retryInfo = CreateRemoteRetryInfo(pipCompletionTask, RetryReason.DistributionFailure, requestWasNotSent: true);
+            var result = ExecutionResult.GetRetryableNotRunResult(operationContext, retryInfo);
             pipCompletionTask.TrySet(result);
 
             m_orchestratorService.Counters.IncrementCounter(DistributionCounter.PipsForcedToRunOnOrchestratorDueToBuildRequestSize);
+        }
+
+        private static RetryInfo CreateRemoteRetryInfo(PipCompletionTask task, RetryReason reason, bool requestWasNotSent)
+        {
+            // The scheduler sets Executed before dispatch. An unsent ExecuteProcess request proves this attempt
+            // never launched the root process, but an unsent PostProcess request does not.
+            return requestWasNotSent && task.Step == PipExecutionStep.ExecuteProcess
+                ? task.RunnablePip.CreateRetryInfoOverrideExecuted(reason, processWasNotStarted: true)
+                : task.RunnablePip.CreateRetryInfo(reason);
         }
 
         public async Task<ExecutionResult> AwaitRemoteResult(OperationContext operationContext, RunnablePip runnable)
@@ -1287,7 +1301,7 @@ namespace BuildXL.Engine.Distribution
                 OnConnectionFailureAsync(null, new ConnectionFailureEventArgs(ConnectionFailureType.RemotePipTimeout, $"Pip {runnable.Pip.FormattedSemiStableHash} timed out remotely on step {pipCompletionTask.Step.AsString()}."));
 
                 // We consider the pip not run so we can retry it elsewhere
-                return ExecutionResult.GetRetryableNotRunResult(m_appLoggingContext, RetryInfo.GetDefault(RetryReason.RemoteWorkerFailure));
+                return ExecutionResult.GetRetryableNotRunResult(m_appLoggingContext, runnable.CreateRetryInfo(RetryReason.RemoteWorkerFailure));
             }
 
             // TODO: Make worker reported time nested under AwaitRemoteResult operation
@@ -1305,7 +1319,7 @@ namespace BuildXL.Engine.Distribution
                 if (!m_appLoggingContext.ErrorWasLogged)
                 {
                     // If error still was not logged (worker may have crashed or lost connectivity), retry the pip.
-                    return ExecutionResult.GetRetryableNotRunResult(m_appLoggingContext, RetryInfo.GetDefault(RetryReason.RemoteWorkerFailure));
+                    return ExecutionResult.GetRetryableNotRunResult(m_appLoggingContext, runnable.CreateRetryInfo(RetryReason.RemoteWorkerFailure));
                 }
             }
 
@@ -1626,7 +1640,7 @@ namespace BuildXL.Engine.Distribution
                 // Here, we fail the pips which we sent the build request to the worker but did not hear back and receive the result.
                 foreach (PipCompletionTask pipCompletionTask in pipCompletionTasks)
                 {
-                    FailRemotePip(pipCompletionTask, "No result was received because connection was lost");
+                    FailRemotePip(pipCompletionTask, "No result was received because connection was lost", requestWasNotSent: false);
                 }
             }
         }

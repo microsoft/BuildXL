@@ -569,6 +569,12 @@ namespace BuildXL.Scheduler
         /// <param name="result">The new status to be set in the new sealed result.</param>
         /// <returns>A new sealed result with replaced status field.</returns>
         public ExecutionResult CloneSealedWithResult(PipResultStatus result)
+            => CloneSealedWithResult(result, RetryInfo);
+
+        /// <summary>
+        /// Clones a sealed result with a different status and retry policy.
+        /// </summary>
+        public ExecutionResult CloneSealedWithResult(PipResultStatus result, RetryInfo retryInfo)
         {
             EnsureSealed();
             return CreateSealed(
@@ -593,7 +599,7 @@ namespace BuildXL.Scheduler
                 ExitCode,
                 CreatedDirectories,
                 CacheMissType,
-                RetryInfo,
+                retryInfo,
                 StandardOutput,
                 StandardError);
         }

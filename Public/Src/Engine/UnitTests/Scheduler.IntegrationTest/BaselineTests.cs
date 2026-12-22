@@ -2416,15 +2416,34 @@ namespace IntegrationTest.BuildXL.Scheduler
 
 
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public virtual void RetryPipOnHighMemoryUsage(bool allowLowMemoryRetry)
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        public virtual void RetryPipOnHighMemoryUsage(bool allowLowMemoryRetry, bool disableRetries)
         {
             Configuration.Schedule.MaximumRamUtilizationPercentage = 95;
             Configuration.Schedule.ManageMemoryMode = ManageMemoryMode.CancellationRam;
             Configuration.Schedule.MaxRetriesDueToLowMemory = allowLowMemoryRetry ? 100 : 0;
 
-            var waitFile = ScheduleWaitingForFilePips(numberOfPips: 2);
+            var waitFile = CreateOutputFileArtifact(prefix: "wait");
+            for (int i = 0; i < 2; i++)
+            {
+                using var builder = CreatePipBuilder(new[]
+                {
+                    Operation.WaitUntilFileExists(waitFile, doNotInfer: true),
+                    Operation.WriteFile(CreateOutputFileArtifact()),
+                });
+                builder.AddUntrackedFile(waitFile);
+                AddDefaultOsUntrackedScopes(builder);
+                Assert.True(builder.TryFinish(PipConstructionHelper, out var process, out _));
+                if (disableRetries)
+                {
+                    // Set only DisableRetries so Process must also set Uncancellable.
+                    process = process.Override(options: process.ProcessOptions | Process.Options.DisableRetries);
+                }
+
+                Assert.True(PipGraphBuilder.AddProcess(process));
+            }
 
             var highPressureCycles = 5;
             var released = false;
@@ -2466,7 +2485,12 @@ namespace IntegrationTest.BuildXL.Scheduler
 
             var schedulerResult = RunScheduler(testHooks: testHook, updateStatusTimerEnabled: true);
 
-            if (allowLowMemoryRetry)
+            if (disableRetries)
+            {
+                schedulerResult.AssertSuccess();
+                AssertErrorEventLogged(LogEventId.PipFailedDueToRetryDisabled, count: 0);
+            }
+            else if (allowLowMemoryRetry)
             {
                 schedulerResult.AssertSuccess();
                 AssertVerboseEventLogged(LogEventId.PipRetryDueToLowMemory, count: 1);
@@ -2478,8 +2502,8 @@ namespace IntegrationTest.BuildXL.Scheduler
             }
 
             AssertVerboseEventLogged(LogEventId.StoppingProcessExecutionDueToMemory);
-            AssertVerboseEventLogged(LogEventId.CancellingProcessPipExecutionDueToResourceExhaustion);
-            AssertVerboseEventLogged(LogEventId.StartCancellingProcessPipExecutionDueToResourceExhaustion);
+            AssertVerboseEventLogged(LogEventId.CancellingProcessPipExecutionDueToResourceExhaustion, count: disableRetries ? 0 : 1);
+            AssertVerboseEventLogged(LogEventId.StartCancellingProcessPipExecutionDueToResourceExhaustion, count: disableRetries ? 0 : 1);
         }
 
         [FactIfSupported(requiresWindowsBasedOperatingSystem: true)] // suspend/resume is not available on macOS

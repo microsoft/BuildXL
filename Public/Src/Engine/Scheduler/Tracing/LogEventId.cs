@@ -574,5 +574,6 @@ namespace BuildXL.Scheduler.Tracing
         CpuThrottlingStarted = 14623,
         ProcessExecutionMeasurementAnomaly = 14624,
         CpuThrottlingStopped = 14625,
+        PipFailedDueToRetryDisabled = 14627,
     }
 }

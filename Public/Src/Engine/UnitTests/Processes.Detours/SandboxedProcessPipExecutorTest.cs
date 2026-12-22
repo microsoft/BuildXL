@@ -2032,8 +2032,10 @@ namespace Test.BuildXL.Processes.Detours
             XAssert.AreEqual(failedBefore, Counters.GetCounterValue(SandboxedProcessCounters.PipExecutionsFailedWithUninitializedChildExitCodes));
         }
 
-        [Fact]
-        public async Task PipRetry()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task PipRetry(bool disableRetries)
         {
             var context = BuildXLContext.CreateInstanceForTesting();
 
@@ -2084,7 +2086,8 @@ namespace Test.BuildXL.Processes.Detours
                     provenance: PipProvenance.CreateDummy(context),
                     toolDescription: StringId.Invalid,
                     additionalTempDirectories: ReadOnlyArray<AbsolutePath>.Empty,
-                    testRetries: true);
+                    testRetries: true,
+                    options: disableRetries ? Process.Options.DisableRetries : Process.Options.None);
 
                 SandboxedProcessPipExecutionResult result = await RunProcess(
                     context,

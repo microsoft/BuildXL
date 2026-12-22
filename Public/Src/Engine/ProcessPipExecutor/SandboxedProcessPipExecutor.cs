@@ -796,7 +796,7 @@ namespace BuildXL.ProcessPipExecutor
                     s_testRetryOccurred = true;
                     return SandboxedProcessPipExecutionResult.FailureButRetryAble(
                         SandboxedProcessPipExecutionStatus.ExecutionFailed,
-                        RetryInfo.GetDefault(RetryReason.ProcessStartFailure));
+                        RetryInfo.GetDefault(RetryReason.ProcessStartFailure, m_pip.DisableRetries, processWasNotStarted: true));
                 }
             }
 
@@ -819,9 +819,10 @@ namespace BuildXL.ProcessPipExecutor
                 var environmentVariables = possibleEnvironmentVariables.Result;
                 if (!PrepareTempDirectory(ref environmentVariables))
                 {
+                    // Temp directory cleanup happens before launch, so the process was certainly never started.
                     return SandboxedProcessPipExecutionResult.FailureButRetryAble(
                         SandboxedProcessPipExecutionStatus.PreparationFailed,
-                        RetryInfo.GetDefault(RetryReason.TempDirectoryCleanupFailure));
+                        RetryInfo.GetDefault(RetryReason.TempDirectoryCleanupFailure, m_pip.DisableRetries, processWasNotStarted: true));
                 }
 
                 if (!await PrepareResponseFileAsync())
@@ -1097,7 +1098,7 @@ namespace BuildXL.ProcessPipExecutor
                     // See bug 1800258 for more context.
                     return SandboxedProcessPipExecutionResult.FailureButRetryAble(
                         SandboxedProcessPipExecutionStatus.ExecutionFailed,
-                        RetryInfo.GetDefault(RetryReason.ProcessStartFailure),
+                        RetryInfo.GetDefault(RetryReason.ProcessStartFailure, m_pip.DisableRetries, processWasNotStarted: false),
                         maxDetoursHeapSize: maxDetoursHeapSize);
                 }
             }
@@ -1127,6 +1128,7 @@ namespace BuildXL.ProcessPipExecutor
             info.RedirectedTempFolders = m_tempFolderRedirectionForVm.Select(kvp => (kvp.Key.ToString(m_pathTable), kvp.Value.ToString(m_pathTable))).ToArray();
 
             ISandboxedProcess process = null;
+            bool launchAttempted = false;
 
             try
             {
@@ -1157,6 +1159,7 @@ namespace BuildXL.ProcessPipExecutor
 
                     RemoteData remoteData = await m_remoteSbDataBuilder.BuildAsync();
 
+                    launchAttempted = true;
                     process = await ExternalSandboxedProcess.StartAsync(
                         info,
                         spi => new RemoteSandboxedProcess(
@@ -1171,6 +1174,7 @@ namespace BuildXL.ProcessPipExecutor
                 {
                     Logger.Log.PipProcessStartExternalTool(m_loggingContext, m_pip.SemiStableHash, m_pipDescription, externalSandboxedProcessExecutor.ExecutablePath);
 
+                    launchAttempted = true;
                     process = await ExternalSandboxedProcess.StartAsync(
                         info,
                         spi => new ExternalToolSandboxedProcess(spi, externalSandboxedProcessExecutor, externalSandboxedProcessDirectory));
@@ -1179,13 +1183,19 @@ namespace BuildXL.ProcessPipExecutor
                 {
                     Contract.Assert(ShouldSandboxedProcessExecuteInVm);
 
-                    // Initialize VM once.
+                    // VM initialization does not submit the pip executable.
+                    if (m_context?.TestHooks?.FailVmInitialization == true)
+                    {
+                        throw new BuildXLException("TestHook: FailVmInitialization");
+                    }
+
                     await m_vmInitializer.LazyInitVmAsync.Value;
 
                     PopulateExternalVMSandboxedProcessData(info);
 
                     Logger.Log.PipProcessStartExternalVm(m_loggingContext, m_pip.SemiStableHash, m_pipDescription);
 
+                    launchAttempted = true;
                     process = await ExternalSandboxedProcess.StartAsync(
                         info,
                         spi => new ExternalVmSandboxedProcess(
@@ -1210,12 +1220,12 @@ namespace BuildXL.ProcessPipExecutor
                     // Failed to initialize remoting process manager --> fallback to local execution.
                     return SandboxedProcessPipExecutionResult.FailureButRetryAble(
                         SandboxedProcessPipExecutionStatus.ExecutionFailed,
-                        RetryInfo.GetDefault(RetryReason.RemoteFallback));
+                        RetryInfo.GetDefault(RetryReason.RemoteFallback, m_pip.DisableRetries, processWasNotStarted: true));
                 }
 
                 return SandboxedProcessPipExecutionResult.FailureButRetryAble(
                     SandboxedProcessPipExecutionStatus.ExecutionFailed,
-                    RetryInfo.GetDefault(RetryReason.ProcessStartFailure));
+                    RetryInfo.GetDefault(RetryReason.ProcessStartFailure, m_pip.DisableRetries, processWasNotStarted: !launchAttempted));
             }
 
             return await GetAndProcessResultAsync(process, sandboxPrepTime, fileAccessReportingContext, explicitlyReportedFileAccessProcessor, cancellationToken);
@@ -1322,7 +1332,7 @@ namespace BuildXL.ProcessPipExecutor
                     {
                         return SandboxedProcessPipExecutionResult.FailureButRetryAble(
                             SandboxedProcessPipExecutionStatus.ExecutionFailed,
-                            RetryInfo.GetDefault(RetryReason.RemoteFallback),
+                            RetryInfo.GetDefault(RetryReason.RemoteFallback, m_pip.DisableRetries, processWasNotStarted: false),
                             primaryProcessTimes: result.PrimaryProcessTimes);
                     }
 
@@ -1354,7 +1364,7 @@ namespace BuildXL.ProcessPipExecutor
                         {
                             return SandboxedProcessPipExecutionResult.FailureButRetryAble(
                                 SandboxedProcessPipExecutionStatus.ExecutionFailed,
-                                RetryInfo.GetDefault(RetryReason.VmExecutionError),
+                                RetryInfo.GetDefault(RetryReason.VmExecutionError, m_pip.DisableRetries, processWasNotStarted: false),
                                 primaryProcessTimes: result.PrimaryProcessTimes);
                         }
                     }
@@ -1627,7 +1637,7 @@ namespace BuildXL.ProcessPipExecutor
                                         lastMessageCount,
                                         lastConfirmedMessageCount);
 
-                                    return SandboxedProcessPipExecutionResult.MismatchedMessageCountFailure(pipExecutionExecutionResult);
+                                    return SandboxedProcessPipExecutionResult.MismatchedMessageCountFailure(pipExecutionExecutionResult, m_pip.DisableRetries);
                                 }
 
                                 Logger.Log.LogMismatchedDetoursCount(
@@ -1650,7 +1660,7 @@ namespace BuildXL.ProcessPipExecutor
                         {
                             // Encountered a retriable error on the sandbox. If retries are available, then this pip will be retried.
                             // Error message already logged on the SandboxedProcessUnix level.
-                            return SandboxedProcessPipExecutionResult.SandboxInternalErrorFailure(pipExecutionExecutionResult);
+                            return SandboxedProcessPipExecutionResult.SandboxInternalErrorFailure(pipExecutionExecutionResult, m_pip.DisableRetries);
                         }
                     }
                     else if (OperatingSystemHelper.IsWindowsOS)
@@ -1659,7 +1669,7 @@ namespace BuildXL.ProcessPipExecutor
                         // mark the pip for retry. The failure details have already been logged by ProcessTreeContext.ReportFailedInjection.
                         if (processResult.HasDetoursInjectionFailures)
                         {
-                            return SandboxedProcessPipExecutionResult.SandboxInternalErrorFailure(pipExecutionExecutionResult);
+                            return SandboxedProcessPipExecutionResult.SandboxInternalErrorFailure(pipExecutionExecutionResult, m_pip.DisableRetries);
                         }
                     }
 
@@ -1981,7 +1991,8 @@ namespace BuildXL.ProcessPipExecutor
                                     pipProperties,
                                     sharedDynamicDirectoryWriteAccesses,
                                     unexpectedFileAccesses: fileAccessReportingContext,
-                                    fileAccessesBeforeFirstUndeclaredReWrite: fileAccessesBeforeFirstUndeclaredReWrite);
+                                    fileAccessesBeforeFirstUndeclaredReWrite: fileAccessesBeforeFirstUndeclaredReWrite,
+                                    retryInfo: RetryInfo.GetDefault(RetryReason.UserSpecifiedExitCode, m_pip.DisableRetries, processWasNotStarted: false));
                             }
 
                             Contract.Assert(loggingContext.ErrorWasLogged, "Error should be logged upon TrySaveAndLogStandardOutput/Error failure.");
@@ -2235,7 +2246,7 @@ namespace BuildXL.ProcessPipExecutor
                     azWatsonDeadProcess.Path,
                     azWatsonDeadProcess.ProcessId);
 
-                retryInfo = RetryInfo.GetDefault(RetryReason.AzureWatsonExitCode);
+                retryInfo = RetryInfo.GetDefault(RetryReason.AzureWatsonExitCode, m_pip.DisableRetries, processWasNotStarted: false);
             }
             else if (MonitorFileAccesses
                 && status == SandboxedProcessPipExecutionStatus.Succeeded
@@ -2258,7 +2269,7 @@ namespace BuildXL.ProcessPipExecutor
                           "'" + expandedOutputPath + "'. " + (isFile ? "Found path is a file" : "Found path is a directory"));
 
                         status = SandboxedProcessPipExecutionStatus.FileAccessMonitoringFailed;
-                        retryInfo = RetryInfo.GetDefault(RetryReason.OutputWithNoFileAccessFailed);
+                        retryInfo = RetryInfo.GetDefault(RetryReason.OutputWithNoFileAccessFailed, m_pip.DisableRetries, processWasNotStarted: false);
                     }
                 }
             }

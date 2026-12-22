@@ -97,8 +97,10 @@ namespace ExternalToolTest.BuildXL.Scheduler
             XAssert.AreEqual(0, result.PipExecutorCounters.GetCounterValue(global::BuildXL.Scheduler.PipExecutorCounter.TotalRemoteFallbackRetries));
         }
 
-        [Fact]
-        public void RemoteFallbackProcessRetryToRunLocally()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RemoteFallbackProcessRetryToRunLocally(bool disableRetries)
         {
             RemoteProcessManagerFactory.PreSetRemoteProcessManager(new TestRemoteProcessManager(shouldRunLocally: true));
 
@@ -106,13 +108,27 @@ namespace ExternalToolTest.BuildXL.Scheduler
             Configuration.Schedule.RemotingThresholdMultiplier = 0.0;
 
             ProcessBuilder builder = CreatePipBuilder(new[] { Operation.ReadFile(CreateSourceFile()), Operation.WriteFile(CreateOutputFileArtifact()) });
+            if (disableRetries)
+            {
+                builder.Options |= global::BuildXL.Pips.Operations.Process.Options.DisableRetries;
+            }
             ProcessWithOutputs process = SchedulePipBuilder(builder);
 
-            ScheduleRunResult result = RunScheduler().AssertSuccess();
-            AssertWarningEventLogged(global::BuildXL.Scheduler.Tracing.LogEventId.PipRetryDueToRetryableFailures, count: 1);
+            ScheduleRunResult result = RunScheduler();
+            if (disableRetries)
+            {
+                result.AssertFailure();
+                AssertErrorEventLogged(global::BuildXL.Scheduler.Tracing.LogEventId.PipFailedDueToRetryDisabled, count: 1);
+            }
+            else
+            {
+                result.AssertSuccess();
+                AssertWarningEventLogged(global::BuildXL.Scheduler.Tracing.LogEventId.PipRetryDueToRetryableFailures, count: 1);
+            }
+
             XAssert.AreEqual(1, result.PipExecutorCounters.GetCounterValue(global::BuildXL.Scheduler.PipExecutorCounter.TotalRunRemoteProcesses));
-            XAssert.AreEqual(1, result.PipExecutorCounters.GetCounterValue(global::BuildXL.Scheduler.PipExecutorCounter.TotalRunLocallyProcessesOnRemotingWorker));
-            XAssert.AreEqual(1, result.PipExecutorCounters.GetCounterValue(global::BuildXL.Scheduler.PipExecutorCounter.TotalRemoteFallbackRetries));
+            XAssert.AreEqual(disableRetries ? 0 : 1, result.PipExecutorCounters.GetCounterValue(global::BuildXL.Scheduler.PipExecutorCounter.TotalRunLocallyProcessesOnRemotingWorker));
+            XAssert.AreEqual(disableRetries ? 0 : 1, result.PipExecutorCounters.GetCounterValue(global::BuildXL.Scheduler.PipExecutorCounter.TotalRemoteFallbackRetries));
         }
     }
 }

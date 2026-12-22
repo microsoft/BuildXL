@@ -86,6 +86,27 @@ namespace ExternalToolTest.BuildXL.Scheduler
             AssertErrorEventLogged(LogEventId.ExcessivePipRetriesDueToRetryableFailures);
         }
 
+        [Fact]
+        public void VmInitializationCanRetryBeforeStartingANoRetryProcess()
+        {
+            Configuration.Schedule.MaxRetriesDueToRetryableFailures = 1;
+            Context.TestHooks = new TestHooks { FailVmInitialization = true };
+            ResetPipGraphBuilder();
+
+            var output = CreateOutputFileArtifact();
+            using var builder = CreatePipBuilder(new[] { Operation.WriteFile(output) });
+            builder.Options |= Process.Options.RequiresAdmin | Process.Options.DisableRetries;
+            SchedulePipBuilder(builder);
+
+            RunScheduler().AssertFailure();
+
+            Assert.False(File.Exists(ArtifactToString(output)));
+            AssertWarningEventLogged(ProcessLogId.PipProcessStartFailed, count: 2);
+            AssertWarningEventLogged(LogEventId.PipRetryDueToRetryableFailures, count: 1);
+            AssertErrorEventLogged(LogEventId.ExcessivePipRetriesDueToRetryableFailures, count: 1);
+            AssertErrorEventLogged(LogEventId.PipFailedDueToRetryDisabled, count: 0);
+        }
+
         /// <summary>
         /// Ensure that logging matches up and no crashes happen when a pip is retried due to Pip failure inside the Vm.
         /// </summary>

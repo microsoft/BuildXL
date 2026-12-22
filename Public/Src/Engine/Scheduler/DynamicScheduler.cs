@@ -5432,6 +5432,12 @@ namespace BuildXL.Scheduler
                         // The pip was canceled due to retryable failure
                         if (executionResult.Result == PipResultStatus.Canceled && !IsTerminating)
                         {
+                            // RetryInfo applies DisableRetries when it is created, still allowing a retry if the root process is known not to have started.
+                            if (executionResult.RetryInfo?.RetryMode == RetryMode.None)
+                            {
+                                return processRunnable.SetPipResult(executionResult);
+                            }
+
                             Contract.Assert(executionResult.RetryInfo != null, $"Retry Information is required for all retry cases. IsTerminating: {m_scheduleTerminating}");
                             RetryReason retryReason = executionResult.RetryInfo.RetryReason;
 

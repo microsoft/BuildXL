@@ -22,19 +22,30 @@ namespace BuildXL.ProcessPipExecutor
         public RetryMode RetryMode { get; }
 
         /// <summary>
+        /// True only when the failure is known to have occurred before the root process could run.
+        /// </summary>
+        public bool ProcessWasNotStarted { get; }
+
+        /// <summary>
         /// Constructor.
         /// </summary>
-        private RetryInfo(RetryReason retryReason, RetryMode retryMode)
+        private RetryInfo(RetryReason retryReason, RetryMode retryMode, bool processWasNotStarted)
         {
             RetryReason = retryReason;
             RetryMode = retryMode;
+            ProcessWasNotStarted = processWasNotStarted;
         }
 
-        private static RetryInfo RetryInline(RetryReason retryReason) => new (retryReason, RetryMode.Inline);
+        private static RetryInfo RetryInline(RetryReason retryReason, bool processWasNotStarted) => new (retryReason, RetryMode.Inline, processWasNotStarted);
 
-        private static RetryInfo RetryByReschedule(RetryReason retryReason) => new (retryReason, RetryMode.Reschedule);
+        private static RetryInfo RetryByReschedule(RetryReason retryReason, bool processWasNotStarted) => new (retryReason, RetryMode.Reschedule, processWasNotStarted);
 
-        private static RetryInfo RetryInlineFirstThenByReschedule(RetryReason retryReason) => new (retryReason, RetryMode.Both);
+        private static RetryInfo RetryInlineFirstThenByReschedule(RetryReason retryReason, bool processWasNotStarted) => new (retryReason, RetryMode.Both, processWasNotStarted);
+
+        /// <summary>
+        /// Preserves the failure reason while disabling re-execution unless the root process provably never ran.
+        /// </summary>
+        public RetryInfo WithDisabledRetries() => ProcessWasNotStarted ? this : new (RetryReason, RetryMode.None, processWasNotStarted: false);
 
         /// <summary>
         /// Checks if a process can be retried inline.
@@ -53,6 +64,7 @@ namespace BuildXL.ProcessPipExecutor
         {
             writer.Write((int)RetryReason);
             writer.Write((int)RetryMode);
+            writer.Write(ProcessWasNotStarted);
         }
 
         /// <summary>
@@ -62,14 +74,15 @@ namespace BuildXL.ProcessPipExecutor
         {
             var retryReason = (RetryReason)reader.ReadInt32();
             var retryLocation = (RetryMode)reader.ReadInt32();
+            bool processWasNotStarted = reader.ReadBoolean();
 
-            return new RetryInfo(retryReason, retryLocation);
+            return new RetryInfo(retryReason, retryLocation, processWasNotStarted);
         }
 
         /// <summary>
         /// Gets the default retry information (e.g., retry location) for a given <see cref="RetryReason"/>.
         /// </summary>
-        public static RetryInfo GetDefault(RetryReason reason)
+        private static RetryInfo GetDefault(RetryReason reason, bool processWasNotStarted)
         {
             switch (reason)
             {
@@ -78,24 +91,36 @@ namespace BuildXL.ProcessPipExecutor
                 case RetryReason.TempDirectoryCleanupFailure:
                 case RetryReason.RemoteWorkerFailure:
                 case RetryReason.DistributionFailure:
-                    return RetryByReschedule(reason);
+                    return RetryByReschedule(reason, processWasNotStarted);
 
                 case RetryReason.OutputWithNoFileAccessFailed:
                 case RetryReason.MismatchedMessageCount:
                 case RetryReason.SandboxInternalError:
                 case RetryReason.AzureWatsonExitCode:
                 case RetryReason.UserSpecifiedExitCode:
-                    return RetryInline(reason);
+                    return RetryInline(reason, processWasNotStarted);
 
                 case RetryReason.VmExecutionError:
-                    return RetryInlineFirstThenByReschedule(reason);
+                    return RetryInlineFirstThenByReschedule(reason, processWasNotStarted);
 
                 case RetryReason.RemoteFallback:
-                    return RetryByReschedule(reason);
+                    return RetryByReschedule(reason, processWasNotStarted);
 
                 default:
                     throw Contract.AssertFailure("Default not defined for RetryReason: " + reason.ToString());
             }
+        }
+
+        /// <summary>
+        /// Creates retry information with the pip's retry policy applied.
+        /// </summary>
+        /// <param name="reason">The reason for the retry.</param>
+        /// <param name="disableRetries">Whether the pip disables retries after launch.</param>
+        /// <param name="processWasNotStarted">Whether the failure site proves the root process did not start.</param>
+        public static RetryInfo GetDefault(RetryReason reason, bool disableRetries, bool processWasNotStarted)
+        {
+            var retryInfo = GetDefault(reason, processWasNotStarted);
+            return disableRetries ? retryInfo.WithDisabledRetries() : retryInfo;
         }
     }
 
@@ -145,6 +170,11 @@ namespace BuildXL.ProcessPipExecutor
         /// when failure persists, retry the process on a different worker.
         /// </remarks>
         Both = 2,
+
+        /// <summary>
+        /// Preserves a retryable failure's reason without allowing another execution attempt.
+        /// </summary>
+        None = 3,
     }
 
     /// <summary>

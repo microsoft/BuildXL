@@ -100,5 +100,6 @@ namespace BuildXL.Pips.Tracing
         CredentialsDetectedInEnvVar = 14420,
         CredScanFailedToComplete = 14421,
         PipFilterEvaluationMode = 14422,
+        ScheduleFailAddPipInvalidRetryConfiguration = 14424,
     }
 }

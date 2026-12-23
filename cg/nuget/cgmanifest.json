@@ -996,7 +996,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "Microsoft.ComponentDetection.Contracts",
-          "Version": "9.1.0"
+          "Version": "9.1.2"
         }
       }
     },
@@ -1941,7 +1941,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "Microsoft.VisualStudio.Services.Governance.ComponentDetection",
-          "Version": "2026.11.19.1615"
+          "Version": "2026.12.16.6"
         }
       }
     },
@@ -2274,7 +2274,7 @@
         "Type": "NuGet",
         "NuGet": {
           "Name": "Python",
-          "Version": "3.15.2"
+          "Version": "3.15.3"
         }
       }
     },

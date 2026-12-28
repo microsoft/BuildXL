@@ -10,6 +10,16 @@ This page is a curated list of the release notes for releases after 0.20170619.4
 - [Runtime] Remove .NET 8 and .NET 9 BuildXL build targets, move in-box daemons to .NET 11, and update .NET and ASP.NET Core to 10.0.16 and 11.0.1.
 - Various bug fixes and improvements.
 
+# 0.1.0-20261208.5 (Release [32951644](https://dev.azure.com/mseng/Domino/_build/results?buildId=32951644&view=results))
+- [MSBuild] Let MSBuild projects exchange outputs with other resolvers: expose outputs through named `exports` (or the built-in `all` export) and consume files or directories from other resolvers through `additionalDependencies`.
+- [Telemetry] Add structured metadata to pip performance telemetry, with opt-in `/pipPerformanceDimensions:<keys>` and outcome-stratified completion sampling through `logging.pipTelemetrySamplePercentages` (off by default).
+- [Performance] Reduce bxl.exe CPU overhead when building and serializing file access manifests, and stop telemetry snapshots from retaining completed pips.
+- [Distribution] Fix a worker crash during shutdown after the orchestrator terminates.
+- [Cache] Delete corrupt blobs during content recovery on the ephemeral cache.
+- [DScript] Fix a race in parallel contextual type inference that could intermittently type callback parameters as `any`.
+- Upgrade Microsoft.IdentityModel packages to 8.25.0.
+- Various bug fixes and improvements.
+
 # 0.1.0-20261202.7 (Release [32865451](https://dev.azure.com/mseng/Domino/_build/results?buildId=32865451&view=results))
 - [Scheduler] Fix dynamic RAM semaphore growth when a VM gains memory during a build.
 - [Distribution] Limit build-request batches to a soft 4 MiB target by default; configure with `/grpcBuildRequestSizeMB:N` (0 disables the size limit).

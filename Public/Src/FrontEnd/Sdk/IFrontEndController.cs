@@ -44,6 +44,8 @@ namespace BuildXL.FrontEnd.Sdk
         /// <remarks>
         /// The graph passed in 'can' be null. In that case the graph doesn't need to be populated, but the specs are still expected to be evaluated and checked for errors.
         /// the cache is ridiculously a function because we only want to block on the cache being initialized if we need it since it is slow sometimes.
+        /// Callers invoke <see cref="FrontEndEngineAbstraction.FinishTrackingBuildParameters"/> after successful
+        /// graph construction and all graph producers have finished. Disposal cleans up unfinished scanning on failure.
         /// </remarks>
         bool PopulateGraph(
             [NotNull]Task<Possible<EngineCache>> cache,

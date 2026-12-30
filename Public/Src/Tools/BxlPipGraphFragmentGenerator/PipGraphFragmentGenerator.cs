@@ -126,6 +126,8 @@ namespace BuildXL.PipGraphFragmentGenerator
                         return false;
                     }
 
+                    frontEndEngineAbstraction.FinishTrackingBuildParameters();
+
                     if (!SerializeFragmentIfRequested(pipGraphFragmentGeneratorConfig, frontEndContext, pipGraphBuilder))
                     {
                         // Error should have been reported already

@@ -80,6 +80,7 @@ namespace BuildXL.Engine
         public const string SpecCacheFileName = "SpecCache";
 
         private bool m_finishedBuildParameterTracking;
+        private bool m_completedCredentialScan;
 
         /// <summary>
         /// Used for materializing files from the cache with tracking
@@ -666,18 +667,17 @@ namespace BuildXL.Engine
         public override void FinishTrackingBuildParameters()
         {
             m_finishedBuildParameterTracking = true;
+            CompleteCredentialScanner();
             Logger.Log.MountsImpactingBuild(m_loggingContext, EffectiveMounts.Create(this));
+            Logger.Log.EnvironmentVariablesImpactingBuild(m_loggingContext, ComputeEnvVarsForLogging());
         }
 
-        internal void CompleteCredentialScan()
+        private void CompleteCredentialScanner()
         {
-            m_frontEndController.CompleteCredentialScanner();
-            // The engine also completes scanning on construction failure or exceptions before evaluation
-            // reaches FinishTrackingBuildParameters (for example, workspace analysis failure).
-            // Do not log a partial set of tracked build parameters in those cases.
-            if (m_finishedBuildParameterTracking)
+            if (!m_completedCredentialScan)
             {
-                Logger.Log.EnvironmentVariablesImpactingBuild(m_loggingContext, ComputeEnvVarsForLogging());
+                m_frontEndController.CompleteCredentialScanner();
+                m_completedCredentialScan = true;
             }
         }
 
@@ -906,6 +906,11 @@ namespace BuildXL.Engine
         [SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed", MessageId = nameof(m_specCache), Justification = "ReleaseSpecCacheMemory disposes the spec cache")]
         public void Dispose()
         {
+            if (m_frontEndController != null)
+            {
+                CompleteCredentialScanner();
+            }
+
             m_frontEndController = null;
             ReleaseSpecCacheMemory();
         }

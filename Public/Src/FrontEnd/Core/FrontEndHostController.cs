@@ -488,7 +488,6 @@ namespace BuildXL.FrontEnd.Core
 
                     bool evaluateSucceeded = DoPhaseEvaluate(evaluationFilter, qualifiersToEvaluate);
                     NotifyResolversEvaluationIsFinished();
-                    Engine.FinishTrackingBuildParameters();
 
                     return evaluateSucceeded;
                 }))

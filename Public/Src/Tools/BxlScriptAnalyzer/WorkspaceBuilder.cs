@@ -285,6 +285,8 @@ namespace BuildXL.FrontEnd.Script.Analyzer
                         return false;
                     }
 
+                    frontEndEngineAbstraction.FinishTrackingBuildParameters();
+
                     pipGraph = pipGraphBuilder;
                 }
             }

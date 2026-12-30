@@ -144,8 +144,13 @@ namespace BuildXL.FrontEnd.Sdk
         public abstract void RestrictBuildParameters(IEnumerable<string> buildParameterNames);
 
         /// <summary>
-        /// Finishes tracking build parameters at the end of evaluation phase and logs the environment variables impacting the build
+        /// Finishes tracking build parameters after successful graph construction, completes credential
+        /// scanning, and logs the mounts and environment variables impacting the build.
         /// </summary>
+        /// <remarks>
+        /// Callers must wait for all graph producers, including dynamic creators, to finish.
+        /// Disposable implementations clean up unfinished scanning on failure without parameter logging.
+        /// </remarks>
         public abstract void FinishTrackingBuildParameters();
         
         /// <summary>

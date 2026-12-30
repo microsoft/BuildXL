@@ -3235,6 +3235,11 @@ namespace BuildXL.Engine
                                 m_pipSpecificPropertiesConfig,
                                 onPipGraphBuilderCreated,
                                 out newlyEvaluatedGraph);
+
+                            if (graphConstructionSucceeded)
+                            {
+                                frontEndEngineAbstraction.FinishTrackingBuildParameters();
+                            }
                         }
                         finally
                         {
@@ -3244,7 +3249,6 @@ namespace BuildXL.Engine
                                 dynamicEngineSchedule?.Dispose();
                             }
 
-                            frontEndEngineAbstraction.CompleteCredentialScan();
                             LogFrontEndStats(loggingContext);
                         }
 

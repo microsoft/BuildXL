@@ -214,6 +214,8 @@ export function test(args: TestArguments): TestResult {{
                                 HandleDiagnostics();
                                 return false;
                             }
+
+                            engineAbstraction.FinishTrackingBuildParameters();
                         }
                         catch (AggregateException e)
                         {

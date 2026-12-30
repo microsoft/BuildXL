@@ -105,6 +105,11 @@ namespace Engine {
             importFrom("BuildXL.FrontEnd").Script.dll,
             importFrom("BuildXL.FrontEnd").Sdk.dll,
             importFrom("BuildXL.FrontEndUnitTests").Core.dll,
+            importFrom("BuildXL.Tools").BxlPipGraphFragmentGenerator.exe,
+        ],
+        runtimeContentToSkip: [
+            // The test workspace declares its own SDKs; the tool reference must not add an in-box module.
+            importFrom("BuildXL.Tools").NugetDownloader.specDeployment,
         ],
         runtimeContent: [
             ...libsUsedForTesting,

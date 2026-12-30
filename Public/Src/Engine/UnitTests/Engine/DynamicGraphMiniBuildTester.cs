@@ -29,6 +29,252 @@ namespace Test.BuildXL.EngineTests
         {
         }
 
+        [Fact]
+        public void MayCreatePipsRequiresDynamicGraph()
+        {
+            string spec = CreateSpec($@"
+const outputPath = p`obj/output.txt`;
+{CreateProcess("creator", "outputPath", "'echo', 'output', '>', Artifact.output(outputPath)", mayCreatePips: true)}
+    return [creator];
+");
+            AddModule("CreatorWithoutDynamicGraph", ("spec.dsc", spec), placeInRoot: true);
+            RunEngine(expectSuccess: false);
+            AssertErrorEventLogged(PipEventId.ScheduleFailAddPipMayCreatePipsRequiresDynamicGraph);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void CreatorsRequiringExternalVmAreRejectedDuringGraphConstruction(bool requiresAdmin)
+        {
+            ConfigureDynamicGraph();
+            ConfigureInMemoryCache(new TestCache());
+            Configuration.Sandbox.AdminRequiredProcessExecutionMode = AdminRequiredProcessExecutionMode.ExternalVM;
+            string spec = CreateSpec($@"
+const outputPath = p`obj/creator.txt`;
+{CreateProcess("creator", "outputPath", "'echo', 'output', '>', Artifact.output(outputPath)", mayCreatePips: true, requiresAdmin: requiresAdmin)}
+    return [creator];
+");
+            AddModule("CreatorExternalVm", ("spec.dsc", spec), placeInRoot: true);
+            RunEngine(expectSuccess: !requiresAdmin);
+
+            AssertErrorEventLogged(PipEventId.ScheduleFailAddPipDynamicGraphUnsupportedFeature, count: requiresAdmin ? 1 : 0);
+            AssertErrorEventLogged(SchedulerEventId.DynamicPipGraphConstructionFailed, count: 0);
+            Assert.Equal(!requiresAdmin, File.Exists(Path.Combine(Configuration.Layout.ObjectDirectory.ToString(Context.PathTable), "creator.txt")));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void OnlyCreatorsReceiveAnExecutionTimeEndpoint(bool hasChannelDeclaration)
+        {
+            ConfigureDynamicGraph();
+            ConfigureInMemoryCache(new TestCache());
+            string spec = CreateSpec($@"
+const creatorPath = p`obj/creator.txt`;
+const ordinaryPath = p`obj/ordinary.txt`;
+{CreateProcess("creator", "creatorPath", "'echo', '%BUILDXL_DIRECT_GRAPH_CHANNEL%', '>', Artifact.output(creatorPath)", mayCreatePips: true, environmentVariables: hasChannelDeclaration ? "{ name: 'BUILDXL_DIRECT_GRAPH_CHANNEL', value: 'preexisting-value' }" : null)}
+{CreateProcess("ordinary", "ordinaryPath", "'echo', '%BUILDXL_DIRECT_GRAPH_CHANNEL%', '>', Artifact.output(ordinaryPath)")}
+    return [creator, ordinary];
+");
+            AddModule("CreatorEndpoint", ("spec.dsc", spec), placeInRoot: true);
+            RunEngine();
+
+            string objectDirectory = Configuration.Layout.ObjectDirectory.ToString(Context.PathTable);
+            string endpoint = File.ReadAllText(Path.Combine(objectDirectory, "creator.txt")).Trim();
+            Assert.StartsWith("127.0.0.1:", endpoint);
+            Assert.True(int.TryParse(endpoint.Substring("127.0.0.1:".Length), out int port) && port > 0);
+            Assert.Equal("%BUILDXL_DIRECT_GRAPH_CHANNEL%", File.ReadAllText(Path.Combine(objectDirectory, "ordinary.txt")).Trim());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void FrontendIsCollectedAfterGraphClosure(bool mayCreatePips)
+        {
+            ConfigureDynamicGraph();
+            ConfigureInMemoryCache(new TestCache());
+            CollectFrontEndMemory = true;
+            string spec = CreateSpec($@"
+const outputPath = p`obj/output.txt`;
+{CreateProcess("process", "outputPath", "'echo', 'output', '>', Artifact.output(outputPath)", mayCreatePips: mayCreatePips)}
+    return [process];
+");
+            AddModule("FrontendLifetime", ("spec.dsc", spec), placeInRoot: true);
+
+            RunEngine(captureFrontEndAbstraction: true);
+
+            // Retaining the disposed abstraction must not retain the frontend with it.
+            Assert.NotNull(TestHooks.FrontEndEngineAbstraction.Value);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.False(FrontEndModuleRegistry.IsAlive);
+            GC.KeepAlive(TestHooks.FrontEndEngineAbstraction.Value);
+            Assert.Equal("output", File.ReadAllText(Path.Combine(Configuration.Layout.ObjectDirectory.ToString(Context.PathTable), "output.txt")).Trim());
+        }
+
+        [Fact]
+        public void PipCreatorsAreUncacheableWhileOrdinaryPipsRemainCacheable()
+        {
+            ConfigureDynamicGraph();
+            ConfigureInMemoryCache(new TestCache());
+            string spec = CreateSpec($@"
+const creatorPath = p`obj/creator.txt`;
+const ordinaryPath = p`obj/ordinary.txt`;
+{CreateProcess("creator", "creatorPath", "'echo', 'creator', '>', Artifact.output(creatorPath)", mayCreatePips: true)}
+{CreateProcess("ordinary", "ordinaryPath", "'echo', 'ordinary', '>', Artifact.output(ordinaryPath)")}
+    return [creator, ordinary];
+");
+            AddModule("CreatorCachePolicy", ("spec.dsc", spec), placeInRoot: true);
+
+            RunEngine();
+            RunEngine();
+
+            AssertInformationalEventLogged(SchedulerEventId.ProcessPipCacheMiss, count: 3);
+            AssertInformationalEventLogged(SchedulerEventId.ProcessPipCacheHit, count: 1);
+            AssertVerboseEventLogged(SchedulerEventId.ScheduleProcessConfiguredUncacheable, count: 2);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void FailedAndSkippedCreatorsReleaseAdmission(bool stopOnFirstError)
+        {
+            ConfigureDynamicGraph();
+            Configuration.Schedule.StopOnFirstError = stopOnFirstError;
+            ConfigureInMemoryCache(new TestCache());
+            string spec = CreateSpec($@"
+const parentPath = p`obj/failed.txt`;
+const childPath = p`obj/skipped.txt`;
+{CreateProcess("parent", "parentPath", "'echo', 'failure', '>', Artifact.output(parentPath)", successExitCodes: "1", mayCreatePips: true)}
+{CreateProcess("child", "childPath", "'echo', 'should-not-run', '>', Artifact.output(childPath)", dependencies: "parent", mayCreatePips: true)}
+    return [parent, child];
+");
+            AddModule("CreatorFailure", ("spec.dsc", spec), placeInRoot: true);
+            RunEngine(expectSuccess: false);
+            AssertErrorEventLogged(ProcessEventId.PipProcessError, count: 1);
+            AssertErrorEventLogged(SchedulerEventId.TerminatingDueToPipFailure, count: stopOnFirstError ? 1 : 0);
+            Assert.False(File.Exists(Path.Combine(Configuration.Layout.ObjectDirectory.ToString(Context.PathTable), "skipped.txt")));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(2)]
+        public void CreatorsCannotSpecifyRetryExitCodes(int processRetries)
+        {
+            ConfigureDynamicGraph();
+            ConfigureInMemoryCache(new TestCache());
+            Configuration.Schedule.ProcessRetries = processRetries;
+            string spec = CreateSpec($@"
+const outputPath = p`obj/retry.txt`;
+{CreateProcess("creator", "outputPath", "'echo', 'output', '>', Artifact.output(outputPath)", mayCreatePips: true, retryExitCodes: "42")}
+    return [creator];
+");
+            AddModule("CreatorRetryExitCodes", ("spec.dsc", spec), placeInRoot: true);
+            RunEngine(expectSuccess: false);
+
+            AssertErrorEventLogged(PipEventId.ScheduleFailAddPipInvalidRetryConfiguration);
+            AssertErrorEventLogged(SchedulerEventId.DynamicPipGraphConstructionFailed, count: 0);
+            AssertVerboseEventLogged(SchedulerEventId.PipWillBeRetriedDueToExitCode, count: 0);
+            Assert.Contains("retry exit codes", EventListener.GetLog());
+            Assert.False(File.Exists(Path.Combine(Configuration.Layout.ObjectDirectory.ToString(Context.PathTable), "retry.txt")));
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void ProcessesRetryForSupportedReasons(bool mayCreatePips, bool retryByReschedule)
+        {
+            ConfigureDynamicGraph();
+            ConfigureInMemoryCache(new TestCache());
+            Configuration.Schedule.ProcessRetries = 2;
+            Configuration.Schedule.MaxRetriesDueToRetryableFailures = 2;
+            if (retryByReschedule)
+            {
+                Context.TestHooks = new TestHooks { FailDeletingTempDirectory = true };
+            }
+
+            string spec = CreateSpec($@"
+const outputPath = p`obj/retry.txt`;
+{CreateProcess("process", "outputPath", "'echo', 'attempt', '>', Artifact.output(outputPath), '&', 'exit', '/b', '42'", mayCreatePips: mayCreatePips, retryExitCodes: retryByReschedule ? null : "42", tempDirectory: retryByReschedule ? "d`obj/retry-temp`" : null)}
+    return [process];
+");
+            AddModule("CreatorRetryPolicy", ("spec.dsc", spec), placeInRoot: true);
+            RunEngine(expectSuccess: false);
+
+            AssertErrorEventLogged(SchedulerEventId.DynamicPipGraphConstructionFailed, count: 0);
+            AssertErrorEventLogged(SchedulerEventId.PipFailedDueToRetryDisabled, count: 0);
+            AssertErrorEventLogged(ProcessEventId.PipProcessError, count: !mayCreatePips && !retryByReschedule ? 1 : 0);
+            AssertErrorEventLogged(SchedulerEventId.ExcessivePipRetriesDueToRetryableFailures, count: retryByReschedule ? 1 : 0);
+            AssertVerboseEventLogged(SchedulerEventId.PipWillBeRetriedDueToExitCode, count: !mayCreatePips && !retryByReschedule ? 2 : 0);
+            AssertVerboseEventLogged(SchedulerEventId.PipProcessRetriedByReschedule, count: retryByReschedule ? 3 : 0);
+            AssertVerboseEventLogged(SchedulerEventId.PipProcessRetriedInline, count: 0);
+            if (mayCreatePips)
+            {
+                Assert.Contains("TempDirectoryCleanupFailure", EventListener.GetLog());
+            }
+        }
+
+        [Fact]
+        public void CreatorsCannotRetryAfterExecution()
+        {
+            ConfigureDynamicGraph();
+            ConfigureInMemoryCache(new TestCache());
+            Context.TestHooks = new TestHooks { SimulateDetoursInjectionFailureCount = 1 };
+            string spec = CreateSpec($@"
+const outputPath = p`obj/retry.txt`;
+{CreateProcess("creator", "outputPath", "'echo', 'attempt', '>>', Artifact.output(outputPath), '&', 'exit', '/b', '42'", mayCreatePips: true)}
+    return [creator];
+");
+            AddModule("CreatorPostExecutionRetryPolicy", ("spec.dsc", spec), placeInRoot: true);
+            RunEngine(expectSuccess: false);
+
+            AssertErrorEventLogged(SchedulerEventId.DynamicPipGraphConstructionFailed, count: 0);
+            AssertErrorEventLogged(SchedulerEventId.PipFailedDueToRetryDisabled, count: 1);
+            AssertErrorEventLogged(ProcessEventId.PipProcessError, count: 0);
+            AssertVerboseEventLogged(SchedulerEventId.PipProcessRetriedInline, count: 0);
+            AssertVerboseEventLogged(SchedulerEventId.PipProcessRetriedByReschedule, count: 0);
+            Assert.Contains("SandboxInternalError", EventListener.GetLog());
+            Assert.Single(File.ReadAllLines(Path.Combine(Configuration.Layout.ObjectDirectory.ToString(Context.PathTable), "retry.txt")));
+        }
+
+        [Theory]
+        [InlineData(false, CacheMissMode.Disabled)]
+        [InlineData(false, CacheMissMode.Local)]
+        [InlineData(false, CacheMissMode.Remote)]
+        [InlineData(false, CacheMissMode.CustomPath)]
+        [InlineData(false, CacheMissMode.AzureDevOps)]
+        [InlineData(true, CacheMissMode.Disabled)]
+        [InlineData(true, CacheMissMode.Local)]
+        [InlineData(true, CacheMissMode.Remote)]
+        [InlineData(true, CacheMissMode.CustomPath)]
+        [InlineData(true, CacheMissMode.AzureDevOps)]
+        public void DynamicGraphPreservesFingerprintStorageAndCacheMissAnalysis(bool dynamicGraph, CacheMissMode cacheMissMode)
+        {
+            ConfigureDynamicGraph();
+            Configuration.Engine.UnsafeEnableDynamicGraph = dynamicGraph;
+            Configuration.Logging.StoreFingerprints = true;
+            Configuration.Logging.CacheMissAnalysisOption = new CacheMissAnalysisOption { Mode = cacheMissMode };
+
+            SetConfig();
+            global::BuildXL.Engine.BuildXLEngine.PopulateLoggingAndLayoutConfiguration(
+                Configuration,
+                Context.PathTable,
+                bxlExeLocation: null,
+                inTestMode: true);
+
+            Assert.True(global::BuildXL.Engine.BuildXLEngine.PopulateAndValidateConfiguration(
+                Configuration,
+                Configuration,
+                Context.PathTable,
+                LoggingContext));
+            Assert.True(Configuration.Logging.StoreFingerprints);
+            Assert.Equal(cacheMissMode, Configuration.Logging.CacheMissAnalysisOption.Mode);
+            Assert.True(Configuration.FingerprintStoreEnabled());
+        }
+
         [Theory]
         [InlineData(FileSystemMode.RealAndPipGraph)]
         [InlineData(FileSystemMode.AlwaysMinimalWithAlienFilesGraph)]
@@ -474,7 +720,12 @@ export const outputs = (() => {{
             string dependencies = null,
             string successExitCodes = null,
             bool allowUndeclaredSourceReads = false,
-            string tags = null)
+            string tags = null,
+            bool mayCreatePips = false,
+            string environmentVariables = null,
+            string retryExitCodes = null,
+            string tempDirectory = null,
+            bool requiresAdmin = false)
         {
             string dependenciesProperty = dependencies == null
                 ? string.Empty
@@ -488,9 +739,22 @@ export const outputs = (() => {{
             string tagsProperty = tags == null
                 ? string.Empty
                 : $"        tags: [{tags}],{Environment.NewLine}";
+            string environmentVariablesProperty = environmentVariables == null
+                ? string.Empty
+                : $"        environmentVariables: [{environmentVariables}],{Environment.NewLine}";
+            string retryExitCodesProperty = retryExitCodes == null
+                ? string.Empty
+                : $"        retryExitCodes: [{retryExitCodes}],{Environment.NewLine}";
+            string tempDirectoryProperty = tempDirectory == null
+                ? string.Empty
+                : $"        tempDirectory: {tempDirectory},{Environment.NewLine}";
+            string privilegeLevelProperty = requiresAdmin
+                ? $"        privilegeLevel: 'admin',{Environment.NewLine}"
+                : string.Empty;
 
             return $@"    const {pipName} = Transformer.execute({{
         tool: tool,
+        mayCreatePips: {(mayCreatePips ? "true" : "false")},
         workingDirectory: d`.`,
         arguments: [
             Cmd.argument('/d'),
@@ -499,7 +763,7 @@ export const outputs = (() => {{
             Cmd.args([{commandArguments}]),
             Cmd.rawArgument('""'),
         ],
-{dependenciesProperty}{successExitCodesProperty}{allowUndeclaredSourceReadsProperty}{tagsProperty}    }}).getOutputFile({outputPath});
+{dependenciesProperty}{successExitCodesProperty}{allowUndeclaredSourceReadsProperty}{tagsProperty}{environmentVariablesProperty}{retryExitCodesProperty}{tempDirectoryProperty}{privilegeLevelProperty}    }}).getOutputFile({outputPath});
 ";
         }
 

@@ -81,6 +81,160 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
         }
 
         [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void NestedExecutionTimeCreatorsRespectSelection(bool selectCreator)
+        {
+            string emitter = JsonSerializer.Serialize(PathToEmitter);
+            string emitterDirectory = JsonSerializer.Serialize(Path.GetDirectoryName(PathToEmitter));
+            var config = Build()
+                .Configuration($$"""
+                    config({
+                        resolvers: [{
+                            kind: "DirectGraph",
+                            moduleNames: [a`creator`],
+                            workingDirectory: d`.`,
+                            tool: f`{{PathToEmitter.Replace('\\', '/')}}`,
+                            arguments: ["graph.json"],
+                        }],
+                        mounts: [{ name: a`out`, path: p`out`, trackSourceFileChanges: true, isReadable: true, isWritable: true }],
+                    });
+                    """)
+                .AddFile("graph.json", $$"""
+                    { "modules": [{ "name": "creator", "operations": [{
+                        "name": "creator", "kind": "process", "executable": {{emitter}}, "workingDirectory": ".",
+                        "arguments": ["child.json"],
+                        "inputFiles": [{ "sourcePath": "child.json" }],
+                        "outputFiles": ["out/parent.done"],
+                        "options": ["dependsOnCurrentOs", "mayCreatePips"],
+                        "prepareTempDirectory": true,
+                        "untrackedScopes": [{{emitterDirectory}}]
+                    }] }] }
+                    """)
+                .AddFile("child.json", $$"""
+                    { "completionFile": "out/parent.done", "modules": [{ "name": "creator", "operations": [{
+                        "name": "creator", "kind": "process", "executable": {{emitter}}, "workingDirectory": ".",
+                        "arguments": ["grandchild.json"],
+                        "inputFiles": [{ "sourcePath": "grandchild.json" }],
+                        "outputFiles": ["out/child.done"],
+                        "options": ["dependsOnCurrentOs", "mayCreatePips"],
+                        "prepareTempDirectory": true,
+                        "untrackedScopes": [{{emitterDirectory}}]
+                    }] }] }
+                    """)
+                .AddFile("grandchild.json", """
+                    { "completionFile": "out/child.done", "modules": [{ "name": "creator", "operations": [{
+                        "name": "leaf", "kind": "writeFile", "destination": "out/leaf.txt", "content": "created at execution time"
+                    }] }] }
+                    """)
+                .PersistSpecsAndGetConfiguration();
+
+            var mutableConfig = (CommandLineConfiguration)config;
+            mutableConfig.Engine.Phase = EnginePhases.Execute;
+            mutableConfig.Engine.UnsafeEnableDynamicGraph = true;
+            mutableConfig.Engine.ReuseEngineState = false;
+            mutableConfig.Schedule.IncrementalScheduling = false;
+            mutableConfig.Sandbox.FileSystemMode = FileSystemMode.RealAndMinimalPipGraph;
+            mutableConfig.DisableInBoxSdkSourceResolver = true;
+            if (!selectCreator)
+            {
+                mutableConfig.Filter = "module='not-selected'";
+            }
+
+            using var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TestOutputDirectory);
+            string leaf = Path.Combine(TestRoot, "out", "leaf.txt");
+            for (int run = 0; run < (selectCreator ? 2 : 1); run++)
+            {
+                var result = CreateAndRunEngine(config, CreateAppDeployment(tempFiles), testRootDirectory: null, rememberAllChangedTrackedInputs: true, engine: out _);
+                Assert.True(result.IsSuccess);
+                Assert.Equal(selectCreator, File.Exists(Path.Combine(TestRoot, "out", "parent.done")));
+                Assert.Equal(selectCreator, File.Exists(Path.Combine(TestRoot, "out", "child.done")));
+                Assert.Equal(selectCreator, File.Exists(leaf));
+                if (selectCreator)
+                {
+                    Assert.Equal("created at execution time", File.ReadAllText(leaf));
+                    if (run == 0)
+                    {
+                        File.Delete(leaf);
+                    }
+                }
+            }
+        }
+
+        [TheoryIfSupported(requiresWindowsBasedOperatingSystem: true)]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RejectedExecutionTimeOperationsFailCreatorsThatExitSuccessfully(bool exportArtifact)
+        {
+            string executable = JsonSerializer.Serialize(CmdHelper.CmdX64);
+            string arguments = JsonSerializer.Serialize(new[]
+            {
+                "/d", "/c", "call", PathToEmitter, "child.json", "&",
+                "echo", "parent", ">", "out/parent.done", "&", "exit", "/b", "0",
+            });
+            string emitterDirectory = JsonSerializer.Serialize(Path.GetDirectoryName(PathToEmitter));
+            string childGraph = exportArtifact
+                ? """
+                    { "modules": [{ "name": "creator", "operations": [
+                        { "name": "child", "kind": "writeFile", "destination": "out/child.txt", "content": "child" },
+                        { "name": "export", "kind": "export", "files": [{ "producedBy": "child", "path": "out/child.txt" }] }
+                    ] }] }
+                    """
+                : """
+                    { "modules": [{ "name": "other", "operations": [
+                        { "name": "child", "kind": "writeFile", "destination": "out/child.txt", "content": "child" }
+                    ] }] }
+                    """;
+            var config = Build()
+                .Configuration($$"""
+                    config({
+                        resolvers: [{
+                            kind: "DirectGraph",
+                            moduleNames: [a`creator`, a`other`],
+                            workingDirectory: d`.`,
+                            tool: f`{{PathToEmitter.Replace('\\', '/')}}`,
+                            arguments: ["graph.json"],
+                        }],
+                        mounts: [{ name: a`out`, path: p`out`, trackSourceFileChanges: true, isReadable: true, isWritable: true }],
+                    });
+                    """)
+                .AddFile("graph.json", $$"""
+                    { "modules": [{ "name": "creator", "operations": [{
+                        "name": "creator", "kind": "process", "executable": {{executable}}, "workingDirectory": ".",
+                        "arguments": {{arguments}},
+                        "inputFiles": [{ "sourcePath": "child.json" }],
+                        "outputFiles": ["out/parent.done"],
+                        "options": ["dependsOnCurrentOs", "mayCreatePips"],
+                        "prepareTempDirectory": true,
+                        "untrackedScopes": [{{emitterDirectory}}]
+                    }] }] }
+                    """)
+                .AddFile("child.json", childGraph)
+                .PersistSpecsAndGetConfiguration();
+
+            var mutableConfig = (CommandLineConfiguration)config;
+            mutableConfig.Engine.Phase = EnginePhases.Execute;
+            mutableConfig.Engine.UnsafeEnableDynamicGraph = true;
+            mutableConfig.Engine.ReuseEngineState = false;
+            mutableConfig.Schedule.IncrementalScheduling = false;
+            mutableConfig.Sandbox.FileSystemMode = FileSystemMode.RealAndMinimalPipGraph;
+            mutableConfig.DisableInBoxSdkSourceResolver = true;
+
+            using var tempFiles = new TempFileStorage(canGetFileNames: true, rootPath: TestOutputDirectory);
+            var result = CreateAndRunEngine(config, CreateAppDeployment(tempFiles), testRootDirectory: null, rememberAllChangedTrackedInputs: true, engine: out _);
+            Assert.False(result.IsSuccess);
+            Assert.True(File.Exists(Path.Combine(TestRoot, "out", "parent.done")));
+            AssertErrorEventLogged(global::BuildXL.Scheduler.Tracing.LogEventId.DynamicPipGraphConstructionFailed);
+            AssertErrorEventLogged(global::BuildXL.Processes.Tracing.LogEventId.PipProcessError, count: 0);
+            string error = Assert.Single(EventListener.GetLogMessagesForEventId((int)global::BuildXL.Scheduler.Tracing.LogEventId.DynamicPipGraphConstructionFailed));
+            Assert.Contains(exportArtifact ? "cannot export artifacts" : "must belong to their creator's module", error);
+            if (!exportArtifact)
+            {
+                Assert.False(File.Exists(Path.Combine(TestRoot, "out", "child.txt")));
+            }
+        }
+
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public void EmittedPipsRunAndProduceTheirOutputs(bool useInputFile)

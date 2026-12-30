@@ -49,7 +49,7 @@ namespace BuildXL.Engine
         private readonly bool m_isPartialReuse;
         
         private readonly IReadOnlyDictionary<string, bool> m_frontendsEnvironmentRestriction;
-        private readonly IFrontEndController m_frontEndController;
+        private IFrontEndController m_frontEndController;
 
         /// <summary>
         /// All build parameters at creation time.
@@ -666,9 +666,19 @@ namespace BuildXL.Engine
         public override void FinishTrackingBuildParameters()
         {
             m_finishedBuildParameterTracking = true;
-            m_frontEndController.CompleteCredentialScanner();
-            Logger.Log.EnvironmentVariablesImpactingBuild(m_loggingContext, ComputeEnvVarsForLogging());
             Logger.Log.MountsImpactingBuild(m_loggingContext, EffectiveMounts.Create(this));
+        }
+
+        internal void CompleteCredentialScan()
+        {
+            m_frontEndController.CompleteCredentialScanner();
+            // The engine also completes scanning on construction failure or exceptions before evaluation
+            // reaches FinishTrackingBuildParameters (for example, workspace analysis failure).
+            // Do not log a partial set of tracked build parameters in those cases.
+            if (m_finishedBuildParameterTracking)
+            {
+                Logger.Log.EnvironmentVariablesImpactingBuild(m_loggingContext, ComputeEnvVarsForLogging());
+            }
         }
 
         private EffectiveEnvironmentVariables ComputeEnvVarsForLogging()
@@ -896,6 +906,7 @@ namespace BuildXL.Engine
         [SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed", MessageId = nameof(m_specCache), Justification = "ReleaseSpecCacheMemory disposes the spec cache")]
         public void Dispose()
         {
+            m_frontEndController = null;
             ReleaseSpecCacheMemory();
         }
 

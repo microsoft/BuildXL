@@ -24,6 +24,9 @@ namespace BuildXL.FrontEnd.Sdk
     /// </remarks>
     public interface IFrontEndController : IDisposable
     {
+        /// <summary>Creates a process builder using this frontend's pools and credential scanner.</summary>
+        BuildXL.Pips.Builders.ProcessBuilder CreateProcessBuilder();
+
         /// <summary>
         /// Initialize the host
         /// </summary>

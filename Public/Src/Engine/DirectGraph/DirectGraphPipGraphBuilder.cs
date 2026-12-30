@@ -139,7 +139,14 @@ namespace BuildXL.Engine.DirectGraph
 
             if (m_traceOperation)
             {
-                Logger.Log.GraphOperationReceived(m_loggingContext, operation.ToString());
+                var tracedOperation = operation.Clone();
+                // Any interned string can later become an environment value, before its credential scan completes.
+                foreach (var registration in tracedOperation.NewStrings)
+                {
+                    registration.Value = "[REDACTED]";
+                }
+
+                Logger.Log.GraphOperationReceived(m_loggingContext, tracedOperation.ToString());
             }
 
             GraphOperationResponse response;
@@ -1011,6 +1018,7 @@ namespace BuildXL.Engine.DirectGraph
             (o => o.RequiresAdmin, Process.Options.RequiresAdmin),
             (o => o.IsLight, Process.Options.IsLight),
             (o => o.ScanForBuildxlHints, Process.Options.EnableBuildXLHintScanning),
+            (o => o.MayCreatePips, Process.Options.MayCreatePips),
             (o => o.AllowUndeclaredSourceReads, Process.Options.AllowUndeclaredSourceReads),
             (o => o.PreservePathSetCasing, Process.Options.PreservePathSetCasing),
             (o => o.EnforceWeakFingerprintAugmentation, Process.Options.EnforceWeakFingerprintAugmentation),

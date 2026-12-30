@@ -1,8 +1,10 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using BuildXL.Pips.Operations;
 using BuildXL.Utilities.Core;
 
@@ -13,6 +15,23 @@ namespace BuildXL.Pips.Graph
     /// </summary>
     public sealed partial class PipGraph : IDynamicGraph
     {
+        /// <inheritdoc />
+        Task<bool> IDynamicGraph.CompleteEvaluationAsync() => Task.FromResult(true);
+
+        /// <inheritdoc />
+        void IDynamicGraph.NotifyPipAdmissionProcessed()
+        {
+            // A finalized graph has no pending mutations to coordinate with admission.
+        }
+
+        /// <inheritdoc />
+        void IDynamicGraph.NotifyPipCreatorScheduled() =>
+            throw new InvalidOperationException("A finalized graph cannot accept execution-time pip creators.");
+
+        /// <inheritdoc />
+        void IDynamicGraph.NotifyPipCreatorCompleted() =>
+            throw new InvalidOperationException("A finalized graph cannot have execution-time pip creators.");
+
         /// <inheritdoc />
         IPipTable IDynamicGraph.PipTable => PipTable;
 

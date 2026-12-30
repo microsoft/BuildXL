@@ -200,6 +200,12 @@ namespace BuildXL.Pips.Operations
             EnableAzureDevOpsTestResultsPublishing = 1 << 24,
 
             /// <summary>
+            /// Allows this process to create pips through DirectGraph while executing in dynamic graph mode.
+            /// Cache lookup is disabled until replay of the emitted graph is supported.
+            /// </summary>
+            MayCreatePips = 1 << 25,
+
+            /// <summary>
             /// Disables re-execution after the root process may have run. Proven prelaunch failures may still retry.
             /// </summary>
             DisableRetries = 1 << 26,

@@ -20,7 +20,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
     /// </summary>
     public sealed class DirectGraphServerTests : XunitBuildXLTest
     {
-        private static readonly TimeSpan CallTimeout = TimeSpan.FromMinutes(1);
+        private static readonly TimeSpan s_callTimeout = TimeSpan.FromSeconds(5);
 
         public DirectGraphServerTests(ITestOutputHelper output)
             : base(output)
@@ -41,7 +41,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
 
             // Everything is sent, Complete included, before a single response is read.
             var responses = await SendThenReadAsync(server, Operations, sendComplete: true);
-            await server.Completion.WaitAsync(CallTimeout);
+            await server.Completion.WaitAsync(s_callTimeout);
 
             var expectedOrder = Enumerable.Range(1, Operations + 1).Select(id => (ulong)id).ToList();
             Assert.Equal(expectedOrder, responses.Select(response => response.OperationId));
@@ -73,20 +73,95 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             try
             {
                 // Nothing ends this call but the test, so a dispose that waits for it cannot meet the bound below.
-                using var openCall = new DirectGraphService.DirectGraphServiceClient(hangingChannel).BuildGraph();
+                using var openCall = new DirectGraphService.DirectGraphServiceClient(hangingChannel).BuildGraph(headers: AuthenticationHeaders(hanging));
                 await openCall.RequestStream.WriteAsync(new GraphOperation
                 {
                     OperationId = 1,
                     ProtocolVersion = DirectGraphProtocol.Version,
                     AddWriteFile = new AddWriteFileRequest(),
                 });
-                Assert.True(await openCall.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(CallTimeout));
+                Assert.True(await openCall.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(s_callTimeout));
 
-                await Task.Run(hanging.Dispose).WaitAsync(TimeSpan.FromSeconds(30));
+                await Task.Run(hanging.Dispose).WaitAsync(s_callTimeout);
             }
             finally
             {
                 hangingChannel.Dispose();
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ShutdownWaitsForAnInFlightGraphHandler(bool cancelClient)
+        {
+            var graphBuilder = new BlockingGraphBuilder();
+            using var server = new DirectGraphServer(graphBuilder);
+            server.Start();
+
+            using var channel = CreateChannel(server);
+            using var clientCancellation = new CancellationTokenSource();
+            using var call = new DirectGraphService.DirectGraphServiceClient(channel)
+                .BuildGraph(headers: AuthenticationHeaders(server), cancellationToken: clientCancellation.Token);
+            try
+            {
+                await call.RequestStream.WriteAsync(new GraphOperation
+                {
+                    OperationId = 1,
+                    ProtocolVersion = DirectGraphProtocol.Version,
+                    AddWriteFile = new AddWriteFileRequest(),
+                });
+                await graphBuilder.Entered.Task.WaitAsync(s_callTimeout);
+                if (cancelClient)
+                {
+                    await clientCancellation.CancelAsync();
+                }
+
+                Task shutdown = server.ShutdownAsync();
+                await graphBuilder.Canceled.Task.WaitAsync(s_callTimeout);
+
+                // Transport cancellation cannot let graph mutation outlive the server.
+                await Assert.ThrowsAsync<TimeoutException>(() => shutdown.WaitAsync(TimeSpan.FromSeconds(2)));
+            }
+            finally
+            {
+                graphBuilder.Release.TrySetResult(true);
+                await server.ShutdownAsync().WaitAsync(s_callTimeout);
+            }
+        }
+
+        [Fact]
+        public async Task ShutdownReportsAnErrorWhenAGraphHandlerDoesNotFinish()
+        {
+            var graphBuilder = new BlockingGraphBuilder();
+            var server = new DirectGraphServer(graphBuilder, lifecycleTimeout: TimeSpan.FromSeconds(1));
+            server.Start();
+
+            using var channel = CreateChannel(server);
+            using var call = new DirectGraphService.DirectGraphServiceClient(channel)
+                .BuildGraph(headers: AuthenticationHeaders(server));
+            try
+            {
+                await call.RequestStream.WriteAsync(new GraphOperation
+                {
+                    OperationId = 1,
+                    ProtocolVersion = DirectGraphProtocol.Version,
+                    AddWriteFile = new AddWriteFileRequest(),
+                });
+                await graphBuilder.Entered.Task.WaitAsync(s_callTimeout);
+
+                var error = await Assert.ThrowsAsync<TimeoutException>(() => server.ShutdownAsync().WaitAsync(s_callTimeout));
+                Assert.Contains("DirectGraph server graph handler shutdown", error.Message);
+                Assert.Contains("within 1 seconds", error.Message);
+                Assert.Throws<TimeoutException>(server.Dispose);
+            }
+            finally
+            {
+                graphBuilder.Release.TrySetResult(true);
+                if (!server.ShutdownAsync().IsFaulted)
+                {
+                    await server.ShutdownAsync().WaitAsync(s_callTimeout);
+                }
             }
         }
 
@@ -97,7 +172,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             server.Start();
 
             using var channel = CreateChannel(server);
-            using var call = new DirectGraphService.DirectGraphServiceClient(channel).BuildGraph();
+            using var call = new DirectGraphService.DirectGraphServiceClient(channel).BuildGraph(headers: AuthenticationHeaders(server));
 
             // Over the 4 MB that gRPC accepts unless told otherwise.
             await call.RequestStream.WriteAsync(new GraphOperation
@@ -108,7 +183,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
                 AddWriteFile = new AddWriteFileRequest(),
             });
 
-            Assert.True(await call.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(CallTimeout));
+            Assert.True(await call.ResponseStream.MoveNext(CancellationToken.None).WaitAsync(s_callTimeout));
             Assert.Equal(GraphOperationResponseStatus.Success, call.ResponseStream.Current.Status);
         }
 
@@ -134,14 +209,76 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             $"http://{server.Endpoint}",
             new GrpcChannelOptions { HttpHandler = new SocketsHttpHandler { UseProxy = false }, DisposeHttpClient = true });
 
+        private static Metadata AuthenticationHeaders(DirectGraphServer server) =>
+            new Metadata { { DirectGraphProtocol.AuthenticationTokenHeaderName, server.AuthenticationToken } };
+
+        [Theory]
+        [InlineData("missing")]
+        [InlineData("incorrect")]
+        [InlineData("duplicate")]
+        [InlineData("otherServer")]
+        public async Task UnauthorizedCallsCannotClaimOrPoisonTheStream(string credential)
+        {
+            var builder = new RecordingGraphBuilder(rejected: 0);
+            int received = 0;
+            using var server = new DirectGraphServer(builder, _ => Interlocked.Increment(ref received));
+            using var otherServer = new DirectGraphServer(new RecordingGraphBuilder(rejected: 0));
+            server.Start();
+            using var channel = CreateChannel(server);
+            var headers = new Metadata();
+            if (credential != "missing")
+            {
+                headers.Add(
+                    DirectGraphProtocol.AuthenticationTokenHeaderName,
+                    credential == "otherServer" ? otherServer.AuthenticationToken :
+                    credential == "incorrect" ? new string('x', server.AuthenticationToken.Length) : server.AuthenticationToken);
+                if (credential == "duplicate")
+                {
+                    headers.Add(DirectGraphProtocol.AuthenticationTokenHeaderName, server.AuthenticationToken);
+                }
+            }
+
+            async Task rejectUnauthorizedCallAsync()
+            {
+                using var timeout = new CancellationTokenSource(s_callTimeout);
+                using var call = new DirectGraphService.DirectGraphServiceClient(channel)
+                    .BuildGraph(headers: headers, cancellationToken: timeout.Token);
+                var error = await Assert.ThrowsAsync<RpcException>(async () =>
+                {
+                    await call.RequestStream.WriteAsync(new GraphOperation
+                    {
+                        OperationId = 1,
+                        ProtocolVersion = DirectGraphProtocol.Version,
+                        Complete = new CompleteRequest(),
+                    });
+                    await call.ResponseStream.MoveNext(timeout.Token);
+                });
+                Assert.Equal(StatusCode.Unauthenticated, error.StatusCode);
+            }
+
+            await rejectUnauthorizedCallAsync();
+            Assert.False(server.HasAcceptedStream);
+            Assert.False(server.Completion.IsCompleted);
+            Assert.False(server.TryGetFailure(out _));
+            Assert.Empty(builder.Handled);
+            Assert.Equal(0, received);
+
+            Assert.Equal(2, (await SendThenReadAsync(server, 1, sendComplete: true)).Count);
+            await server.Completion.WaitAsync(s_callTimeout);
+            await rejectUnauthorizedCallAsync();
+            Assert.Equal(new ulong[] { 1, 2 }, builder.Handled);
+            Assert.Equal(2, received);
+            Assert.False(server.TryGetFailure(out _));
+        }
+
         private static async Task<List<GraphOperationResponse>> SendThenReadAsync(DirectGraphServer server, int operations, bool sendComplete)
         {
             var channel = CreateChannel(server);
             try
             {
-                using var timeout = new CancellationTokenSource(CallTimeout);
+                using var timeout = new CancellationTokenSource(s_callTimeout);
                 var client = new DirectGraphService.DirectGraphServiceClient(channel);
-                using var call = client.BuildGraph(cancellationToken: timeout.Token);
+                using var call = client.BuildGraph(headers: AuthenticationHeaders(server), cancellationToken: timeout.Token);
 
                 for (ulong id = 1; id <= (ulong)operations; id++)
                 {
@@ -178,6 +315,25 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             finally
             {
                 channel.Dispose();
+            }
+        }
+
+        private sealed class BlockingGraphBuilder : IDirectGraphGraphBuilder
+        {
+            public TaskCompletionSource<bool> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public TaskCompletionSource<bool> Canceled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public Task<GraphOperationResponse> HandleOperationAsync(GraphOperation operation, CancellationToken cancellationToken)
+            {
+                using var registration = cancellationToken.Register(() => Canceled.TrySetResult(true));
+                Entered.TrySetResult(true);
+                Release.Task.GetAwaiter().GetResult();
+                return Task.FromResult(new GraphOperationResponse
+                {
+                    OperationId = operation.OperationId,
+                    Status = GraphOperationResponseStatus.Success,
+                });
             }
         }
 

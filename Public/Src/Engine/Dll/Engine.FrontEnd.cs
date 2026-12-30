@@ -91,19 +91,13 @@ namespace BuildXL.Engine
                 Configuration,
                 m_initialCommandLineConfiguration.Startup))
             {
-                FrontEndController.CompleteCredentialScanner();
-                LogFrontEndStats(loggingContext);
-
                 Contract.Assume(loggingContext.ErrorWasLogged, "An error should have been logged after FrontEndController.PopulateGraph()");
                 return false;
             }
 
-            // Build should gracefully fail if credentials are detected in the environment variables.
-            bool secretDetected = FrontEndController.CredentialScanResult.CredentialDetected;
-            LogFrontEndStats(loggingContext);
-
-            // Pip graph must become immutable now that evaluation is done (required to construct a scheduler).
-            return (pipGraphBuilder == null || (pipGraph = pipGraphBuilder.Build()) != null) && !secretDetected;
+            // Build makes the graph immutable and, for a live graph, waits for executing pip creators.
+            // Credential scanning remains open until construction returns to the engine.
+            return pipGraphBuilder == null || (pipGraph = pipGraphBuilder.Build()) != null;
         }
 
         private void AddConfigurationMounts(MountsTable mountsTable)

@@ -6404,6 +6404,7 @@ namespace BuildXL.Scheduler
                 }
 
                 State = new PipExecutionState(
+                    frontEndController: null,
                     m_configuration,
                     loggingContext,
                     cache: m_pipTwoPhaseCache,

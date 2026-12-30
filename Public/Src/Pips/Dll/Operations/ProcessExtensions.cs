@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
+using System.Linq;
 using BuildXL.Utilities.Core;
 using BuildXL.Utilities.Collections;
 using BuildXL.Utilities.Configuration;
@@ -19,6 +20,21 @@ namespace BuildXL.Pips.Operations
     /// </remarks>
     public static class ProcessExtensions
     {
+        /// <summary>
+        /// Whether static process policy permits remoting, independently of load and runtime overrides.
+        /// </summary>
+        internal static bool CanRunRemotely(
+            this Process process,
+            ISandboxConfiguration sandboxConfiguration,
+            ISet<StringId> canRunRemoteTags,
+            ISet<StringId> mustRunLocalTags)
+        {
+            return !process.IsLight
+                && !(process.RequiresAdmin && sandboxConfiguration.AdminRequiredProcessExecutionMode.ExecuteExternal())
+                && (mustRunLocalTags.Count == 0 || !process.Tags.Any(mustRunLocalTags.Contains))
+                && (canRunRemoteTags.Count == 0 || process.Tags.Any(canRunRemoteTags.Contains));
+        }
+
         /// <summary>
         /// Returns all outputs for the <paramref name="process"/> in a form of <see cref="BuildXL.Utilities.Core.FileArtifact"/>.
         /// </summary>

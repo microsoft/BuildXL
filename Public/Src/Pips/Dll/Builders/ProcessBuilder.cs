@@ -610,16 +610,39 @@ namespace BuildXL.Pips.Builders
 
         private ReadOnlyArray<EnvironmentVariable> FinishEnvironmentVariables()
         {
-            if (m_environmentVariables == null)
+            bool mayCreatePips = (Options & Options.MayCreatePips) != 0;
+            if (m_environmentVariables == null && !mayCreatePips)
             {
                 return ReadOnlyArray<EnvironmentVariable>.Empty;
             }
 
-            EnvironmentVariable[] envVars = new EnvironmentVariable[m_environmentVariables.Count];
+            EnvironmentVariable[] envVars = new EnvironmentVariable[(m_environmentVariables?.Count ?? 0) + (mayCreatePips ? 2 : 0)];
             int idx = 0;
-            foreach (var kvp in m_environmentVariables)
+            if (m_environmentVariables != null)
             {
-                envVars[idx++] = new EnvironmentVariable(kvp.Key, kvp.Value.Item1, kvp.Value.Item2);
+                foreach (var kvp in m_environmentVariables)
+                {
+                    if (mayCreatePips &&
+                        (OperatingSystemHelper.EnvVarComparer.Equals(kvp.Key.ToString(m_pathTable.StringTable), DirectGraphChannelEnvironmentVariable) ||
+                         OperatingSystemHelper.EnvVarComparer.Equals(kvp.Key.ToString(m_pathTable.StringTable), DirectGraphAuthenticationTokenEnvironmentVariable)))
+                    {
+                        continue;
+                    }
+
+                    envVars[idx++] = new EnvironmentVariable(kvp.Key, kvp.Value.Item1, kvp.Value.Item2);
+                }
+            }
+
+            if (mayCreatePips)
+            {
+                // Declare only the names; preparation supplies the ephemeral endpoint and token without fingerprinting them.
+                envVars[idx++] = new EnvironmentVariable(StringId.Create(m_pathTable.StringTable, DirectGraphChannelEnvironmentVariable), PipData.Invalid, isPassThrough: true);
+                envVars[idx++] = new EnvironmentVariable(StringId.Create(m_pathTable.StringTable, DirectGraphAuthenticationTokenEnvironmentVariable), PipData.Invalid, isPassThrough: true);
+            }
+
+            if (idx != envVars.Length)
+            {
+                Array.Resize(ref envVars, idx);
             }
 
             return ReadOnlyArray<EnvironmentVariable>.FromWithoutCopy(envVars);
@@ -774,6 +797,13 @@ namespace BuildXL.Pips.Builders
             var hashOnlyDirectories = m_hashInputDirectories.HasValue
                 ? ReadOnlyArray<DirectoryArtifact>.From(m_hashInputDirectories.Value.Instance)
                 : ReadOnlyArray<DirectoryArtifact>.Empty;
+
+            // Emitted instructions can have side effects that cannot be rolled back, so creators cannot be retried.
+            // They must also execute until replaying their emitted graph from cache is supported.
+            if ((Options & Options.MayCreatePips) != 0)
+            {
+                Options |= Options.DisableRetries | Options.DisableCacheLookup;
+            }
 
             process = new Process(
                 executable: Executable,

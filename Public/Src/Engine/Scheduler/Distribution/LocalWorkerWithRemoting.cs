@@ -128,9 +128,7 @@ namespace BuildXL.Scheduler.Distribution
             // the process on the local worker.
             if (DisableRemoting
                 || processRunnable.RunLocation == ProcessRunLocation.Local
-                || ProcessRequiresAdminPrivilege(processRunnable.Process)
-                || (ExistTags(m_processMustRunLocalTags) && HasTag(processRunnable.Process, m_processMustRunLocalTags))
-                || (ExistTags(m_processCanRunRemoteTags) && !HasTag(processRunnable.Process, m_processCanRunRemoteTags))
+                || !processRunnable.Process.CanRunRemotely(m_sandboxConfig, m_processCanRunRemoteTags, m_processMustRunLocalTags)
                 || runLocalCount <= m_remotingThreshold)
             {
                 
@@ -198,11 +196,5 @@ namespace BuildXL.Scheduler.Distribution
                 }
             }
         }
-
-        private bool ExistTags(HashSet<StringId> tags) => tags != null && tags.Count > 0;
-
-        private bool HasTag(Process process, HashSet<StringId> tags) => ExistTags(tags) && process.Tags.Any(t => tags.Contains(t));
-
-        private bool ProcessRequiresAdminPrivilege(Process process) => process.RequiresAdmin && m_sandboxConfig.AdminRequiredProcessExecutionMode.ExecuteExternal();
     }
 }

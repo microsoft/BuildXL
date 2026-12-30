@@ -157,6 +157,7 @@ namespace Test.BuildXL.Scheduler.Utils
             }
 
             State = new PipExecutionState(
+                frontEndController: null,
                 config,
                 loggingContext,
                 cache: new PipTwoPhaseCache(loggingContext, Cache, context, PathExpander),

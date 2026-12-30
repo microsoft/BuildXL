@@ -179,6 +179,8 @@ namespace BuildXL.ProcessPipExecutor
         private readonly bool m_shouldPreserveOutputs;
 
         private readonly PipEnvironment m_pipEnvironment;
+        
+        private readonly IReadOnlyList<KeyValuePair<string, string>> m_executionEnvironmentOverrides;
 
         private readonly AbsolutePath m_buildEngineDirectory;
 
@@ -295,7 +297,8 @@ namespace BuildXL.ProcessPipExecutor
             ISandboxFileSystemView sandboxFileSystemView = null,
             IPipGraphFileSystemView pipGraphFileSystemView = null,
             ProcessRunLocation runLocation = ProcessRunLocation.Default,
-            bool verboseProcessLogging = false)
+            bool verboseProcessLogging = false,
+            IReadOnlyList<KeyValuePair<string, string>> executionEnvironmentOverrides = null)
         {
             Contract.Requires(pip != null);
             Contract.Requires(context != null);
@@ -312,6 +315,7 @@ namespace BuildXL.ProcessPipExecutor
             m_loggingContext = loggingContext;
             m_pathTable = context.PathTable;
             m_pip = pip;
+            m_executionEnvironmentOverrides = executionEnvironmentOverrides;
             m_pipDescription = m_pip.GetDescription(m_context);
             m_sandboxConfig = configuration.Sandbox;
             m_rootMappings = rootMappings;
@@ -3286,6 +3290,11 @@ namespace BuildXL.ProcessPipExecutor
                 m_pipDataRenderer,
                 m_pip.ProcessRetriesOrDefault(m_configuration.Schedule) - m_remainingUserRetryCount,
                 m_pip.RequireGlobalDependencies ? m_sandboxConfig.GlobalUnsafePassthroughEnvironmentVariables : null);
+
+            if (m_executionEnvironmentOverrides != null)
+            {
+                environmentVariables = environmentVariables.Override(m_executionEnvironmentOverrides);
+            }
 
             string userProfilePath = m_layoutConfiguration != null && m_layoutConfiguration.RedirectedUserProfileJunctionRoot.IsValid
                 ? s_possibleRedirectedUserProfilePath

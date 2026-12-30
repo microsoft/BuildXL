@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -56,6 +57,8 @@ namespace Test.BuildXL.Engine
         protected bool HasCacheInitializer { get; set; }
 
         protected bool CollectFrontEndMemory { get; set; }
+
+        protected WeakReference FrontEndModuleRegistry { get; private set; }
 
         protected BaseEngineTest(ITestOutputHelper output)
             : base(output)
@@ -267,7 +270,7 @@ function execute(args: Transformer.ExecuteArguments): Transformer.ExecuteResult 
             {
                 var frontEndStatistics = new FrontEndStatistics();
                 var moduleRegistry = new ModuleRegistry(symbolTable);
-
+                FrontEndModuleRegistry = new WeakReference(moduleRegistry);
                 var frontEndFactory = FrontEndFactory.CreateInstanceForTesting(
                     () => new ConfigurationProcessor(new FrontEndStatistics(), ParseAndEvaluateLogger),
                     new DScriptFrontEnd(frontEndStatistics, ParseAndEvaluateLogger));

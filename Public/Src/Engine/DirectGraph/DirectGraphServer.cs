@@ -6,6 +6,8 @@ using System.Diagnostics.ContractsLight;
 using System.Linq;
 using System.Net;
 using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -38,6 +40,10 @@ namespace BuildXL.Engine.DirectGraph
         /// </remarks>
         public const int MaxMessageLengthBytes = 256 * 1024 * 1024;
 
+        // Bounds host startup, host shutdown, and the handler join; expiration is an error, not successful shutdown.
+        private static readonly TimeSpan s_lifecycleTimeout = TimeSpan.FromSeconds(30);
+
+        private readonly TimeSpan m_lifecycleTimeout;
         private readonly ServiceImplementation m_service;
         private readonly Lazy<Task> m_shutdown;
         private IHost m_host;
@@ -53,10 +59,29 @@ namespace BuildXL.Engine.DirectGraph
         public string Endpoint => $"{IPAddress.Loopback}:{Port}";
 
         /// <summary>
+        /// Per-server capability passed only to the intended client. Never log this value.
+        /// </summary>
+        public string AuthenticationToken { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+
+        /// <summary>
         /// Completes once the Complete operation has been handled and its response written. Never completes if the call
         /// ends without Complete or fails first.
         /// </summary>
         public Task Completion => m_service.Completion;
+
+        /// <summary>
+        /// Whether a BuildGraph stream was opened, even if it sent no operations.
+        /// </summary>
+        public bool HasAcceptedStream => m_service.HasAcceptedStream;
+
+        /// <summary>
+        /// Returns the first stream-level failure, including rejected additional calls.
+        /// </summary>
+        public bool TryGetFailure(out string error)
+        {
+            error = m_service.Failure;
+            return error != null;
+        }
 
         /// <nodoc />
         /// <param name="graphBuilder">Receives the operations.</param>
@@ -65,10 +90,20 @@ namespace BuildXL.Engine.DirectGraph
         /// been silent.
         /// </param>
         public DirectGraphServer(IDirectGraphGraphBuilder graphBuilder, Action<GraphOperation> onOperationReceived = null)
+            : this(graphBuilder, s_lifecycleTimeout, onOperationReceived)
+        {
+        }
+
+        /// <summary>
+        /// Creates a server with a lifecycle deadline shared by startup, shutdown, and the handler join.
+        /// </summary>
+        public DirectGraphServer(IDirectGraphGraphBuilder graphBuilder, TimeSpan lifecycleTimeout, Action<GraphOperation> onOperationReceived = null)
         {
             Contract.Requires(graphBuilder != null);
+            Contract.Requires(lifecycleTimeout > TimeSpan.Zero);
 
-            m_service = new ServiceImplementation(graphBuilder, onOperationReceived);
+            m_lifecycleTimeout = lifecycleTimeout;
+            m_service = new ServiceImplementation(graphBuilder, onOperationReceived, AuthenticationToken);
             m_shutdown = new Lazy<Task>(StopHostAsync);
         }
 
@@ -103,7 +138,10 @@ namespace BuildXL.Engine.DirectGraph
                 })
                 .Build();
 
-            m_host.StartAsync().GetAwaiter().GetResult();
+            using (var timeout = new CancellationTokenSource(m_lifecycleTimeout))
+            {
+                WaitForLifecycleAsync(m_host.StartAsync(timeout.Token), "startup", timeout.Token).GetAwaiter().GetResult();
+            }
 
             // Kestrel picks the port when asked to listen on port 0, so read back the actual one.
             var address = m_host.Services
@@ -118,8 +156,8 @@ namespace BuildXL.Engine.DirectGraph
         }
 
         /// <summary>
-        /// Closes the endpoint and cancels any call still in flight, so a client that does not end its call cannot keep
-        /// this from returning. Can be called more than once.
+        /// Closes the endpoint, cancels calls still in flight, and waits for their graph handlers to finish.
+        /// Throws if shutdown exceeds the lifecycle timeout. Can be called more than once.
         /// </summary>
         public Task ShutdownAsync() => m_shutdown.Value;
 
@@ -133,15 +171,35 @@ namespace BuildXL.Engine.DirectGraph
                 return;
             }
 
+            Task handlingComplete = m_service.StopAcceptingCalls();
             try
             {
                 // Stopping with a token that is already canceled makes the host abort the calls still open instead of
                 // waiting for them to end.
-                await m_host.StopAsync(new CancellationToken(canceled: true));
+                await WaitForLifecycleAsync(m_host.StopAsync(new CancellationToken(canceled: true)), "host shutdown");
             }
             finally
             {
-                m_host.Dispose();
+                try
+                {
+                    await WaitForLifecycleAsync(handlingComplete, "graph handler shutdown");
+                }
+                finally
+                {
+                    m_host.Dispose();
+                }
+            }
+        }
+
+        private async Task WaitForLifecycleAsync(Task task, string operation, CancellationToken timeoutCancellation = default)
+        {
+            try
+            {
+                await task.WaitAsync(m_lifecycleTimeout, timeoutCancellation);
+            }
+            catch (Exception e) when (e is TimeoutException || (e is OperationCanceledException && timeoutCancellation.IsCancellationRequested))
+            {
+                throw new TimeoutException($"DirectGraph server {operation} did not complete within {m_lifecycleTimeout.TotalSeconds} seconds.", e);
             }
         }
 
@@ -152,16 +210,33 @@ namespace BuildXL.Engine.DirectGraph
             private const int PendingResponses = 64;
 
             private readonly IDirectGraphGraphBuilder m_graphBuilder;
+            private readonly byte[] m_authenticationToken;
             private readonly Action<GraphOperation> m_onOperationReceived;
             private readonly TaskCompletionSource<bool> m_completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource<bool> m_callFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly object m_callLifetimeLock = new();
+            private bool m_stopping;
             private int m_calls;
+            private string m_failure;
 
             public Task Completion => m_completion.Task;
+            public bool HasAcceptedStream => Volatile.Read(ref m_calls) != 0;
+            public string Failure => Volatile.Read(ref m_failure);
 
-            public ServiceImplementation(IDirectGraphGraphBuilder graphBuilder, Action<GraphOperation> onOperationReceived)
+            public ServiceImplementation(IDirectGraphGraphBuilder graphBuilder, Action<GraphOperation> onOperationReceived, string authenticationToken)
             {
                 m_graphBuilder = graphBuilder;
                 m_onOperationReceived = onOperationReceived;
+                m_authenticationToken = Encoding.UTF8.GetBytes(authenticationToken);
+            }
+
+            public Task StopAcceptingCalls()
+            {
+                lock (m_callLifetimeLock)
+                {
+                    m_stopping = true;
+                    return HasAcceptedStream ? m_callFinished.Task : Task.CompletedTask;
+                }
             }
 
             public override async Task BuildGraph(
@@ -169,15 +244,48 @@ namespace BuildXL.Engine.DirectGraph
                 IServerStreamWriter<GraphOperationResponse> responseStream,
                 ServerCallContext context)
             {
-                // The builder keeps the operation and value ids of the stream it serves, so a graph is built over exactly
-                // one call. A second one, concurrent or not, would mix its ids with the first one's.
-                if (Interlocked.Increment(ref m_calls) > 1)
+                var tokens = context.RequestHeaders
+                    .Where(entry => entry.Key == DirectGraphProtocol.AuthenticationTokenHeaderName)
+                    .ToArray();
+                if (tokens.Length != 1 || tokens[0].IsBinary ||
+                    tokens[0].Value.Length != m_authenticationToken.Length ||
+                    !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(tokens[0].Value), m_authenticationToken))
                 {
-                    throw new RpcException(new Status(
-                        StatusCode.FailedPrecondition,
-                        "This DirectGraph server has already accepted a BuildGraph call. A graph is built over exactly one stream."));
+                    // Unauthorized calls must neither reserve the stream nor change the legitimate client's result.
+                    throw new RpcException(new Status(StatusCode.Unauthenticated, "A valid DirectGraph capability token is required."));
                 }
 
+                lock (m_callLifetimeLock)
+                {
+                    if (m_stopping)
+                    {
+                        throw new RpcException(new Status(StatusCode.Unavailable, "The DirectGraph server is shutting down."));
+                    }
+
+                    // The builder's operation and value ids belong to exactly one call.
+                    if (Interlocked.Increment(ref m_calls) > 1)
+                    {
+                        const string Error = "This DirectGraph server has already accepted a BuildGraph call. A graph is built over exactly one stream.";
+                        Interlocked.CompareExchange(ref m_failure, Error, null);
+                        throw new RpcException(new Status(StatusCode.FailedPrecondition, Error));
+                    }
+                }
+
+                try
+                {
+                    await BuildGraphCoreAsync(requestStream, responseStream, context);
+                }
+                finally
+                {
+                    m_callFinished.TrySetResult(true);
+                }
+            }
+
+            private async Task BuildGraphCoreAsync(
+                IAsyncStreamReader<GraphOperation> requestStream,
+                IServerStreamWriter<GraphOperationResponse> responseStream,
+                ServerCallContext context)
+            {
                 // Reading, handling and responding overlap, so an emitter that sends ahead is not held up by decoding or
                 // by writing responses. Handling itself stays strictly sequential and in stream order.
                 var operations = System.Threading.Channels.Channel.CreateBounded<GraphOperation>(
@@ -222,6 +330,7 @@ namespace BuildXL.Engine.DirectGraph
                 var failure = handlingFailure is OperationCanceledException && writingFailure != null ? writingFailure : handlingFailure ?? writingFailure;
                 if (failure != null)
                 {
+                    Interlocked.CompareExchange(ref m_failure, failure.Message, null);
                     ExceptionDispatchInfo.Capture(failure).Throw();
                 }
 

@@ -484,6 +484,7 @@ namespace Test.BuildXL.Scheduler
                 TempCleaner = new TestMoveDeleteCleaner(tempDirectory);
 
                 State = new PipExecutionState(
+                    frontEndController: null,
                     configuration,
                     LoggingContext,
                     cache: new PipTwoPhaseCache(LoggingContext, Cache, context, PathExpander),

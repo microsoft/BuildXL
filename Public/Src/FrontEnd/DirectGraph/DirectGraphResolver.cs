@@ -260,7 +260,7 @@ namespace BuildXL.FrontEnd.DirectGraph
             var arguments = string.Join(
                 " ",
                 (m_resolverSettings.Arguments ?? Array.Empty<string>()).Select(CommandLineEscaping.EscapeAsCommandLineWord));
-            var buildParameters = m_workspaceResolver.CreateBuildParameters(server.Endpoint);
+            var buildParameters = m_workspaceResolver.CreateBuildParameters(server.Endpoint, server.AuthenticationToken);
 
             var result = await FrontEndUtilities.RunSandboxedToolAsync(
                 m_context,

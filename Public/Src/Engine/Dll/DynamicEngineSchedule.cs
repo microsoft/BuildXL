@@ -15,6 +15,7 @@ using BuildXL.Engine.Cache;
 using BuildXL.Engine.Cache.Artifacts;
 using BuildXL.Engine.Cache.Fingerprints;
 using BuildXL.Engine.Distribution;
+using BuildXL.FrontEnd.Sdk;
 using BuildXL.Native.IO;
 using BuildXL.Pips;
 using BuildXL.Pips.Filter;
@@ -105,6 +106,7 @@ namespace BuildXL.Engine
             // DYNAMIC-GRAPH: Finalization may only attach the graph once.
             Contract.Assert(m_finalizedPipGraph == null || ReferenceEquals(m_finalizedPipGraph, pipGraph));
             m_finalizedPipGraph = pipGraph;
+            Scheduler?.ReleaseFrontEndController();
         }
 
         /// <summary>
@@ -239,12 +241,13 @@ namespace BuildXL.Engine
         }
 
         /// <summary>
-        /// Creates an EngineSchedule for a live pip graph.
+        /// Creates a live schedule with the frontend controller used by executing pip creators.
         /// </summary>
         [SuppressMessage("Microsoft.Reliability", "CA2000:Dispose objects before losing scope",
              Justification = "The disposable objects ownership is handed over to the returned DynamicEngineSchedule that is responsible for disposing.")]
         [SuppressMessage("Microsoft.Design", "CA1011:ConsiderPassingBaseTypesAsParameters")]
         public static DynamicEngineSchedule Create(
+            IFrontEndController frontEndController,
             LoggingContext loggingContext,
             EngineContext context,
             CacheInitializer cacheInitializer,
@@ -347,6 +350,7 @@ namespace BuildXL.Engine
                 }
 
                 scheduler = new Scheduler.DynamicScheduler(
+                    frontEndController,
                     pipGraph,
                     pipQueue,
                     context,
@@ -1707,9 +1711,10 @@ namespace BuildXL.Engine
                 m_updateStatusAction.Dispose();
             }
 
-            Context.EngineCounters.MeasuredDispose(SchedulingQueue, EngineCounter.SchedulingQueueDisposeDuration);
-
+            // Graph construction can fail while the drain thread is still using the queue.
             Context.EngineCounters.MeasuredDispose(Scheduler, EngineCounter.SchedulerDisposeDuration);
+
+            Context.EngineCounters.MeasuredDispose(SchedulingQueue, EngineCounter.SchedulingQueueDisposeDuration);
 
             // Make sure to dispose the scheduler before the TempCleaner so we make sure no pips are still
             // registering their temp directories to be cleaned.
@@ -1996,6 +2001,7 @@ namespace BuildXL.Engine
                 try
                 {
                     scheduler = new Scheduler.DynamicScheduler(
+                        frontEndController: null,
                         await pipGraphTask,
                         pipQueue,
                         await pipExecutionContextTask,

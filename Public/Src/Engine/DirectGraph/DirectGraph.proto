@@ -86,6 +86,7 @@ message Registration {
 // Required enum fields use their UNSPECIFIED zero value for the same purpose.
 message AddProcessRequest {
     // One of the moduleNames configured on the DirectGraph resolver serving this stream, spelled exactly as configured.
+    // Under dynamic graph mode, when a pip is created by another pip, the created pip may only use its creator's module as declared provenance.
     string module = 1;
 
     // Stable name of the target that owns this pip, within the module.
@@ -233,6 +234,8 @@ message ProcessOptions {
     bool unsafe_disable_full_reparse_point_resolving = 19;
     // Runs the process without sandbox observation tracking and disables cache lookup.
     bool unsafe_disable_sandboxing = 20;
+    // Allows this process to create pips through its own execution-time DirectGraph endpoint. Dynamic graph only.
+    bool may_create_pips = 21;
 }
 
 enum DoubleWritePolicy {

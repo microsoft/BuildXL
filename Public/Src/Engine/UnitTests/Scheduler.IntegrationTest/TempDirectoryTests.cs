@@ -189,6 +189,7 @@ namespace IntegrationTest.BuildXL.Scheduler
                 Operation.WriteFile(CreateOutputFileArtifact())
             });
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -204,6 +205,7 @@ namespace IntegrationTest.BuildXL.Scheduler
             var destFile = CreateOutputFileArtifact(TempRoot);
             var copyFilePip = CreateAndScheduleCopyFile(srcFile, destFile);
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -221,6 +223,7 @@ namespace IntegrationTest.BuildXL.Scheduler
                 Operation.WriteFile(CreateOutputFileArtifact(TempRoot))
             }).Process;
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -241,6 +244,7 @@ namespace IntegrationTest.BuildXL.Scheduler
             builder.AddOutputDirectory(opaqueDirPath, SealDirectoryKind.Opaque);
             SchedulePipBuilder(builder);
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -262,6 +266,7 @@ namespace IntegrationTest.BuildXL.Scheduler
             TempRootPath,
             tempOut.Path);
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -288,6 +293,7 @@ namespace IntegrationTest.BuildXL.Scheduler
             builder.AddOutputDirectory(opaqueDirPath, SealDirectoryKind.Opaque);
             SchedulePipBuilder(builder);
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -314,6 +320,7 @@ namespace IntegrationTest.BuildXL.Scheduler
             builder.AddOutputDirectory(tempDirPath, SealDirectoryKind.Opaque);
             var pip = SchedulePipBuilder(builder).Process;
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -336,6 +343,7 @@ namespace IntegrationTest.BuildXL.Scheduler
             builderWithOutputDirectory.AddOutputDirectory(tempDirPath, SealDirectoryKind.Opaque);
             SchedulePipBuilder(builderWithOutputDirectory);
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -361,6 +369,7 @@ namespace IntegrationTest.BuildXL.Scheduler
             builderWithOutputDirectory.AddOutputDirectory(outputDirPath, sealDirectoryKind);
             SchedulePipBuilder(builderWithOutputDirectory);
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -381,6 +390,7 @@ namespace IntegrationTest.BuildXL.Scheduler
 
             CreateAndSchedulePipWithTemp(tempArtifactType, out var tempOut, tempRoot: sealDir.Path);
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
             AssertErrorEventLogged(LogEventId.InvalidGraphSinceArtifactPathOverlapsTempPath);
         }
@@ -396,6 +406,7 @@ namespace IntegrationTest.BuildXL.Scheduler
             var childTemp = CreateUniqueDirectory(parentTemp);
             CreateAndSchedulePipWithTemp(tempArtifactType, out var tempOut2, childTemp);
 
+            PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
             PipGraphBuilder.Build();
         }
 
@@ -416,6 +427,7 @@ namespace IntegrationTest.BuildXL.Scheduler
                 CreateAndSchedulePipWithTemp(tempArtifactType, out var tempOut1);
                 CreateAndSchedulePipWithTemp(tempArtifactType, out var tempOut2);
 
+                PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
                 PipGraphBuilder.Build();
             }
             catch(Exception e)

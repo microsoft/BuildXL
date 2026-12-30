@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using BuildXL.Pips.DirectedGraph;
 using BuildXL.Pips.Operations;
 using BuildXL.Storage.Fingerprints;
@@ -23,6 +24,26 @@ namespace BuildXL.Pips.Graph
     public interface IDynamicGraph : IPipGraphFileSystemView, IQueryablePipDependencyGraph
     {
         /// <summary>
+        /// Marks frontend evaluation complete and waits until graph mutation has ended. False means admission was aborted.
+        /// </summary>
+        Task<bool> CompleteEvaluationAsync();
+
+        /// <summary>
+        /// Notifies that the scheduler has finished processing a pip admission, whether or not the pip was selected for execution.
+        /// </summary>
+        void NotifyPipAdmissionProcessed();
+
+        /// <summary>
+        /// Notifies that a pip creator (a pip with mayCreatePips: true) is about to execute.
+        /// </summary>
+        void NotifyPipCreatorScheduled();
+
+        /// <summary>
+        /// Notifies that a pip creator (a pip with mayCreatePips: true) has completed, successfully or not.
+        /// </summary>
+        void NotifyPipCreatorCompleted();
+
+        /// <summary>
         /// Pip table containing the pips admitted so far.
         /// </summary>
         IPipTable PipTable { get; }
@@ -40,6 +61,7 @@ namespace BuildXL.Pips.Graph
         /// <summary>
         /// Produces a notification after each pip and all its incoming edges have been committed.
         /// Notifications committed before enumeration starts must be retained.
+        /// Only one admission consumer is supported.
         /// </summary>
         IAsyncEnumerable<PipId> ReadPipAdmissionsAsync(CancellationToken cancellationToken);
 

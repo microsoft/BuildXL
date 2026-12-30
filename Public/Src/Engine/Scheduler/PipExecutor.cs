@@ -18,6 +18,7 @@ using OperationHints = BuildXL.Cache.ContentStore.Interfaces.Sessions.OperationH
 using BuildXL.Engine.Cache.Artifacts;
 using BuildXL.Engine.Cache.Fingerprints;
 using BuildXL.Engine.Cache.Fingerprints.TwoPhase;
+using BuildXL.Engine.DirectGraph;
 using BuildXL.Interop;
 using BuildXL.Ipc.Common;
 using BuildXL.Ipc.Interfaces;
@@ -1598,8 +1599,33 @@ namespace BuildXL.Scheduler
                 }
             }
 
-            // Service related pips cannot be cancelled
             bool allowResourceBasedCancellation = !pip.ProcessOptions.HasFlag(Process.Options.Uncancellable) && (pip.ServiceInfo == null || pip.ServiceInfo.Kind == ServicePipKind.None);
+
+            Contract.Assert(!pip.MayCreatePips ||
+                (configuration.Engine.UnsafeEnableDynamicGraph &&
+                 environment.PipGraphView is IMutablePipGraph &&
+                 environment.State.FrontEndController != null));
+            DirectGraphPipExecutionSession graphSession = null;
+            try
+            {
+                if (pip.MayCreatePips)
+                {
+                    graphSession = new DirectGraphPipExecutionSession(
+                        context,
+                        (IMutablePipGraph)environment.PipGraphView,
+                        configuration,
+                        pip,
+                        environment.State.FrontEndController.CreateProcessBuilder,
+                        operationContext.LoggingContext);
+                }
+            }
+            catch (IOException e)
+            {
+                Logger.Log.DynamicPipGraphConstructionFailed(operationContext.LoggingContext, processDescription, e.Message);
+                return ExecutionResult.GetFailureNotRunResult(operationContext);
+            }
+
+            using var graphSessionScope = graphSession;
 
             DateTime start = DateTime.UtcNow;
 
@@ -1622,8 +1648,20 @@ namespace BuildXL.Scheduler
                             processIdListener,
                             detoursEventListener,
                             runLocation,
-                            start);
+                            start,
+                            graphSession == null ? null : new[] { graphSession.ChannelEnvironmentVariable, graphSession.AuthenticationTokenEnvironmentVariable });
                     });
+
+            bool graphFailed = false;
+            if (graphSession != null)
+            {
+                await graphSession.ShutdownAsync();
+                graphFailed = graphSession.TryGetFailure(out string graphError);
+                if (graphFailed)
+                {
+                    Logger.Log.DynamicPipGraphConstructionFailed(operationContext.LoggingContext, processDescription, graphError);
+                }
+            }
 
             start = DateTime.UtcNow;
             processExecutionResult.ReportSandboxedExecutionResult(executionResult);
@@ -1655,8 +1693,8 @@ namespace BuildXL.Scheduler
                 // Retry results may lack the execution-time fields required for post-processing.
                 processExecutionResult.SetResult(
                     operationContext,
-                    retryDisallowed ? PipResultStatus.Failed : PipResultStatus.Canceled,
-                    executionResult.RetryInfo);
+                    graphFailed || retryDisallowed ? PipResultStatus.Failed : PipResultStatus.Canceled,
+                    graphFailed && !retryDisallowed ? null : executionResult.RetryInfo);
 
                 if (fileAccessReportingContext != null)
                 {
@@ -1705,7 +1743,7 @@ namespace BuildXL.Scheduler
                 Contract.Assert(false, "Unexpected execution result " + executionResult.Status);
             }
 
-            bool succeeded = executionResult.Status == SandboxedProcessPipExecutionStatus.Succeeded;
+            bool succeeded = !graphFailed && executionResult.Status == SandboxedProcessPipExecutionStatus.Succeeded;
 
             if (executionResult.Status == SandboxedProcessPipExecutionStatus.ExecutionFailed ||
                 executionResult.Status == SandboxedProcessPipExecutionStatus.FileAccessMonitoringFailed)
@@ -2033,7 +2071,8 @@ namespace BuildXL.Scheduler
             Action<int> processIdListener,
             IDetoursEventListener detoursEventListener,
             ProcessRunLocation runLocation,
-            DateTime start)
+            DateTime start,
+            IReadOnlyList<KeyValuePair<string, string>> executionEnvironmentOverrides)
         {
             var context = environment.Context;
             var counters = environment.Counters;
@@ -2267,7 +2306,8 @@ namespace BuildXL.Scheduler
                         pipGraphFileSystemView: environment.PipGraphView,
                         runLocation: runLocation,
                         sandboxFileSystemView: environment.State.FileSystemView,
-                        verboseProcessLogging: verboseLogging);
+                        verboseProcessLogging: verboseLogging,
+                        executionEnvironmentOverrides: executionEnvironmentOverrides);
 
                     resourceScope.RegisterQueryRamUsageMb(
                         () =>

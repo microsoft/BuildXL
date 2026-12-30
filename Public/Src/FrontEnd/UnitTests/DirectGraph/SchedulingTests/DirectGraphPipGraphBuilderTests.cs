@@ -4,8 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using BuildXL.Engine.DirectGraph;
 using BuildXL.Pips;
 using BuildXL.Pips.Builders;
@@ -13,6 +15,7 @@ using BuildXL.Pips.Graph;
 using BuildXL.Pips.Operations;
 using BuildXL.Utilities.Core;
 using BuildXL.Utilities.Instrumentation.Common;
+using Grpc.Net.Client;
 using Test.BuildXL.TestUtilities;
 using Test.BuildXL.TestUtilities.Xunit;
 using Xunit;
@@ -47,6 +50,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
         public DirectGraphPipGraphBuilderTests(ITestOutputHelper output)
             : base(output)
         {
+            RegisterEventSource(global::BuildXL.Engine.DirectGraph.ETWLogger.Log);
             m_context = BuildXLContext.CreateInstanceForTesting();
             m_pipGraph = new TestEnv.TestPipGraph();
             m_root = AbsolutePath.Create(m_context.PathTable, A("c", "test"));
@@ -58,7 +62,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
         /// A builder refuses every operation after the first one it rejects, so a test that exercises several
         /// distinct rejections needs a fresh builder for each.
         /// </summary>
-        private DirectGraphPipGraphBuilder CreateBuilder(TryRegisterExport registerExport = null) =>
+        private DirectGraphPipGraphBuilder CreateBuilder(TryRegisterExport registerExport = null, bool traceOperation = false) =>
             new DirectGraphPipGraphBuilder(
                 m_context.PathTable,
                 m_pipGraph,
@@ -71,8 +75,226 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
                     return true;
                 }),
                 new LoggingContext("Test"),
-                traceOperation: false,
+                traceOperation: traceOperation,
                 counters: m_counters);
+
+        [Fact]
+        public void PipCreatorsPreserveSharedSymbolsWithIndependentChildIdentities()
+        {
+            var symbol = FullSymbol.Create(m_context.SymbolTable, "sharedTarget");
+            PipConstructionHelper CreateHelper(long creatorHash) => PipConstructionHelper.Create(
+                m_context,
+                m_root,
+                m_root,
+                m_root,
+                m_pipGraph,
+                ModuleId.Create(m_context.StringTable, TestModule),
+                TestModule,
+                RelativePath.Invalid,
+                symbol,
+                new LocationData(m_root.Combine(m_context.PathTable, "spec.dsc"), 0, 0),
+                QualifierId.Unqualified,
+                pipCreatorSemiStableHash: creatorHash);
+
+            Process CreateProcess(PipConstructionHelper helper)
+            {
+                using var builder = ProcessBuilder.CreateForTesting(m_context.PathTable, new NoOpCredentialScanner(), new LoggingContext("Test"));
+                builder.Executable = FileArtifact.CreateSourceFile(m_root.Combine(m_context.PathTable, "tool.exe"));
+                builder.AddInputFile(builder.Executable);
+                Assert.True(builder.TryFinish(helper, out var process, out _));
+                return process;
+            }
+
+            var firstHelper = CreateHelper(1);
+            var secondHelper = CreateHelper(2);
+            var repeatedHelper = CreateHelper(1);
+            var first = CreateProcess(firstHelper);
+            var second = CreateProcess(secondHelper);
+            var repeated = CreateProcess(repeatedHelper);
+
+            Assert.Equal(symbol, first.Provenance.OutputValueSymbol);
+            Assert.Equal(symbol, second.Provenance.OutputValueSymbol);
+            Assert.NotEqual(first.SemiStableHash, second.SemiStableHash);
+            Assert.Equal(first.SemiStableHash, repeated.SemiStableHash);
+            var firstDirectory = firstHelper.GetUniqueTempDirectory();
+            Assert.NotEqual(firstDirectory, secondHelper.GetUniqueTempDirectory());
+            Assert.Equal(firstDirectory, repeatedHelper.GetUniqueTempDirectory());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void VerboseTracingRedactsEnvironmentValuesWithoutChangingOperations(bool registeredEarlier)
+        {
+            const string environmentValue = "direct-graph-sensitive-environment-value";
+            var builder = CreateBuilder(traceOperation: true);
+            uint value = Text(environmentValue);
+            GraphOperation registrationOperation = null;
+            if (registeredEarlier)
+            {
+                registrationOperation = new GraphOperation
+                {
+                    OperationId = 1,
+                    AddWriteFile = new AddWriteFileRequest
+                    {
+                        Module = TestModule,
+                        Symbol = "earlier",
+                        Destination = Path("earlier.txt"),
+                        Content = Text("ordinary content"),
+                    },
+                };
+                Assert.Equal(GraphOperationResponseStatus.Success, Send(builder, registrationOperation).Status);
+            }
+
+            var request = NewProcess("environment", "environment.txt");
+            request.EnvironmentVariables.Add(new EnvironmentVariableEntry
+            {
+                Name = Text("REGULAR_VARIABLE"),
+                Value = value,
+            });
+            var operation = new GraphOperation { OperationId = 2, AddProcess = request };
+            Assert.Equal(GraphOperationResponseStatus.Success, Send(builder, operation).Status);
+
+            Assert.Equal(environmentValue, Assert.Single((registrationOperation ?? operation).NewStrings, r => r.Id == value).Value);
+            Assert.Equal(value, operation.AddProcess.EnvironmentVariables.Single().Value);
+            var variable = Assert.Single(ProcessOf("environment").EnvironmentVariables,
+                v => v.Name.ToString(m_context.StringTable) == "REGULAR_VARIABLE");
+            Assert.False(variable.IsPassThrough);
+            Assert.Equal(environmentValue, variable.Value.ToString(m_context.PathTable));
+            Assert.DoesNotContain(environmentValue, EventListener.GetLog());
+            Assert.Contains("[REDACTED]", EventListener.GetLog());
+            AssertVerboseEventLogged(global::BuildXL.Engine.DirectGraph.Tracing.LogEventId.GraphOperationReceived, count: registeredEarlier ? 2 : 1);
+        }
+
+        [Theory]
+        [InlineData(true, TestModule, true)]
+        [InlineData(false, TestModule, true)]
+        [InlineData(true, "anotherModule", false)]
+        [InlineData(true, "sibling", false)]
+        [InlineData(true, "TestModule", false)]
+        [InlineData(false, TestModule, true, false)]
+        [InlineData(true, TestModule, true, false)]
+        [InlineData(true, TestModule, true, true, true)]
+        public async Task ExecutionSessionChecksCompletionAndModuleOwnership(
+            bool sendComplete, string targetModule, bool allowed, bool sendOperations = true, bool repeatStream = false)
+        {
+            var response = Send(new GraphOperation { OperationId = 1, AddProcess = NewProcess("creator", "creator.txt") });
+            Assert.Equal(GraphOperationResponseStatus.Success, response.Status);
+            var creator = ProcessOf("creator");
+            var configuration = new global::BuildXL.Utilities.Configuration.Mutable.CommandLineConfiguration();
+            configuration.Layout.ObjectDirectory = m_root.Combine(m_context.PathTable, "obj");
+            configuration.Layout.RedirectedDirectory = m_root.Combine(m_context.PathTable, "redirected");
+            configuration.Layout.TempDirectory = m_root.Combine(m_context.PathTable, "temp");
+
+            using var session = new DirectGraphPipExecutionSession(
+                m_context,
+                m_pipGraph,
+                configuration,
+                creator,
+                () => ProcessBuilder.CreateForTesting(m_context.PathTable, new NoOpCredentialScanner(), new LoggingContext("Test")),
+                new LoggingContext("Test"));
+            var channel = GrpcChannel.ForAddress(
+                $"http://{session.ChannelEnvironmentVariable.Value}",
+                new GrpcChannelOptions { HttpHandler = new SocketsHttpHandler { UseProxy = false }, DisposeHttpClient = true });
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+                var headers = new Grpc.Core.Metadata
+                {
+                    { DirectGraphProtocol.AuthenticationTokenHeaderName, session.AuthenticationTokenEnvironmentVariable.Value },
+                };
+                using (var call = new DirectGraphService.DirectGraphServiceClient(channel).BuildGraph(headers: headers, cancellationToken: timeout.Token))
+                {
+                    if (sendOperations)
+                    {
+                        await call.RequestStream.WriteAsync(new GraphOperation
+                        {
+                            OperationId = 1,
+                            ProtocolVersion = DirectGraphProtocol.Version,
+                            NewPaths =
+                            {
+                                new Registration { Id = 0, Value = m_root.Combine(m_context.PathTable, "first.txt").ToString(m_context.PathTable) },
+                                new Registration { Id = 1, Value = m_root.Combine(m_context.PathTable, "runtime.txt").ToString(m_context.PathTable) },
+                            },
+                            NewStrings = { new Registration { Id = 0, Value = "runtime" } },
+                            AddWriteFile = new AddWriteFileRequest
+                            {
+                                Module = TestModule,
+                                Symbol = "child",
+                                Destination = 0,
+                                Content = 0,
+                            },
+                        });
+                        Assert.True(await call.ResponseStream.MoveNext(timeout.Token));
+                        Assert.Equal(GraphOperationResponseStatus.Success, call.ResponseStream.Current.Status);
+                        await call.RequestStream.WriteAsync(new GraphOperation
+                        {
+                            OperationId = 2,
+                            ProtocolVersion = DirectGraphProtocol.Version,
+                            AddWriteFile = new AddWriteFileRequest { Module = targetModule, Symbol = "child", Destination = 1, Content = 0 },
+                        });
+                        Assert.True(await call.ResponseStream.MoveNext(timeout.Token));
+                        Assert.Equal(allowed ? GraphOperationResponseStatus.Success : GraphOperationResponseStatus.InvalidRequest, call.ResponseStream.Current.Status);
+                    }
+
+                    if (sendComplete)
+                    {
+                        await call.RequestStream.WriteAsync(new GraphOperation
+                        {
+                            OperationId = 3,
+                            ProtocolVersion = DirectGraphProtocol.Version,
+                            Complete = new CompleteRequest(),
+                        });
+                        Assert.True(await call.ResponseStream.MoveNext(timeout.Token));
+                    }
+
+                    await call.RequestStream.CompleteAsync();
+                    Assert.False(await call.ResponseStream.MoveNext(timeout.Token));
+                }
+
+                if (repeatStream)
+                {
+                    using var repeatedCall = new DirectGraphService.DirectGraphServiceClient(channel).BuildGraph(headers: headers, cancellationToken: timeout.Token);
+                    await repeatedCall.RequestStream.CompleteAsync();
+                    var failure = await Assert.ThrowsAsync<Grpc.Core.RpcException>(() => repeatedCall.ResponseStream.MoveNext(timeout.Token));
+                    Assert.Equal(Grpc.Core.StatusCode.FailedPrecondition, failure.StatusCode);
+                }
+
+                await session.ShutdownAsync();
+                Assert.Equal(!sendComplete || !allowed || repeatStream, session.TryGetFailure(out string error));
+                if (repeatStream)
+                {
+                    Assert.Contains("already accepted a BuildGraph call", error);
+                }
+                else if (!allowed)
+                {
+                    Assert.Contains(targetModule, error);
+                    Assert.Contains("must belong to their creator's module", error);
+                }
+                else if (!sendComplete)
+                {
+                    Assert.Contains("without calling Complete", error);
+                }
+
+                var writes = m_pipGraph.RetrieveScheduledPips().OfType<WriteFile>().ToList();
+                Assert.Equal(sendOperations ? (allowed ? 2 : 1) : 0, writes.Count);
+                if (allowed && sendOperations)
+                {
+                    var first = Assert.Single(writes, pip => pip.Destination.Path == m_root.Combine(m_context.PathTable, "first.txt"));
+                    var created = Assert.Single(writes, pip => pip.Destination.Path == m_root.Combine(m_context.PathTable, "runtime.txt"));
+                    var provenance = created.Provenance;
+                    Assert.Equal(targetModule, provenance.ModuleName.ToString(m_context.StringTable));
+                    Assert.Equal(creator.Provenance.ModuleId, provenance.ModuleId);
+                    Assert.Equal(creator.Provenance.Token, provenance.Token);
+                    Assert.Equal(first.Provenance.OutputValueSymbol, provenance.OutputValueSymbol);
+                    Assert.NotEqual(first.SemiStableHash, created.SemiStableHash);
+                }
+            }
+            finally
+            {
+                channel.Dispose();
+            }
+        }
 
         [Fact]
         public void EveryPipKindIsConstructedAndCarriesItsOwnProvenance()
@@ -534,7 +756,9 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             m_sandboxConfiguration.UnsafeSandboxConfigurationMutable.DoubleWritePolicy = RewritePolicy.AllowSameContentDoubleWrites;
             m_sandboxConfiguration.PreserveOutputsForIncrementalTool = true;
 
-            var withoutOptions = Send(new GraphOperation { OperationId = 1, AddProcess = NewProcess("plain", output: "plain.txt") });
+            var plainRequest = NewProcess("plain", output: "plain.txt");
+            plainRequest.RetryExitCodes.Add(4);
+            var withoutOptions = Send(new GraphOperation { OperationId = 1, AddProcess = plainRequest });
             XAssert.AreEqual(GraphOperationResponseStatus.Success, withoutOptions.Status, withoutOptions.Error);
 
             var request = NewProcess("dependsOnOs", output: "os.txt");
@@ -543,6 +767,7 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
                 DependsOnCurrentHostOsDirectories = true,
                 UnsafeSkipGlobalDependencies = true,
                 UnsafeAllowPreservedOutputs = true,
+                MayCreatePips = true,
             };
             request.DoubleWritePolicy = global::BuildXL.Engine.DirectGraph.DoubleWritePolicy.DoubleWritesAreErrors;
             request.AbsentPathProbeInUndeclaredOpaqueMode = AbsentPathProbeMode.Strict;
@@ -554,7 +779,6 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             request.SuccessExitCodes.Add(1);
             request.SucceedFastExitCodes.Add(2);
             request.UncacheableExitCodes.Add(3);
-            request.RetryExitCodes.Add(4);
             request.OutputFiles.Add(new OutputFile { Path = Path("optional.txt"), Existence = FileExistenceKind.Optional });
             request.OutputFiles.Add(new OutputFile { Path = Path("temporary.txt"), Existence = FileExistenceKind.Temporary });
             request.BreakawayChildProcesses.Add(new global::BuildXL.Engine.DirectGraph.BreakawayChildProcess
@@ -573,6 +797,16 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
 
             XAssert.IsFalse(plain.ProcessOptions.HasFlag(Process.Options.DependsOnCurrentOs));
             XAssert.IsTrue(dependsOnOs.ProcessOptions.HasFlag(Process.Options.DependsOnCurrentOs));
+            XAssert.IsFalse(plain.MayCreatePips);
+            XAssert.IsTrue(dependsOnOs.MayCreatePips);
+            XAssert.IsFalse(plain.ProcessOptions.HasFlag(Process.Options.Uncancellable));
+            XAssert.IsTrue(dependsOnOs.ProcessOptions.HasFlag(Process.Options.Uncancellable));
+            XAssert.IsFalse(plain.DisableRetries);
+            XAssert.IsTrue(dependsOnOs.DisableRetries);
+            Assert.DoesNotContain(plain.EnvironmentVariables, variable => variable.Name.ToString(m_context.StringTable) == Process.DirectGraphChannelEnvironmentVariable);
+            var channel = Assert.Single(dependsOnOs.EnvironmentVariables, variable => variable.Name.ToString(m_context.StringTable) == Process.DirectGraphChannelEnvironmentVariable);
+            Assert.True(channel.IsPassThrough);
+            Assert.False(channel.Value.IsValid);
 
             // Unset options and policies get what a DScript process gets: global dependencies are required and the
             // build's double-write policy applies. A policy set on the process overrides it.
@@ -599,7 +833,8 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             XAssert.ArrayEqual(new[] { 1, 2, 3 }, dependsOnOs.SuccessExitCodes.ToArray());
             XAssert.ArrayEqual(new[] { 2 }, dependsOnOs.SucceedFastExitCodes.ToArray());
             XAssert.ArrayEqual(new[] { 3 }, dependsOnOs.UncacheableExitCodes.ToArray());
-            XAssert.ArrayEqual(new[] { 4 }, dependsOnOs.RetryExitCodes.ToArray());
+            XAssert.ArrayEqual(new[] { 4 }, plain.RetryExitCodes.ToArray());
+            XAssert.AreEqual(0, dependsOnOs.RetryExitCodes.Length);
 
             // Each output file keeps the existence it was declared with.
             var existence = dependsOnOs.FileOutputs.ToDictionary(
@@ -675,18 +910,47 @@ namespace Test.BuildXL.FrontEnd.DirectGraph
             }
         }
 
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void MayCreatePipsNormalizesRequestedChannel(bool mayCreatePips, bool isPassThrough)
+        {
+            var request = NewProcess("channel", "channel.txt");
+            request.Options = new global::BuildXL.Engine.DirectGraph.ProcessOptions { MayCreatePips = mayCreatePips };
+            request.EnvironmentVariables.Add(new EnvironmentVariableEntry
+            {
+                Name = Text(Process.DirectGraphChannelEnvironmentVariable),
+                Value = Text("preexisting-value"),
+                IsPassThrough = isPassThrough,
+            });
+            var response = Send(new GraphOperation { OperationId = 1, AddProcess = request });
+            Assert.Equal(GraphOperationResponseStatus.Success, response.Status);
+
+            var channel = Assert.Single(ProcessOf("channel").EnvironmentVariables, variable => variable.Name.ToString(m_context.StringTable) == Process.DirectGraphChannelEnvironmentVariable);
+            Assert.Equal(mayCreatePips || isPassThrough, channel.IsPassThrough);
+            if (mayCreatePips || isPassThrough)
+            {
+                Assert.False(channel.Value.IsValid);
+            }
+            else
+            {
+                Assert.Equal("preexisting-value", channel.Value.ToString(m_context.PathTable));
+            }
+        }
+
         [Fact]
         public void EveryProcessFlagIsSetByAWireOptionOrListedAsNotOnTheWire()
         {
-            // The flags no wire option sets. A flag added to Process.Options fails this test until someone either puts
+            // The flags no wire option sets, directly or implicitly. A new flag fails this test until someone either puts
             // it on the wire or lists it here.
             const Process.Options notOnTheWire =
                 Process.Options.ProducesPathIndependentOutputs // no frontend sets it
                 | Process.Options.HasPreserveOutputAllowlist // DScript's unsafe preserveOutputAllowlist, not on the wire
                 | Process.Options.DependsOnWindowsProgramData // DScript has no setting for it
                 | Process.Options.EnableAzureDevOpsTestResultsPublishing // not yet exposed by DirectGraph
-                | Process.Options.BypassFingerprintSalt // explicitly not public in DScript
-                | Process.Options.DisableRetries; // not exposed by DirectGraph
+                | Process.Options.BypassFingerprintSalt; // explicitly not public in DScript
 
             ulong operationId = 0;
 

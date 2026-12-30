@@ -106,6 +106,14 @@ namespace BuildXL.FrontEnd.Core
         /// <nodoc />
         public FrontEndContext FrontEndContext { get; private set; }
 
+        /// <inheritdoc />
+        public BuildXL.Pips.Builders.ProcessBuilder CreateProcessBuilder() =>
+            BuildXL.Pips.Builders.ProcessBuilder.Create(
+                FrontEndContext.PathTable,
+                FrontEndContext.GetPipDataBuilder(),
+                FrontEndContext.CredentialScanner,
+                FrontEndContext.LoggingContext);
+
         /// <summary>
         /// The Factory to create frontends
         /// </summary>

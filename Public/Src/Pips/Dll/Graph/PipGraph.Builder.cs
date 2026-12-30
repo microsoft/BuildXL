@@ -281,6 +281,12 @@ namespace BuildXL.Pips.Graph
             /// </summary>
             public PipGraph Build()
             {
+                // Do not seal the graph or take its exclusive lock while executing pip creators may still add pips.
+                if (!CompleteEvaluationAsync().GetAwaiter().GetResult())
+                {
+                    return null;
+                }
+
                 if (!IsImmutable)
                 {
                     using (LockManager?.AcquireGlobalExclusiveLock())
@@ -344,11 +350,6 @@ namespace BuildXL.Pips.Graph
                             m_counters.LogAsStatistics("PipGraph.Builder", LoggingContext);
 
                             LockManager = null;
-
-                            // DYNAMIC-GRAPH: For this stage, we can complete pip admissions after Build() is called, which
-                            // happens when all the frontends are done evaluation. In the future, when pips can create new pips
-                            // we should remove this and determine the end of asmissions by some other mechanism.
-                            CompletePipAdmissions();
                         }
                     }
                 }
@@ -1310,9 +1311,32 @@ namespace BuildXL.Pips.Graph
                 outputsByPath = new Dictionary<AbsolutePath, FileArtifact>(process.FileOutputs.Length);
                 var outputDirectorySet = new HashSet<AbsolutePath>();
 
+                if (process.MayCreatePips && !m_configuration.Engine.UnsafeEnableDynamicGraph)
+                {
+                    LogEventWithPipProvenance(Logger.ScheduleFailAddPipMayCreatePipsRequiresDynamicGraph, process);
+                    return false;
+                }
+
                 if (process.DisableRetries && process.RetryExitCodes.Length != 0)
                 {
                     LogEventWithPipProvenance(Logger.ScheduleFailAddPipInvalidRetryConfiguration, process);
+                    return false;
+                }
+
+                if (process.MayCreatePips && !OperatingSystemHelper.IsUnixOS && process.RequiresAdmin &&
+                    m_configuration.Sandbox.AdminRequiredProcessExecutionMode.ExecuteExternalVm())
+                {
+                    LogDynamicGraphUnsupportedFeature(process, "external VM execution for processes that set mayCreatePips");
+                    return false;
+                }
+
+                if (process.MayCreatePips && m_configuration.Schedule.EnableProcessRemoting &&
+                    process.CanRunRemotely(
+                        m_configuration.Sandbox,
+                        m_configuration.Schedule.ProcessCanRunRemoteTags.Select(Context.StringTable.AddString).ToHashSet(),
+                        m_configuration.Schedule.ProcessMustRunLocalTags.Select(Context.StringTable.AddString).ToHashSet()))
+                {
+                    LogDynamicGraphUnsupportedFeature(process, "process remoting eligibility for processes that set mayCreatePips");
                     return false;
                 }
 

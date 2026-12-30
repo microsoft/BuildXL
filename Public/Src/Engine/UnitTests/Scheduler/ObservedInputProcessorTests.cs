@@ -742,6 +742,7 @@ namespace Test.BuildXL.Scheduler
 
                     State = new PipExecutionState.PipScopeState(
                         new PipExecutionState(
+                            frontEndController: null,
                             configuration: config,
                             loggingContext,
                             cache: null,
@@ -1302,6 +1303,7 @@ namespace Test.BuildXL.Scheduler
                     writable: true));
 
             PipExecutionState pes = new PipExecutionState(
+                frontEndController: null,
                 config,
                 loggingContext,
                 cache: null,

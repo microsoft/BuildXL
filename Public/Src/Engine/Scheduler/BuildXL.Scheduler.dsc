@@ -41,6 +41,7 @@ namespace Scheduler {
                 importFrom("BuildXL.Utilities").PackedExecution.dll
             ]),
             Cache.dll,
+            DirectGraph.dll,
             ProcessPipExecutor.dll,
             Processes.dll,
             Processes.External.dll,

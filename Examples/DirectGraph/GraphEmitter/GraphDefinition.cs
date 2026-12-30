@@ -11,6 +11,10 @@ namespace GraphEmitter
     {
         [JsonProperty("modules", Required = Required.Always)]
         public IReadOnlyList<ModuleDefinition> Modules { get; set; }
+
+        // An executing emitter can declare this file as its own output, distinct from the pips it creates.
+        [JsonProperty("completionFile")]
+        public string CompletionFile { get; set; }
     }
 
     internal sealed class ModuleDefinition
@@ -89,6 +93,15 @@ namespace GraphEmitter
         /// </summary>
         [JsonProperty("options")]
         public IReadOnlyList<string> Options { get; set; }
+
+        [JsonProperty("untrackedScopes")]
+        public IReadOnlyList<string> UntrackedScopes { get; set; }
+
+        /// <summary>
+        /// Allocates an isolated temporary directory, for example for .NET runtime diagnostic pipes.
+        /// </summary>
+        [JsonProperty("prepareTempDirectory")]
+        public bool PrepareTempDirectory { get; set; }
 
         [JsonProperty("description")]
         public string Description { get; set; }

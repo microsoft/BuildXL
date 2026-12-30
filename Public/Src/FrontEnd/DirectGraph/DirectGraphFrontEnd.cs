@@ -17,11 +17,6 @@ namespace BuildXL.FrontEnd.DirectGraph
     {
         private readonly CounterCollection<DirectGraphCounter> m_counters = new();
 
-        /// <summary>
-        /// Environment variable used to provide the tool with the DirectGraph communication channel.
-        /// </summary>
-        public const string ChannelEnvironmentVariable = "BUILDXL_DIRECT_GRAPH_CHANNEL";
-
         /// <inheritdoc />
         public override string Name => KnownResolverKind.DirectGraphResolverKind;
 

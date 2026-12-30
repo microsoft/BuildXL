@@ -8,6 +8,9 @@ namespace BuildXL.Engine.DirectGraph
     /// </summary>
     public static class DirectGraphProtocol
     {
+        /// <summary>gRPC metadata carrying the per-server capability token.</summary>
+        public const string AuthenticationTokenHeaderName = "buildxl-direct-graph-token";
+
         /// <summary>
         /// Version of the contract defined in DirectGraph.proto.
         /// </summary>
@@ -17,6 +20,6 @@ namespace BuildXL.Engine.DirectGraph
         /// field this receiver does not know would otherwise have it dropped silently and build a subtly different
         /// graph. The receiver requires an exact match, so emitters and BuildXL move together.
         /// </remarks>
-        public const uint Version = 3;
+        public const uint Version = 4;
     }
 }

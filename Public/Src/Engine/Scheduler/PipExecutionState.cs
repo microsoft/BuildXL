@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.Diagnostics.ContractsLight;
+using BuildXL.FrontEnd.Sdk;
 using BuildXL.Pips;
 using BuildXL.ProcessPipExecutor;
 using BuildXL.Processes;
@@ -26,6 +27,9 @@ namespace BuildXL.Scheduler
     /// </summary>
     public sealed partial class PipExecutionState
     {
+        /// <summary>The frontend controller used to construct execution-time pips.</summary>
+        internal IFrontEndController FrontEndController { get; set; }
+
         // State below indicates state that is only available when scoped to a pip. These are the root values
         // for which the per-module instantiations can be retrieved.
         #region Scoped State
@@ -136,6 +140,7 @@ namespace BuildXL.Scheduler
         /// Class constructor
         /// </summary>
         public PipExecutionState(
+            IFrontEndController frontEndController,
             IConfiguration configuration,
             LoggingContext loggingContext,
             PipTwoPhaseCache cache,
@@ -160,6 +165,7 @@ namespace BuildXL.Scheduler
             Contract.RequiresNotNull(alienFileEnumerationCache);
             Contract.RequiresNotNull(fileTimestampTracker);
 
+            FrontEndController = frontEndController;
             Cache = cache;
             m_fileAccessAllowlist = fileAccessAllowlist;
             DirectoryMembershipFingerprinter = directoryMembershipFingerprinter;

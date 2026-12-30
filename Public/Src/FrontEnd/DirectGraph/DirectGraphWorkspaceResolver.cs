@@ -12,6 +12,7 @@ using BuildXL.FrontEnd.Sdk;
 using BuildXL.FrontEnd.Utilities;
 using BuildXL.FrontEnd.Workspaces;
 using BuildXL.FrontEnd.Workspaces.Core;
+using BuildXL.Pips.Operations;
 using BuildXL.Utilities.Collections;
 using BuildXL.Utilities.Configuration;
 using BuildXL.Utilities.Configuration.Mutable;
@@ -114,7 +115,7 @@ namespace BuildXL.FrontEnd.DirectGraph
         /// <summary>
         /// Constructs the build parameters based on user defined variables and passthrough variables
         /// </summary>
-        public BuildParameters.IBuildParameters CreateBuildParameters(string endpoint)
+        public BuildParameters.IBuildParameters CreateBuildParameters(string endpoint, string authenticationToken)
         {
             // The full environment is built with all user-defined env variables plus the passthrough variables with their current values
             var fullEnvironment = m_trackedEnvironmentVariables.Union(
@@ -133,7 +134,11 @@ namespace BuildXL.FrontEnd.DirectGraph
                 .Select(FrontEndUtilities.GraphConstructionEnvironmentVariableAllowlist)
                 .Override(configuredEnvironment.ToDictionary())
                 // Expose the channel endpoint so the running tool can use it to communicate with the engine
-                .Override(new[] { new KeyValuePair<string, string>(DirectGraphFrontEnd.ChannelEnvironmentVariable, endpoint) });
+                .Override(new[]
+                {
+                    new KeyValuePair<string, string>(Process.DirectGraphChannelEnvironmentVariable, endpoint),
+                    new KeyValuePair<string, string>(Process.DirectGraphAuthenticationTokenEnvironmentVariable, authenticationToken),
+                });
 
             return buildParameters;
         }

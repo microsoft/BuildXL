@@ -168,6 +168,11 @@ namespace Transformer {
          */
         enableAzureDevOpsTestResultsPublishing?: boolean;
 
+        /**
+         * Allows this process to create pips during execution through DirectGraph.
+         */
+        mayCreatePips?: boolean;
+
         /** Set outputs to remain writable */
         keepOutputsWritable?: boolean;
 

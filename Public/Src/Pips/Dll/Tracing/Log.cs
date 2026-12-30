@@ -1239,6 +1239,22 @@ namespace BuildXL.Pips.Tracing
             string unsupportedFeature);
 
         [GeneratedEvent(
+            (int)LogEventId.ScheduleFailAddPipMayCreatePipsRequiresDynamicGraph,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Error,
+            Keywords = (int)(Keywords.UserMessage | Keywords.UserError),
+            EventTask = (int)Tasks.Scheduler,
+            Message = EventConstants.ProvenancePrefix + "The pip '{pipDescription}' sets mayCreatePips, which requires dynamic graph mode.")]
+        public abstract void ScheduleFailAddPipMayCreatePipsRequiresDynamicGraph(
+            LoggingContext context,
+            string file,
+            int line,
+            int column,
+            long pipSemiStableHash,
+            string pipDescription,
+            string pipValueId);
+
+        [GeneratedEvent(
             (int)LogEventId.ScheduleFailAddPipInvalidRetryConfiguration,
             EventGenerators = EventGenerators.LocalOnly,
             EventLevel = Level.Error,

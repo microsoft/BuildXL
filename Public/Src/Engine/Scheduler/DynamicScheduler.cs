@@ -21,6 +21,7 @@ using BuildXL.Cache.ContentStore.Extensions;
 using BuildXL.Cache.ContentStore.Interfaces.Extensions;
 using BuildXL.Engine.Cache;
 using BuildXL.Engine.Cache.Artifacts;
+using BuildXL.FrontEnd.Sdk;
 #if MICROSOFT_INTERNAL
 using BuildXL.ML.PipUsage;
 #endif
@@ -315,6 +316,8 @@ namespace BuildXL.Scheduler
         /// The pip graph
         /// </summary>
         public readonly IDynamicGraph PipGraph;
+
+        private IFrontEndController m_frontEndController;
 
         IDynamicGraph IEngineScheduler.PipGraph => PipGraph;
 
@@ -1435,6 +1438,7 @@ namespace BuildXL.Scheduler
         /// Constructs a scheduler for an append-only pip graph.
         /// </summary>
         public DynamicScheduler(
+            IFrontEndController frontEndController,
             IDynamicGraph graph,
             IPipQueue pipQueue,
             PipExecutionContext context,
@@ -1467,6 +1471,9 @@ namespace BuildXL.Scheduler
             Contract.Requires(fileContentTable != null);
             Contract.Requires(configuration != null);
             Contract.Requires(fileAccessAllowlist != null);
+            // Only tests schedule finalized graphs here; production uses a mutable graph and requires the frontend controller.
+            Contract.Assert(!configuration.Engine.UnsafeEnableDynamicGraph || graph is not IMutablePipGraph || frontEndController != null,
+                "Dynamic scheduling of a mutable graph requires a frontend controller.");
             // Only allow this to be null in testing
             if (tempCleaner == null)
             {
@@ -1476,6 +1483,7 @@ namespace BuildXL.Scheduler
             // FIX: Change to assert to work around bug in rewriter
             Contract.Assert(context != null);
 
+            m_frontEndController = frontEndController;
             m_buildEngineFingerprint = buildEngineFingerprint;
             fingerprintSalt = fingerprintSalt ?? string.Empty;
             m_configuration = configuration;
@@ -2071,6 +2079,16 @@ namespace BuildXL.Scheduler
                         Statistics.TimeToFirstPipExecuted,
                         (int)(DateTime.UtcNow - m_processStartTimeUtc.Value).TotalMilliseconds);
                 }
+            }
+        }
+
+        /// <summary>Releases frontend state once no executing creator can construct another pip.</summary>
+        internal void ReleaseFrontEndController()
+        {
+            m_frontEndController = null;
+            if (State != null)
+            {
+                State.FrontEndController = null;
             }
         }
 
@@ -3834,6 +3852,11 @@ namespace BuildXL.Scheduler
         public virtual async Task OnPipCompleted(RunnablePip runnablePip)
         {
             Contract.Requires(runnablePip != null);
+
+            if (runnablePip.Pip is Process { MayCreatePips: true })
+            {
+                PipGraph.NotifyPipCreatorCompleted();
+            }
 
             // Don't perform any completion work or bookkeeping if the scheduler is shutting down aggressively with an internal error.
             // This allows both a faster shutdown and also prevents interaction with objects that may be torn down.
@@ -6361,49 +6384,64 @@ namespace BuildXL.Scheduler
 
         private async Task ConsumeDynamicGraphAdmissionsAsync(LoggingContext loggingContext)
         {
-            await foreach (var pipId in PipGraph.ReadPipAdmissionsAsync(m_schedulerCancellationTokenSource.Token))
+            try
             {
-                if (IsTerminating)
+                await foreach (var pipId in PipGraph.ReadPipAdmissionsAsync(m_dynamicGraphAdmissionCancellation.Token))
                 {
-                    break;
-                }
-
-                AddPipArtifactsToFileSystemView(PipGraph.GetPipFromPipId(pipId));
-                if (m_dynamicFilterEvaluator == null)
-                {
-                    if (m_dynamicPipsTracker.MarkVisited(pipId.ToNodeId()) &&
-                        !await TryPrioritizeAndScheduleAsync(loggingContext, pipId.ToNodeId()))
+                    try
                     {
-                        break;
+                        if (IsTerminating)
+                        {
+                            break;
+                        }
+
+                        AddPipArtifactsToFileSystemView(PipGraph.GetPipFromPipId(pipId));
+                        if (m_dynamicFilterEvaluator == null)
+                        {
+                            if (m_dynamicPipsTracker.MarkVisited(pipId.ToNodeId()) &&
+                                !await TryPrioritizeAndScheduleAsync(loggingContext, pipId.ToNodeId()))
+                            {
+                                break;
+                            }
+
+                            continue;
+                        }
+
+                        foreach (var artifact in m_dynamicFilterEvaluator.Admit(PipGraph.GetPipFromPipId(pipId)))
+                        {
+                            var producer = PipGraph.GetProducer(artifact);
+                            if (!producer.IsValid)
+                            {
+                                continue;
+                            }
+
+                            var producerNode = producer.ToNodeId();
+                            m_explicitlyScheduledNodes.Add(producerNode);
+                            if (m_pipTable.GetPipType(producer) == PipType.Process)
+                            {
+                                m_explicitlyScheduledProcessNodes.Add(producerNode);
+                            }
+
+                            if (!await TrySchedulePipAndDependenciesAsync(loggingContext, producerNode))
+                            {
+                                break;
+                            }
+                        }
                     }
-
-                    continue;
-                }
-
-                foreach (var artifact in m_dynamicFilterEvaluator.Admit(PipGraph.GetPipFromPipId(pipId)))
-                {
-                    var producer = PipGraph.GetProducer(artifact);
-                    if (!producer.IsValid)
+                    finally
                     {
-                        continue;
-                    }
-
-                    var producerNode = producer.ToNodeId();
-                    m_explicitlyScheduledNodes.Add(producerNode);
-                    if (m_pipTable.GetPipType(producer) == PipType.Process)
-                    {
-                        m_explicitlyScheduledProcessNodes.Add(producerNode);
-                    }
-
-                    if (!await TrySchedulePipAndDependenciesAsync(loggingContext, producerNode))
-                    {
-                        break;
+                        PipGraph.NotifyPipAdmissionProcessed();
                     }
                 }
             }
-
-            // No additional work can be admitted after the graph signals completion.
-            PipQueue.SetAsFinalized();
+            catch (OperationCanceledException) when (m_dynamicGraphAdmissionCancellation.IsCancellationRequested)
+            {
+                // Scheduler termination also aborts graph finalization through the admission reader.
+            }
+            finally
+            {
+                PipQueue.SetAsFinalized();
+            }
         }
 
         private async Task<bool> TrySchedulePipAndDependenciesAsync(LoggingContext loggingContext, NodeId root)
@@ -6629,6 +6667,7 @@ namespace BuildXL.Scheduler
                 }
 
                 State = new PipExecutionState(
+                    m_frontEndController,
                     m_configuration,
                     loggingContext,
                     cache: m_pipTwoPhaseCache,
@@ -6886,6 +6925,11 @@ namespace BuildXL.Scheduler
             if (!TryValidatePipForDynamicScheduling(loggingContext, node.ToPipId()))
             {
                 return false;
+            }
+
+            if (PipGraph.GetPipFromPipId(node.ToPipId()) is Process { MayCreatePips: true })
+            {
+                PipGraph.NotifyPipCreatorScheduled();
             }
 
             // DYNAMIC-GRAPH: The existing implementation walks the complete graph backwards from sinks to
@@ -7882,6 +7926,7 @@ namespace BuildXL.Scheduler
 
         private readonly CancellationTokenRegistration m_cancellationTokenRegistration;
         private readonly CancellationTokenSource m_schedulerCancellationTokenSource;
+        private readonly CancellationTokenSource m_dynamicGraphAdmissionCancellation = new CancellationTokenSource();
 
         private PipProvenance GetDummyProvenance()
         {
@@ -8609,6 +8654,9 @@ namespace BuildXL.Scheduler
             // A build that got canceled certainly didn't succeed.
             m_hasFailures = true;
 
+            // Termination can abandon selected creators without running their completion callbacks.
+            m_dynamicGraphAdmissionCancellation.Cancel();
+
             if (cancelQueue)
             {
                 // We cancel the queue for more aggressive but still graceful cancellation.
@@ -8672,6 +8720,8 @@ namespace BuildXL.Scheduler
                 m_drainThread.Join();
             }
 
+            ReleaseFrontEndController();
+
             Context.MemoryConservation?.Exit(force: true);
             
             m_cancellationTokenRegistration.Dispose();
@@ -8687,6 +8737,7 @@ namespace BuildXL.Scheduler
             VerboseDispose(m_apiServer, "APIServer");
             VerboseDispose(m_pluginManager, "PluginManager");
             m_schedulerCancellationTokenSource.Dispose();
+            m_dynamicGraphAdmissionCancellation.Dispose();
 
             m_pipTwoPhaseCache?.CloseAsync().GetAwaiter().GetResult();
 

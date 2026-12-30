@@ -116,6 +116,7 @@ namespace BuildXL.Pips
         /// <remarks>
         /// Ideally this function would take ModuleId, FullSymbol QualifierId and compute uniqueOutputLocation itself. Unfortunately today the data is not yet
         /// exposed via IPipGraph, therefore the responsibility is on the call site for now.
+        /// Execution-time helpers use pipCreatorSemiStableHash to distinguish child identities and generated directories without changing their symbol.
         /// </remarks>
         public static PipConstructionHelper Create(
             PipExecutionContext context,
@@ -128,7 +129,8 @@ namespace BuildXL.Pips
             RelativePath specRelativePath,
             FullSymbol symbol,
             LocationData thunkLocation,
-            QualifierId qualifierId)
+            QualifierId qualifierId,
+            long? pipCreatorSemiStableHash = null)
         {
             var stringTable = context.StringTable;
             var pathTable = context.PathTable;
@@ -160,6 +162,13 @@ namespace BuildXL.Pips
                 var qualifierDisplayValue = context.QualifierTable.GetCanonicalDisplayString(qualifierId);
                 builder.Append(qualifierDisplayValue);
                 semiStableHashSeed = HashCodeHelper.Combine(semiStableHashSeed, HashCodeHelper.GetOrdinalHashCode64(qualifierDisplayValue));
+
+                if (pipCreatorSemiStableHash.HasValue)
+                {
+                    builder.Append('/');
+                    builder.Append(pipCreatorSemiStableHash.Value.ToString("X16", System.Globalization.CultureInfo.InvariantCulture));
+                    semiStableHashSeed = HashCodeHelper.Combine(semiStableHashSeed, pipCreatorSemiStableHash.Value);
+                }
 
                 var pipPipUniqueString = builder.ToString();
                 hashString = Hash(pipPipUniqueString);

@@ -106,6 +106,129 @@ namespace Test.BuildXL.Scheduler
                 (fingerprinter, pip) => fingerprinter.ComputeWeakFingerprint(pip));
         }
 
+        [Theory]
+        [InlineData(false, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(false, true, true)]
+        [InlineData(true, false, false)]
+        [InlineData(true, true, false)]
+        [InlineData(true, true, true)]
+        public void MayCreatePipsDeclaresPassthroughChannel(bool mayCreatePips, bool hasDeclaration, bool isPassThrough)
+        {
+            var process = CreateProcessWithChannel(mayCreatePips, hasDeclaration ? "preexisting-value" : null, isPassThrough);
+            Assert.Equal(mayCreatePips, process.ProcessOptions.HasFlag(Process.Options.Uncancellable));
+            Assert.Equal(mayCreatePips, process.DisableRetries);
+            Assert.Equal(mayCreatePips, process.ProcessOptions.HasFlag(Process.Options.DisableCacheLookup));
+            var channelVariables = process.EnvironmentVariables
+                .Where(variable => variable.Name.ToString(m_context.StringTable) == Process.DirectGraphChannelEnvironmentVariable)
+                .ToList();
+
+            Assert.Equal(mayCreatePips || hasDeclaration ? 1 : 0, channelVariables.Count);
+            if (channelVariables.Count != 0)
+            {
+                var channel = channelVariables.Single();
+                Assert.Equal(mayCreatePips || isPassThrough, channel.IsPassThrough);
+                if (mayCreatePips)
+                {
+                    Assert.False(channel.Value.IsValid);
+                }
+                else
+                {
+                    Assert.Equal("preexisting-value", channel.Value.ToString(m_context.PathTable));
+                }
+            }
+
+            var ordinaryVariable = process.EnvironmentVariables.Single(variable => variable.Name.ToString(m_context.StringTable) == "ORDINARY_VARIABLE");
+            Assert.False(ordinaryVariable.IsPassThrough);
+            Assert.Equal("ordinary-value", ordinaryVariable.Value.ToString(m_context.PathTable));
+        }
+
+        [Fact]
+        public void MayCreatePipsNormalizesChannelNameUsingPlatformComparison()
+        {
+            var process = CreateProcessWithChannel(true, "preexisting-value", channelName: Process.DirectGraphChannelEnvironmentVariable.ToLowerInvariant());
+            var channels = process.EnvironmentVariables.Where(variable => OperatingSystemHelper.EnvVarComparer.Equals(
+                variable.Name.ToString(m_context.StringTable), Process.DirectGraphChannelEnvironmentVariable)).ToList();
+
+            var channel = Assert.Single(channels);
+            Assert.Equal(Process.DirectGraphChannelEnvironmentVariable, channel.Name.ToString(m_context.StringTable));
+            Assert.True(channel.IsPassThrough);
+            Assert.False(channel.Value.IsValid);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void MayCreatePipsDeclaresPassthroughToken(bool hasDeclaration, bool isPassThrough)
+        {
+            var process = CreateProcessWithChannel(
+                true,
+                hasDeclaration ? "preexisting-token" : null,
+                isPassThrough,
+                Process.DirectGraphAuthenticationTokenEnvironmentVariable.ToLowerInvariant());
+            var token = Assert.Single(process.EnvironmentVariables, variable => OperatingSystemHelper.EnvVarComparer.Equals(
+                variable.Name.ToString(m_context.StringTable), Process.DirectGraphAuthenticationTokenEnvironmentVariable));
+            Assert.Equal(Process.DirectGraphAuthenticationTokenEnvironmentVariable, token.Name.ToString(m_context.StringTable));
+            Assert.True(token.IsPassThrough);
+            Assert.False(token.Value.IsValid);
+        }
+
+        [Theory]
+        [InlineData("Content")]
+        [InlineData("Static")]
+        [InlineData("IndependentStatic")]
+        public void MayCreatePipsFingerprintExcludesEndpointValues(string fingerprintKind)
+        {
+            var creator = CreateProcessWithChannel(true);
+            var creatorWithExplicitChannel = CreateProcessWithChannel(true, "127.0.0.1:12345");
+            var creatorWithDifferentChannel = CreateProcessWithChannel(true, "127.0.0.1:54321", isPassThrough: true);
+            var creatorWithExplicitToken = CreateProcessWithChannel(
+                true, "preexisting-token", channelName: Process.DirectGraphAuthenticationTokenEnvironmentVariable);
+            PipFingerprinter fingerprinter = fingerprintKind switch
+            {
+                "Content" => new PipContentFingerprinter(m_context.PathTable, _ => FileContentInfo.CreateWithUnknownLength(ContentHashingUtilities.ZeroHash)),
+                "Static" => new PipStaticFingerprinter(m_context.PathTable, _ => default, _ => default),
+                "IndependentStatic" => new PipStaticFingerprinter(m_context.PathTable),
+                _ => throw new ArgumentOutOfRangeException(nameof(fingerprintKind)),
+            };
+
+            foreach (var variant in new[] { creator, creatorWithExplicitChannel, creatorWithDifferentChannel, creatorWithExplicitToken })
+            {
+                fingerprinter.ComputeWeakFingerprint(variant, out string fingerprintText);
+                Assert.DoesNotContain("127.0.0.1:12345", fingerprintText);
+                Assert.DoesNotContain("127.0.0.1:54321", fingerprintText);
+                Assert.DoesNotContain("preexisting-token", fingerprintText);
+            }
+        }
+
+        private Process CreateProcessWithChannel(bool mayCreatePips, string channelValue = null, bool isPassThrough = false, string channelName = null)
+        {
+            using var builder = global::BuildXL.Pips.Builders.ProcessBuilder.CreateForTesting(
+                m_context.PathTable, new global::BuildXL.Pips.Builders.NoOpCredentialScanner(), new global::BuildXL.Utilities.Instrumentation.Common.LoggingContext("Test"));
+            var executable = FileArtifact.CreateSourceFile(AbsolutePath.Create(m_context.PathTable, X("/x/pkgs/tool.exe")));
+            builder.Executable = executable;
+            builder.AddInputFile(executable);
+            builder.Options = mayCreatePips ? Process.Options.MayCreatePips : Process.Options.None;
+            builder.SetEnvironmentVariable(StringId.Create(m_context.StringTable, "ORDINARY_VARIABLE"), PipDataAtom.FromString("ordinary-value"), isPassThrough: false);
+            if (channelValue != null)
+            {
+                builder.SetEnvironmentVariable(
+                    StringId.Create(m_context.StringTable, channelName ?? Process.DirectGraphChannelEnvironmentVariable),
+                    PipDataAtom.FromString(channelValue),
+                    isPassThrough);
+            }
+
+            var helper = PipConstructionHelper.CreateForTesting(
+                m_context,
+                objectRoot: AbsolutePath.Create(m_context.PathTable, X("/x/obj")),
+                redirectedRoot: AbsolutePath.Create(m_context.PathTable, X("/x/redirected")),
+                tempRoot: AbsolutePath.Create(m_context.PathTable, X("/x/tmp")),
+                specPath: AbsolutePath.Create(m_context.PathTable, X("/x/spec.dsc")));
+            Assert.True(builder.TryFinish(helper, out var process, out _));
+            return process;
+        }
+
         [Fact]
         public void ProcessFingerprintingOrderIndependent()
         {
@@ -1117,6 +1240,7 @@ namespace Test.BuildXL.Scheduler
             var preserveOutputAllowlist = source.Vary(p => p.PreserveOutputAllowlist);
             bool trustStaticallyDeclaredAccesses = source.Vary(p => p.TrustStaticallyDeclaredAccesses);
             bool preservePathSetCasing = source.Vary(p => p.PreservePathSetCasing);
+            bool mayCreatePips = source.Vary(p => p.MayCreatePips);
             bool disableRetries = source.Vary(p => p.DisableRetries);
             bool writingToStandardErrorFailsExecution = source.Vary(p => p.WritingToStandardErrorFailsExecution);
             bool disableFullReparsePointResolving = source.Vary(p => p.DisableFullReparsePointResolving);
@@ -1162,6 +1286,11 @@ namespace Test.BuildXL.Scheduler
             if (preservePathSetCasing)
             {
                 options |= Process.Options.PreservePathSetCasing;
+            }
+
+            if (mayCreatePips)
+            {
+                options |= Process.Options.MayCreatePips;
             }
 
             if (disableRetries)

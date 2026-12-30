@@ -55,6 +55,7 @@ namespace Test.BuildXL.Scheduler
             PipSpecificPropertiesConfig pipSpecificPropertiesConfig = null,
             ObservationReclassifier globalReclassificationRules = null)
             : base(
+                frontEndController: null,
                 graph,
                 pipQueue,
                 context,

@@ -20,6 +20,7 @@ namespace GraphEmitter
     internal static class Program
     {
         private const string ChannelEnvironmentVariable = "BUILDXL_DIRECT_GRAPH_CHANNEL";
+        private const string AuthenticationTokenEnvironmentVariable = "BUILDXL_DIRECT_GRAPH_TOKEN";
 
         // Messages larger than gRPC's 4 MB default are possible, for example a process with a long argument list.
         private const int MaxMessageLengthBytes = 256 * 1024 * 1024;
@@ -62,6 +63,11 @@ namespace GraphEmitter
             }
 
             Console.WriteLine($"Using channel '{endpoint}'");
+            string authenticationToken = Environment.GetEnvironmentVariable(AuthenticationTokenEnvironmentVariable);
+            if (string.IsNullOrEmpty(authenticationToken))
+            {
+                throw new InvalidOperationException($"Environment variable '{AuthenticationTokenEnvironmentVariable}' is not set.");
+            }
 
             var definition = JsonConvert.DeserializeObject<GraphDefinition>(await File.ReadAllTextAsync(args[0]));
             if (definition?.Modules == null)
@@ -78,7 +84,7 @@ namespace GraphEmitter
             try
             {
                 var client = new DirectGraphService.DirectGraphServiceClient(channel);
-                using var call = client.BuildGraph();
+                using var call = client.BuildGraph(headers: new Metadata { { DirectGraphProtocol.AuthenticationTokenHeaderName, authenticationToken } });
                 var responses = new ResponseReader(call);
 
                 foreach (var module in definition.Modules)
@@ -130,6 +136,11 @@ namespace GraphEmitter
             finally
             {
                 channel.Dispose();
+            }
+
+            if (definition.CompletionFile != null)
+            {
+                await File.WriteAllTextAsync(ResolvePath(definition.CompletionFile), string.Empty);
             }
 
             return 0;
@@ -353,6 +364,12 @@ namespace GraphEmitter
                     case "dependsOnWindowsAppData":
                         result.DependsOnWindowsAppData = true;
                         break;
+                    case "mayCreatePips":
+                        result.MayCreatePips = true;
+                        break;
+                    case "disableCacheLookup":
+                        result.DisableCacheLookup = true;
+                        break;
                     default:
                         throw new InvalidDataException($"Unsupported process option '{option}'.");
                 }
@@ -418,6 +435,7 @@ namespace GraphEmitter
                 Symbol = definition.Name,
                 Executable = new FileArtifactReference { SourcePath = values.Path(ResolvePath(definition.Executable)) },
                 WorkingDirectory = values.Path(ResolvePath(definition.WorkingDirectory)),
+                PrepareTempDirectory = definition.PrepareTempDirectory,
                 Options = ParseProcessOptions(definition.Options),
             };
 
@@ -483,6 +501,11 @@ namespace GraphEmitter
             foreach (var inputDirectory in definition.InputDirectories ?? Array.Empty<DirectoryReferenceDefinition>())
             {
                 request.InputDirectories.Add(ResolveDirectoryReference(inputDirectory, state));
+            }
+
+            foreach (string scope in definition.UntrackedScopes ?? Array.Empty<string>())
+            {
+                request.UntrackedScopes.Add(values.Path(ResolvePath(scope)));
             }
 
             foreach (var variable in definition.Environment ?? new Dictionary<string, string>())

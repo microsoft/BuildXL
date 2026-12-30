@@ -615,6 +615,15 @@ namespace BuildXL.Scheduler.Tracing
         internal abstract void PipFailedToMaterializeItsOutputs(LoggingContext loggingContext, string pipDescription, string errorMessage);
 
         [GeneratedEvent(
+            (ushort)LogEventId.DynamicPipGraphConstructionFailed,
+            EventGenerators = EventGenerators.LocalOnly,
+            EventLevel = Level.Error,
+            Keywords = (int)(Keywords.UserMessage | Keywords.UserError),
+            EventTask = (ushort)Tasks.PipExecutor,
+            Message = "[{pipDescription}] Execution-time DirectGraph construction failed: {errorMessage}")]
+        internal abstract void DynamicPipGraphConstructionFailed(LoggingContext loggingContext, string pipDescription, string errorMessage);
+
+        [GeneratedEvent(
             (ushort)LogEventId.PipFailedDueToRetryDisabled,
             EventGenerators = EventGenerators.LocalOnly,
             EventLevel = Level.Error,

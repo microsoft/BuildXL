@@ -10,6 +10,22 @@ that are already represented in code are omitted.
 
 This list is intentionally conservative and not exhaustive.
 
+### DirectGraph endpoint authentication
+
+Both evaluation-time tools and execution-time pip creators receive
+`BUILDXL_DIRECT_GRAPH_CHANNEL` and a fresh, per-server capability in
+`BUILDXL_DIRECT_GRAPH_TOKEN`. Clients must send the token as the
+`buildxl-direct-graph-token` gRPC metadata entry when opening `BuildGraph`.
+Missing, incorrect, or duplicate tokens are rejected before claiming the stream
+or handling operations, without changing the legitimate session's result.
+Tokens must not be logged; execution-time values are untracked and excluded
+from pip fingerprints. Older clients must be updated to send this metadata.
+
+This protects against other processes discovering the loopback port; it is not
+an isolation boundary against a process able to read the client's environment
+or memory. Clients must treat the token as a secret and not pass it to unrelated
+processes.
+
 ### Enforced configuration restrictions
 
 - Distribution is rejected because workers receive a finalized graph snapshot
@@ -37,6 +53,14 @@ This list is intentionally conservative and not exhaustive.
 
 ### Restrictions for dynamic pip admission
 
+- Execution-time DirectGraph operations may only target their creator's module;
+  they cannot create new modules or target another module.
+- Execution-time DirectGraph operations cannot export artifacts into frontend
+  evaluation maps. Exports are evaluation-time values; artifacts discovered by
+  later process execution cannot retroactively extend an already-evaluated map.
+- Processes with `mayCreatePips` always execute using `DisableCacheLookup`.
+  Replaying their emitted graph on a cache hit is deferred. Pips they create
+  remain cacheable unless they are also pip creators. Cache support is upcoming.
 - A pip may depend only on pips and artifacts that were committed before it (so,
   same restriction as the regular pip graph building process).
 - Service-related pips are unsupported in the initial dynamic mode. This
@@ -47,8 +71,6 @@ This list is intentionally conservative and not exhaustive.
 - Undeclared source reads are unsupported because their filesystem observations
   cannot be validated against an incomplete graph.
 - Late output-directory existence assertions are unsupported.
-- Pips may not add new pips for now. Existing frontends can publish through the
-  shared mutable pip graph; executing pips are not graph producers yet.
 - Graph-conformance validation must be performed incrementally whenever a pip
   is admitted. This includes dependency ordering, artifact producers, path
   ownership and overlap, directory seals, and pip-specific rules.

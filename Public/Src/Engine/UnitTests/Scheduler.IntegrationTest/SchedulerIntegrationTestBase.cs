@@ -407,6 +407,7 @@ namespace Test.BuildXL.Scheduler
         {
             if (m_graphWasModified || LastGraph == null)
             {
+                PipGraphBuilder.CompletePipAdmissionsWithoutSchedulerForTests();
                 LastGraph = PipGraphBuilder.Build();
                 // Scheduler should not proceed further if the a credential is detected among the environment variables.
                 if (FrontEndContext.CredentialScanner.Complete(Context).CredentialDetected)

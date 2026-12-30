@@ -48,6 +48,20 @@ namespace BuildXL.Pips.Operations
         public readonly Options ProcessOptions;
 
         /// <summary>
+        /// Environment variable containing the DirectGraph endpoint supplied during process preparation.
+        /// </summary>
+        public const string DirectGraphChannelEnvironmentVariable = "BUILDXL_DIRECT_GRAPH_CHANNEL";
+
+        /// <summary>Ephemeral capability token for authenticating the process's DirectGraph stream.</summary>
+        public const string DirectGraphAuthenticationTokenEnvironmentVariable = "BUILDXL_DIRECT_GRAPH_TOKEN";
+
+        /// <summary>
+        /// Whether this process may create additional pips during execution.
+        /// </summary>
+        [PipCaching(FingerprintingRole = FingerprintingRole.None)]
+        public bool MayCreatePips => (ProcessOptions & Options.MayCreatePips) != 0;
+
+        /// <summary>
         /// Whether re-execution is disabled after the root process may have run.
         /// Implies <see cref="Options.Uncancellable"/> for resource preemption.
         /// This execution policy does not change successful outputs.

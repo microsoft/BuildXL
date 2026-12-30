@@ -3181,6 +3181,7 @@ namespace BuildXL.Engine
                                 }
 
                                 dynamicEngineSchedule = DynamicEngineSchedule.Create(
+                                    FrontEndController,
                                     loggingContext,
                                     context: Context,
                                     cacheInitializer: possibleCacheInitializer.Result,
@@ -3221,19 +3222,41 @@ namespace BuildXL.Engine
                             };
                         }
 
-                        if (!ConstructAndEvaluateGraph(
-                            loggingContext,
-                            frontEndEngineAbstraction,
-                            cacheInitializationTask,
-                            mountsTable,
-                            evaluationFilter,
-                            reuseResult,
-                            m_pipSpecificPropertiesConfig,
-                            onPipGraphBuilderCreated,
-                            out newlyEvaluatedGraph))
+                        bool graphConstructionSucceeded = false;
+                        try
+                        {
+                            graphConstructionSucceeded = ConstructAndEvaluateGraph(
+                                loggingContext,
+                                frontEndEngineAbstraction,
+                                cacheInitializationTask,
+                                mountsTable,
+                                evaluationFilter,
+                                reuseResult,
+                                m_pipSpecificPropertiesConfig,
+                                onPipGraphBuilderCreated,
+                                out newlyEvaluatedGraph);
+                        }
+                        finally
+                        {
+                            if (!graphConstructionSucceeded)
+                            {
+                                // Stop any executing creators before closing their shared scanner, including on exceptions.
+                                dynamicEngineSchedule?.Dispose();
+                            }
+
+                            frontEndEngineAbstraction.CompleteCredentialScan();
+                            LogFrontEndStats(loggingContext);
+                        }
+
+                        if (!graphConstructionSucceeded)
+                        {
+                            Contract.Assume(loggingContext.ErrorWasLogged, "An error should have been logged during DScript graph construction.");
+                            return ConstructScheduleResult.Failure;
+                        }
+
+                        if (FrontEndController.CredentialScanResult.CredentialDetected)
                         {
                             dynamicEngineSchedule?.Dispose();
-                            Contract.Assume(loggingContext.ErrorWasLogged, "An error should have been logged during DScript graph construction.");
                             return ConstructScheduleResult.Failure;
                         }
 

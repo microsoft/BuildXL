@@ -176,6 +176,22 @@ extends:
           publishBinaries: false
           experimentalFlag: ${{ variables.ExperimentalBuildFlag }}
 
+    # Stopgap: this WSL HelloWorld check can later be replaced by full internal selfhost
+    # (bxl --use-dev plus tests). Windows steps need wsl.exe wrapping; ADO feed/cache tokens must
+    # be forwarded; WSL2 NAT exposes cache/distributed-service ports only to the WSL-starting
+    # session; repo/outputs must leave /mnt; and distro tooling is baked into the agent image.
+    - stage: Linux_WSL_HelloWorld
+      displayName: WSL HelloWorld
+      dependsOn: Linux_Bootstrap
+      jobs:
+      - template: /.azdo/linux/jobs/job-helloworld-wsl.yml@self
+        parameters:
+          bootstrapArtifact: RollingLinuxDev
+          pool:
+            name: BuildXL-DevOpsAgents-Selfhost-BuildCache
+            image: Windows-SDL-Image-Vanilla-Win2025
+            os: windows
+
     - stage: External
       displayName: Build and validate external bits
       dependsOn: prepare
@@ -206,7 +222,7 @@ extends:
       displayName: Publish
       variables:
       - group: "BuildXL GitHub Secrets"
-      dependsOn: [CB, RCIT, External, Linux_Ubuntu2204, Linux_Ubuntu2404, Linux_Ubuntu2604, Linux_AzureLinux3, Mac]
+      dependsOn: [CB, RCIT, External, Linux_Ubuntu2204, Linux_Ubuntu2404, Linux_Ubuntu2604, Linux_AzureLinux3, Linux_WSL_HelloWorld, Mac]
       condition: and(succeeded(), eq(variables.isPublishingBranch, true), or(eq(${{ parameters.triggerReleasePipeline }}, true), startsWith(variables['Build.SourceBranch'], 'refs/heads/experimental/')))
       jobs:
       - template: .azdo/rolling/jobs/publish.yml@self

@@ -1,5 +1,9 @@
 # Runs Examples/HelloWorld with the bootstrap engine inside a WSL distro imported from the agent image.
 parameters:
+- name: bootstrapArtifact
+  type: string
+  default: Dev
+
 - name: pool
   type: object
 
@@ -22,7 +26,7 @@ jobs:
   - task: DownloadPipelineArtifact@2
     displayName: Download bootstrap
     inputs:
-      artifactName: Dev
+      artifactName: ${{ parameters.bootstrapArtifact }}
       targetPath: $(Build.SourcesDirectory)\Out\Selfhost\Dev
 
   # WSL distros are registered per Windows account, so the image stages an exported distro disk

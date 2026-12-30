@@ -20,7 +20,7 @@ extends:
       image: ubuntu-22.04-vanilla-PME-GPT
       os: linux
     settings:
-      networkIsolationPolicy: CFSClean,CFSClean2,CFSClean3
+      networkIsolationPolicy: Permissive,CFSClean,CFSClean2,CFSClean3
     sdl:
       enableAllTools: false
       antimalwareScan:

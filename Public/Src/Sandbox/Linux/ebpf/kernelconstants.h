@@ -12,6 +12,10 @@
 #define MAX_PROC 512
 #define AT_FDCWD -100
 
+// Copied from arch/x86/include/generated/uapi/asm/unistd_64.h.
+#define __NR_execve 59
+#define __NR_execveat 322
+
 #define STR(x) #x
 #define XSTR(s) STR(s)
 

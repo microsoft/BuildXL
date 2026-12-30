@@ -381,14 +381,31 @@ typedef struct exec_event_metadata {
     int exe_path_len;
     int exe_name_start_index;
     int exe_name_len;
+    // Length of `args` including the terminator, or 0 when the complete argv could not be captured.
+    // A value of 0 must never be treated as a usable command line: breakaway rules that constrain
+    // arguments have to reject it rather than match against a truncated string.
     int args_len;
+    // At least one breakaway rule matches the executable name and any argument constraint, allowing breakaway.
     bool needs_breakaway;
+    // At least one rule matches the executable name but requires arguments that have not been captured in full.
+    // Can be true alongside needs_breakaway when another rule already allows breakaway.
+    bool requires_uncaptured_args;
 } exec_event_metadata;
+
+/**
+ * Severity of an eBPF debug event, used by the userspace handler to select the sandbox logging level.
+ */
+typedef enum ebpf_debug_severity {
+    EBPF_DEBUG_ERROR,
+    EBPF_DEBUG_INFO,
+    EBPF_DEBUG_WARNING,
+} ebpf_debug_severity;
 
 typedef struct ebpf_event_debug {
     ebpf_event_type event_type;
     int pid;
     int runner_pid;
+    ebpf_debug_severity severity;
     char message[PATH_MAX];
 } ebpf_event_debug;
 
@@ -396,6 +413,10 @@ typedef struct sandbox_options {
     int root_pid;
     int root_pid_init_exec_occured;
     int is_monitoring_child_processes;
+    // Whether the pip has breakaway rules; skips breakaway matching entirely when false.
+    bool has_breakaway_rules;
+    // Whether exec reports include arguments; matching argument-constrained breakaway rules may still require capture when false.
+    bool report_process_args;
     // Whether to send a diagnostic event (which includes debugging information, as the kernel function name) for each event processed
     bool enable_diagnostics;
     // Servicing flag to turn a security_inode_getattr read into a probe. In the past this was a probe, but retrieving an inode

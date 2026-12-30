@@ -94,7 +94,9 @@ namespace Test.BuildXL.FrontEnd.Lage
             string lageLocation = null,
             bool? enforceSourceReadsUnderPackageRoots = null,
             bool? useYarnStrictAwarenessTracking = false,
-            bool? disallowWritesUnderYarnStrictStore = null)
+            bool? disallowWritesUnderYarnStrictStore = null,
+            bool? enableLageServerBreakaway = null,
+            string childProcessesToBreakawayFromSandbox = null)
         {
             environment ??= new Dictionary<string, DiscriminatingUnion<string, UnitValue>> { 
                 ["PATH"] = new DiscriminatingUnion<string, UnitValue>(PathToNodeFolder),
@@ -118,7 +120,9 @@ namespace Test.BuildXL.FrontEnd.Lage
                     lageLocation: lageLocation,
                     enforceSourceReadsUnderPackageRoots,
                     useYarnStrictAwarenessTracking,
-                    disallowWritesUnderYarnStrictStore));
+                    disallowWritesUnderYarnStrictStore,
+                    enableLageServerBreakaway,
+                    childProcessesToBreakawayFromSandbox));
         }
 
         protected BuildXLEngineResult RunLageProjects(
@@ -215,7 +219,9 @@ module.exports = {
             string lageLocation,
             bool? enforceSourceReadsUnderPackageRoots,
             bool? useYarnStrictAwarenessTracking,
-            bool? disallowWritesUnderYarnStrictStore) => $@"
+            bool? disallowWritesUnderYarnStrictStore,
+            bool? enableLageServerBreakaway,
+            string childProcessesToBreakawayFromSandbox) => $@"
 config({{
     resolvers: [
         {{
@@ -232,6 +238,8 @@ config({{
             {(enforceSourceReadsUnderPackageRoots != null ? $"enforceSourceReadsUnderPackageRoots: {enforceSourceReadsUnderPackageRoots.Value.ToString().ToLowerInvariant()}," : string.Empty)}
             {(useYarnStrictAwarenessTracking != null ? $"useYarnStrictAwarenessTracking: {useYarnStrictAwarenessTracking.Value.ToString().ToLowerInvariant()}," : string.Empty)}
             {(disallowWritesUnderYarnStrictStore != null ? $"disallowWritesUnderYarnStrictStore: {disallowWritesUnderYarnStrictStore.Value.ToString().ToLowerInvariant()}," : string.Empty)}
+            {(enableLageServerBreakaway != null ? $"enableLageServerBreakaway: {enableLageServerBreakaway.Value.ToString().ToLowerInvariant()}," : string.Empty)}
+            {(childProcessesToBreakawayFromSandbox != null ? $"childProcessesToBreakawayFromSandbox: {childProcessesToBreakawayFromSandbox}," : string.Empty)}
         }}
     ],
 }});";

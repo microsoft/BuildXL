@@ -575,7 +575,20 @@ bool SyscallHandler::HandleDebugEvent(const ebpf_event_debug *event) {
     char messageWithPipId[PATH_MAX];
     snprintf(messageWithPipId, PATH_MAX, "[%d] [%d] %s", event->runner_pid, event->pid, event->message);
 
-    m_bxl->LogError(event->pid, messageWithPipId);
+    switch (event->severity) {
+        case EBPF_DEBUG_ERROR:
+            m_bxl->LogError(event->pid, "%s", messageWithPipId);
+            break;
+        case EBPF_DEBUG_INFO:
+            m_bxl->LogInfo(event->pid, "%s", messageWithPipId);
+            break;
+        case EBPF_DEBUG_WARNING:
+            m_bxl->LogWarning(event->pid, "%s", messageWithPipId);
+            break;
+        default:
+            m_bxl->LogError(event->pid, "Unknown eBPF debug severity %d: %s", static_cast<int>(event->severity), messageWithPipId);
+            return false;
+    }
     return true;
 }
 

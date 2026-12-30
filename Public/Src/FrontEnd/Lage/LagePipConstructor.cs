@@ -74,13 +74,17 @@ namespace BuildXL.FrontEnd.Lage
                 return false;
             }
 
-            // In some scenarios Lage spawns a server process 'lage-server' that serves a variety of requests. This process needs to break away from the sandbox.
-            var lageServerBreakaway = new BreakawayChildProcess() {
-                ProcessName = PathAtom.Create(m_context.StringTable, OperatingSystemHelper.IsWindowsOS ? "node.exe" : "node"),
-                RequiredArguments = LageServerArgumentBreakaway
-            };
+            // TODO: default should be flipped to false after customers are updated
+            if (m_resolverSettings.EnableLageServerBreakaway != false)
+            {
+                // In some scenarios Lage spawns a server process 'lage-server' that serves a variety of requests. This process needs to break away from the sandbox.
+                var lageServerBreakaway = new BreakawayChildProcess() {
+                    ProcessName = PathAtom.Create(m_context.StringTable, OperatingSystemHelper.IsWindowsOS ? "node.exe" : "node"),
+                    RequiredArguments = LageServerArgumentBreakaway
+                };
 
-            processBuilder.ChildProcessesToBreakawayFromSandbox = processBuilder.ChildProcessesToBreakawayFromSandbox.Append(lageServerBreakaway).ToArray();
+                processBuilder.ChildProcessesToBreakawayFromSandbox = processBuilder.ChildProcessesToBreakawayFromSandbox.Append(lageServerBreakaway).ToArray();
+            }
 
             // The package store is always located under the .store folder in the repo root
             var yarnStrictStore = m_resolverSettings.Root.Combine(PathTable, ".store");

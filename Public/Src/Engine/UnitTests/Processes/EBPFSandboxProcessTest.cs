@@ -30,6 +30,69 @@ namespace Test.BuildXL.Processes
             RegisterEventSource(global::BuildXL.Processes.ETWLogger.Log);
         }
 
+        [Theory]
+        [InlineData("ExecveWithArgumentsRequiringPageFaults")]
+        [InlineData("ExecveatWithArgumentsRequiringPageFaults")]
+        [InlineData("ExecveWithTerminatorAtPageEnd")]
+        [InlineData("ExecveatWithTerminatorAtPageEnd")]
+        public Task ExecCapturesArgumentsRequiringPageFaults(string nativeTest)
+            => VerifyExecArgumentCapture(nativeTest);
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("not-echo")]
+        public Task ExecSkipsUnneededArgumentCapture(string? breakawayTool)
+            => VerifyExecArgumentCapture("ExecveWithUnreadableArguments", reportProcessArgs: false, breakawayTool: breakawayTool);
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("not-echo")]
+        public Task ExecReportsArgumentsWithoutMatchingBreakawayRule(string? breakawayTool)
+            => VerifyExecArgumentCapture("ExecveWithArgumentsRequiringPageFaults", breakawayTool: breakawayTool);
+
+        private async Task VerifyExecArgumentCapture(
+            string nativeTest,
+            bool reportProcessArgs = true,
+            string? breakawayTool = "echo")
+        {
+            string executable = Path.Combine(TestBinRoot, "LinuxTestProcesses", "LinuxTestProcess");
+            XAssert.IsTrue(FileUtilities.SetExecutePermissionIfNeeded(executable).Succeeded);
+            var manifest = new FileAccessManifest(
+                Context.PathTable,
+                childProcessesToBreakawayFromSandbox: breakawayTool is null ? null : new[] { new FileAccessManifest.BreakawayChildProcess(breakawayTool, "hello world") })
+            {
+                FailUnexpectedFileAccesses = false,
+                ReportFileAccesses = true,
+                ReportProcessArgs = reportProcessArgs,
+                MonitorChildProcesses = true,
+                PipId = 1,
+            };
+            using var storage = new TempFileStorage(canGetFileNames: true, rootPath: TemporaryDirectory);
+            var info = new SandboxedProcessInfo(
+                Context.PathTable, storage, executable, manifest, disableConHostSharing: false,
+                loggingContext: LoggingContext, useGentleKill: true)
+            {
+                Arguments = "-t " + nativeTest,
+                WorkingDirectory = TemporaryDirectory,
+                PipSemiStableHash = manifest.PipId,
+                PipDescription = nativeTest,
+                SandboxConnection = new SandboxConnectionLinuxEBPF(isInTestMode: true),
+            };
+
+            using var process = await SandboxedProcessFactory.StartAsync(info, forceSandboxing: true);
+            var result = await process.GetResultAsync();
+            AssertExitCode(result, 0);
+            XAssert.IsNotNull(result.StandardOutput);
+            XAssert.AreEqual(nativeTest == "ExecveWithUnreadableArguments" ? string.Empty : "hello world", (await result.StandardOutput!.ReadValueAsync()).Trim());
+            AssertVerboseEventLogged(LogEventId.ProcessBreakaway, count: breakawayTool == "echo" ? 1 : 0);
+            AssertVerboseEventLogged(LogEventId.FullSandboxInternalErrorMessage, count: 0);
+            if (reportProcessArgs && breakawayTool != "echo")
+            {
+                var echo = Assert.Single(result.Processes!.Where(p => Path.GetFileName(p.Path) == "echo"));
+                Assert.Contains("hello world", echo.ProcessArgs);
+            }
+        }
+
         /// <summary>
         /// Verifies that sampling performance counters counts inherited descriptors without accessing their targets.
         /// </summary>

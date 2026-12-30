@@ -21,6 +21,7 @@ namespace BuildXL.Utilities.Configuration.Mutable
         {
             NpmLocation = pathRemapper.Remap(template.NpmLocation);
             LageLocation = pathRemapper.Remap(template.LageLocation);
+            EnableLageServerBreakaway = template.EnableLageServerBreakaway;
             Since = template.Since;
             UseYarnStrictAwarenessTracking = template.UseYarnStrictAwarenessTracking;
             DisallowWritesUnderYarnStrictStore = template.DisallowWritesUnderYarnStrictStore;
@@ -31,6 +32,9 @@ namespace BuildXL.Utilities.Configuration.Mutable
 
         /// <inheritdoc/>
         public FileArtifact? LageLocation { get; set; }
+
+        /// <inheritdoc/>
+        public bool? EnableLageServerBreakaway { get; set; }
 
         /// <inheritdoc/>
         public string Since { get; set; }

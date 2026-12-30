@@ -132,10 +132,15 @@ namespace Test.BuildXL.FrontEnd.Lage
             Assert.Equal(1, processes.Count);
         }
 
-        [Fact]
-        public void LageServerBreakawayIsConfigured()
+        [Theory]
+        [InlineData(null)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void LageServerBreakawayIsConfigured(bool? enableLageServerBreakaway)
         {
-            var config = Build()
+            var config = Build(
+                    enableLageServerBreakaway: enableLageServerBreakaway,
+                    childProcessesToBreakawayFromSandbox: "[a`custom-tool`]")
                 .AddJavaScriptProject("@ms/project-A", "src/A")
                 .PersistSpecsAndGetConfiguration();
 
@@ -144,10 +149,11 @@ namespace Test.BuildXL.FrontEnd.Lage
             Assert.True(engineResult.IsSuccess);
             var process = (Process) engineResult.EngineState.PipGraph.RetrievePipsOfType(PipType.Process).Single();
 
-            // All lage pips should contain a configured breakaway representing the lage server
-            Assert.Equal(1, process.ChildProcessesToBreakawayFromSandbox.Length);
-            var lageServer = process.ChildProcessesToBreakawayFromSandbox[0];
-            Assert.Equal(LagePipConstructor.LageServerArgumentBreakaway, lageServer.RequiredArguments);
+            Assert.Contains(process.ChildProcessesToBreakawayFromSandbox,
+                rule => rule.ProcessName.ToString(PathTable.StringTable) == "custom-tool");
+            Assert.Equal(enableLageServerBreakaway == false ? 1 : 2, process.ChildProcessesToBreakawayFromSandbox.Length);
+            Assert.Equal(enableLageServerBreakaway != false,
+                process.ChildProcessesToBreakawayFromSandbox.Any(rule => rule.RequiredArguments == LagePipConstructor.LageServerArgumentBreakaway));
         }
 
         [Fact]

@@ -28,6 +28,14 @@ namespace BuildXL.Utilities.Configuration
         FileArtifact? LageLocation { get; }
 
         /// <summary>
+        /// Whether to add the argument-constrained breakaway rule for the Lage server. Defaults to true.
+        /// </summary>
+        /// <remarks>
+        /// Set to false when the build does not use the Lage server. Explicitly configured breakaway rules are unaffected.
+        /// </remarks>
+        bool? EnableLageServerBreakaway { get; }
+
+        /// <summary>
         /// Instructs Lage to generate a subset of the build graph that contains only the nodes that have changed since the given commit.
         /// </summary>
         /// <remarks>

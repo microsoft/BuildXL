@@ -33,6 +33,22 @@ config({
 
 Here we are specifying `build` and `test` as a way to define the build extent, but there is no implicit dependency between these commands and the order is not important: the dependency information will be provided by Lage.
 
+## Lage server breakaway
+
+By default, each Lage pip permits `node` (`node.exe` on Windows) to break away from the sandbox when its arguments contain the case-sensitive substring `lage-server`. Builds that do not use the Lage server can disable this automatic rule:
+
+```typescript
+config({
+  resolvers: [
+    {
+      kind: "Lage",
+      ...
+      enableLageServerBreakaway: false,
+    }
+  ]
+});
+```
+
 ## Graph output
 BuildXL accepts `lage info --reporter json` output as either a single JSON report (including pretty-printed JSON) or newline-delimited JSON reports. Exactly one report must contain a `data.packageTasks` array. Other well-formed reports do not prevent graph construction; malformed JSON, missing graphs, and multiple graph reports are rejected.
 

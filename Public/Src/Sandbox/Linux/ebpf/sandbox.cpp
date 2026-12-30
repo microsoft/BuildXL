@@ -124,6 +124,132 @@ bool EnsureBpfFileSystemMounted() {
 }
 
 /**
+ * Reads securityfs's comma-separated active LSM list, setting active only on success.
+ * Returns zero or a negative errno; an unreadable or incomplete list is not evidence that BPF LSM is inactive.
+ */
+int ReadActiveBpfLsm(const char *path, bool *active) {
+    FILE *file = fopen(path, "r");
+    if (!file) {
+        return -errno;
+    }
+
+    char modules[4096];
+    if (!fgets(modules, sizeof(modules), file)) {
+        int error = ferror(file) ? errno : EINVAL;
+        fclose(file);
+        return -error;
+    }
+
+    // Reject truncation rather than incorrectly conclude that bpf is absent from the unread suffix.
+    bool complete = strchr(modules, '\n') != nullptr || feof(file);
+    if (fclose(file) != 0) {
+        return -errno;
+    }
+
+    if (!complete) {
+        return -EOVERFLOW;
+    }
+
+    // Match an entire module name, not a substring of another LSM's name.
+    *active = false;
+    char *state;
+    for (char *module = strtok_r(modules, ",\n", &state); module != nullptr; module = strtok_r(nullptr, ",\n", &state)) {
+        if (strcmp(module, "bpf") == 0) {
+            *active = true;
+            break;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Determines runtime activation, not merely whether CONFIG_BPF_LSM compiled support into the kernel.
+ * Uses the existing securityfs mount when available, otherwise mounts it temporarily at a unique directory.
+ */
+int IsBpfLsmActive(bool *active) {
+    int error = ReadActiveBpfLsm("/sys/kernel/security/lsm", active);
+    // Only a missing path justifies trying another mount; permission and read errors must remain failures.
+    if (error != -ENOENT) {
+        return error;
+    }
+
+    // WSL may not mount securityfs. Use the runner's existing mount capability without mounting over
+    // /sys/kernel/security or changing which LSMs are active.
+    char directory[] = "/tmp/buildxl-lsm-XXXXXX";
+    if (!mkdtemp(directory)) {
+        return -errno;
+    }
+    if (mount("securityfs", directory, "securityfs", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, nullptr) != 0) {
+        error = -errno;
+        if (rmdir(directory) != 0) {
+            LogError("Failed to remove temporary securityfs directory '%s': %s\n", directory, strerror(errno));
+        }
+        return error;
+    }
+
+    std::string path = std::string(directory) + "/lsm";
+    error = ReadActiveBpfLsm(path.c_str(), active);
+    // Restore the mount layout even if reading the list failed. Cleanup failures are also fatal.
+    if (umount(directory) != 0) {
+        int savedErrno = errno;
+        LogError("Failed to unmount temporary securityfs at '%s': %s\n", directory, strerror(savedErrno));
+        return -savedErrno;
+    }
+    if (rmdir(directory) != 0) {
+        int savedErrno = errno;
+        LogError("Failed to remove temporary securityfs directory '%s': %s\n", directory, strerror(savedErrno));
+        return -savedErrno;
+    }
+
+    return error;
+}
+
+/**
+ * Exec capture needs a sleepable BPF entry point so bpf_copy_from_user can fault in user pages,
+ * particularly when reading process arguments. We therefore select between two sets of hooks:
+ *
+ * The WSL kernels we checked have BPF LSM active but CONFIG_FUNCTION_ERROR_INJECTION disabled.
+ * Their execve/execveat syscall entry points reject sleepable fentry attachments, so we use
+ * the sleepable BPF LSM bprm_creds_for_exec hook, whose authorization is independent of that option.
+ *
+ * The AzureLinux3 and Ubuntu 22.04/24.04/26.04 generic kernel defaults we checked compile BPF LSM
+ * support but do not activate it. They enable CONFIG_FUNCTION_ERROR_INJECTION, which registers
+ * the syscall wrappers' ALLOW_ERROR_INJECTION annotations. The kernel also uses that registry
+ * to authorize sleepable BPF tracing attachments, allowing fentry.s on execve and execveat.
+ *
+ * These are distro defaults, not invariants: select using the actual active LSM list, not the
+ * distro name or CONFIG_BPF_LSM alone. Enable either the LSM hook or both syscall hooks, never both
+ * paths; argument copying, breakaway matching, reporting, and cleanup remain shared.
+ */
+int SetExecAutoLoad(struct sandbox_bpf *skel) {
+    // An LSM program can attach without being called if bpf is absent from the active list.
+    bool active;
+    int error = IsBpfLsmActive(&active);
+    if (error != 0) {
+        LogError("Failed to determine whether BPF LSM is active: %s\n", strerror(-error));
+        return error;
+    }
+
+    // The LSM hook does not depend on syscall sleepability authorization (e.g. CONFIG_FUNCTION_ERROR_INJECTION).
+    // Disable the other path to avoid duplicate exec events and breakaway decisions.
+    error = bpf_program__set_autoload(skel->progs.bprm_creds_for_exec_enter, active);
+
+    if (error == 0) {
+        error = bpf_program__set_autoload(skel->progs.execve_enter, !active);
+    }
+    if (error == 0) {
+        error = bpf_program__set_autoload(skel->progs.execveat_enter, !active);
+    }
+    if (error != 0) {
+        LogError("Failed to select exec capture programs: %s\n", strerror(-error));
+        return error;
+    }
+
+    g_bxl->LogDebug(getpid(), "Capturing exec arguments using %s", active ? "sleepable BPF LSM" : "sleepable syscall tracing");
+    return 0;
+}
+
+/**
  * Callback function that is called when the ring buffer capacity is exceeded.
  * It creates a new overflow event buffer and replaces the current ring buffer in the outer map
  * with the new overflow buffer.
@@ -504,6 +630,8 @@ int PopulateOptionsMapFromFam()
     sandbox_options options = {
         .root_pid = g_root_pid,
         .is_monitoring_child_processes = g_bxl->IsMonitoringChildProcesses(),
+        .has_breakaway_rules = !g_bxl->GetBreakawayChildProcesses().empty(),
+        .report_process_args = g_bxl->IsReportingProcessArgs(),
         .enable_diagnostics = g_bxl->LogDebugEnabled(),
         .security_inode_getattr_is_probe = g_bxl->ShouldSecurityInodeGetattrBeProbe()
     };
@@ -1510,6 +1638,12 @@ int Start(sandbox_bpf *skel, char **argv) {
         // so libbpf can create a fresh one instead of failing with "parameter mismatch".
         if (UnpinStaleMaps(skel)) {
             LogError("Failed to unpin stale maps\n");
+            Cleanup(skel);
+            return -1;
+        }
+
+        // Select the appropriate sleepable exec capture path based on the active LSM list.
+        if (SetExecAutoLoad(skel) != 0) {
             Cleanup(skel);
             return -1;
         }
